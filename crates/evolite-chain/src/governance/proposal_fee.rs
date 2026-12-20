@@ -1,6 +1,8 @@
 //! Public proposal-burn transactions. Planning has no wallet side effects.
 //! Only the spend queue may consume a plan or relay a durable signed payment.
 
+#[cfg(test)]
+pub(super) mod pilot;
 mod reservation;
 mod selection;
 #[cfg(test)]
@@ -260,7 +262,11 @@ pub(super) async fn sign(
         return Err(FeeError::Changed);
     }
     let hold = reservation::acquire(held, info, plan)?;
+    #[cfg(test)]
+    crate::reliability::proposal::signer_entered();
     let signed = transaction::sign(keys, hold.info, plan).await?;
+    #[cfg(test)]
+    crate::reliability::proposal::signer_completed();
     // The manager stays exclusively locked until the chain reserve is in place.
     drop(hold);
     ready(chain)?;
@@ -284,6 +290,8 @@ pub(super) async fn sign(
         }
         return Err(FeeError::Changed);
     }
+    #[cfg(test)]
+    crate::reliability::proposal::signed_object_ready(&signed.bytes());
     Ok(signed)
 }
 
@@ -307,7 +315,14 @@ pub(super) async fn broadcast(
     }
     let id = fee.tx.txid();
     chain.mark_own(id);
-    match wallet.core().broadcast_transaction(&fee.tx).await {
+    #[cfg(not(test))]
+    let response = wallet.core().broadcast_transaction(&fee.tx).await;
+    #[cfg(test)]
+    let response = match crate::reliability::proposal::dispatch(&fee.tx) {
+        Some(response) => response,
+        None => wallet.core().broadcast_transaction(&fee.tx).await,
+    };
+    match response {
         Ok(receipt) if receipt == id => FeeDelivery::Sent,
         Err(PlatformWalletError::TransactionBroadcast(_)) => FeeDelivery::Rejected,
         _ => FeeDelivery::Unknown,

@@ -6,6 +6,10 @@ use super::super::session;
 use super::super::{outpoints, vote_service};
 use super::view::{next_attempt, state};
 use super::*;
+#[cfg(test)]
+use crate::governance::proposal_fee::pilot::now;
+#[cfg(test)]
+use crate::reliability::proposal as pilot;
 use evolite_api::{BudgetProposalFailureReason as Reason, ProposalChange};
 
 mod recovery;
@@ -13,6 +17,14 @@ pub(super) use recovery::Recovery;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(super) async fn tip(chain: &Chain) -> Option<Tip> {
+    match pilot::source() {
+        Some(source) => Some(source.anchor()),
+        None => super::tip(chain).await,
+    }
+}
 
 fn delivery_result(
     delivery: &mut Delivery,
@@ -227,6 +239,8 @@ impl GovernanceService {
         if bytes != fee.bytes() {
             return Err(failure(Error::Storage));
         }
+        #[cfg(test)]
+        pilot::barrier("begun").await;
         match proposal_fee::broadcast(chain, wallet, fee).await {
             FeeDelivery::Sent => self
                 .store
@@ -346,10 +360,21 @@ impl GovernanceService {
             anchor,
         )
         .await;
+        #[cfg(not(test))]
         let proof = self
             .verifier
             .verify(chain, &mut self.session, object, row.created_at, anchor)
             .await;
+        #[cfg(test)]
+        let proof = if let Some(source) = pilot::source() {
+            self.verifier
+                .pilot_verify(source, object, row.created_at, anchor)
+                .await
+        } else {
+            self.verifier
+                .verify(chain, &mut self.session, object, row.created_at, anchor)
+                .await
+        };
         let located = !matches!(proof, Proof::NotLocated);
         let time = now()?;
         if tip(chain).await != Some(anchor) {
@@ -357,6 +382,10 @@ impl GovernanceService {
             return Err(failure(Error::NotSynced));
         }
         let (fact, count) = observe(row, anchor, proof, known, &self.params);
+        #[cfg(test)]
+        if fact == Fact::Paid {
+            pilot::barrier("recovering").await;
+        }
         if fact != row.payment_fact || count != row.fee_confirmations {
             if row.payment_fact == Fact::Paid && matches!(fact, Fact::Failed { .. }) {
                 self.mark_unsynced(row, time)?;
@@ -401,9 +430,20 @@ impl GovernanceService {
             return Ok(());
         }
         let transport = self.resumed_transport(row, retry);
+        #[cfg(test)]
+        pilot::barrier("paid").await;
+        #[cfg(not(test))]
         let index = outpoints::load(chain)
             .await
             .filter(|index| index.tip == anchor && self.budget_tip() == Some(anchor));
+        #[cfg(test)]
+        let index = if pilot::source().is_some() {
+            self.pilot_index(anchor)
+        } else {
+            outpoints::load(chain)
+                .await
+                .filter(|index| index.tip == anchor && self.budget_tip() == Some(anchor))
+        };
         let tags = self
             .store
             .proposal_announcements(&self.wallet_id, hash)
