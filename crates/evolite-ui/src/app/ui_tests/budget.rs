@@ -11,6 +11,21 @@ fn open_budget(preset: &str, language: &str, size: egui::Vec2) -> (MutexGuard<'s
     (turn, kit)
 }
 
+fn open_budget_theme(
+    preset: &str,
+    language: &str,
+    theme: &str,
+    size: egui::Vec2,
+) -> (MutexGuard<'static, ()>, Kit) {
+    let (turn, mut kit) = demo_app_with_args(
+        preset,
+        language,
+        &["--network", "testnet", "--theme", theme],
+    );
+    show_budget(&mut kit, size);
+    (turn, kit)
+}
+
 fn show_budget(kit: &mut Kit, size: egui::Vec2) {
     kit.set_size(size);
     wait_for(kit, "the Core budget", |kit| {
@@ -571,6 +586,762 @@ fn same_rect(left: egui::Rect, right: egui::Rect) -> bool {
         && (left.top() - right.top()).abs() < 0.5
         && (left.right() - right.right()).abs() < 0.5
         && (left.bottom() - right.bottom()).abs() < 0.5
+}
+
+const DEMO_BUDGET_PRESETS: [&str; 20] = [
+    "budget",
+    "budget-vote",
+    "budget-unverified",
+    "budget-readonly",
+    "budget-syncing",
+    "budget-limited",
+    "budget-partial",
+    "budget-changed",
+    "budget-error",
+    "budget-proposal-form",
+    "budget-proposal-coins",
+    "budget-proposal-transport",
+    "budget-proposal-rpc-readonly",
+    "budget-proposal-review",
+    "budget-proposal-sign",
+    "budget-proposal-status",
+    "budget-proposal-invalid",
+    "budget-proposal-no-funds",
+    "budget-proposal-unconfirmed",
+    "budget-proposal-conflict",
+];
+
+fn example_marker(network: evolite_api::Network) -> String {
+    let name = match network {
+        evolite_api::Network::Testnet => tr!("Testnet"),
+        evolite_api::Network::Mainnet => tr!("Mainnet"),
+    };
+    crate::i18n::t(&format!(tr!("{} · example"), crate::i18n::own(name))).into_owned()
+}
+
+fn example_marker_shape(kit: &Kit, expected: &str, case: &str) -> (egui::Rect, egui::Color32, f32) {
+    fn walk(
+        shape: &egui::Shape,
+        clip: egui::Rect,
+        expected: &str,
+        out: &mut Vec<(egui::Rect, egui::Color32, f32, egui::Rect)>,
+    ) {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == expected => {
+                let section = t
+                    .galley
+                    .job
+                    .sections
+                    .first()
+                    .expect("the marker has a text section");
+                out.push((
+                    t.visual_bounding_rect(),
+                    section.format.color,
+                    section.format.font_id.size,
+                    clip,
+                ));
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, clip, expected, out)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &kit.output().shapes {
+        walk(&clipped.shape, clipped.clip_rect, expected, &mut found);
+    }
+    assert_eq!(
+        found.len(),
+        1,
+        "{case}: expected one example marker «{expected}», got {found:?}"
+    );
+    let (rect, color, size, clip) = found.remove(0);
+    assert!(
+        clip.expand(0.5).contains_rect(rect),
+        "{case}: marker {rect:?} is clipped by {clip:?}"
+    );
+    (rect, color, size)
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PaintedRect {
+    rect: egui::Rect,
+    clip: egui::Rect,
+    order: usize,
+}
+
+#[derive(Clone, Debug)]
+struct PaintedText {
+    text: String,
+    bounds: egui::Rect,
+    galley: egui::Rect,
+    clip: egui::Rect,
+    order: usize,
+}
+
+struct PaintedShapes {
+    rects: Vec<PaintedRect>,
+    texts: Vec<PaintedText>,
+}
+
+fn painted_shapes(shapes: &[egui::epaint::ClippedShape]) -> PaintedShapes {
+    fn walk(
+        shape: &egui::Shape,
+        clip: egui::Rect,
+        order: &mut usize,
+        rects: &mut Vec<PaintedRect>,
+        texts: &mut Vec<PaintedText>,
+    ) {
+        match shape {
+            egui::Shape::Rect(r) => {
+                let at = *order;
+                *order += 1;
+                rects.push(PaintedRect {
+                    rect: r.rect,
+                    clip,
+                    order: at,
+                });
+            }
+            egui::Shape::Text(t) => {
+                let at = *order;
+                *order += 1;
+                texts.push(PaintedText {
+                    text: t.galley.text().to_owned(),
+                    bounds: t.visual_bounding_rect(),
+                    galley: egui::Rect::from_min_size(t.pos, t.galley.size()),
+                    clip,
+                    order: at,
+                });
+            }
+            egui::Shape::Vec(v) => {
+                for child in v {
+                    walk(child, clip, order, rects, texts);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut rects = Vec::new();
+    let mut texts = Vec::new();
+    let mut order = 0;
+    for clipped in shapes {
+        walk(
+            &clipped.shape,
+            clipped.clip_rect,
+            &mut order,
+            &mut rects,
+            &mut texts,
+        );
+    }
+    PaintedShapes { rects, texts }
+}
+
+fn unique_clip(clips: &[egui::Rect], what: &str) -> Result<egui::Rect, String> {
+    let Some(first) = clips.first().copied() else {
+        return Err(format!("no {what} shapes"));
+    };
+    if clips.iter().all(|clip| same_rect(*clip, first)) {
+        Ok(first)
+    } else {
+        Err(format!("{what} shapes have different clips {clips:?}"))
+    }
+}
+
+#[derive(Clone, Debug)]
+enum ButtonPaint {
+    Confirmed(egui::Rect),
+    Unknown(String),
+}
+
+fn button_label_signature(text: &str) -> Vec<char> {
+    let mut chars: Vec<char> = text
+        .chars()
+        .filter(|c| {
+            !c.is_whitespace()
+                && !matches!(
+                    c,
+                    '\u{061c}'
+                        | '\u{200e}'
+                        | '\u{200f}'
+                        | '\u{202a}'..='\u{202e}'
+                        | '\u{2066}'..='\u{2069}'
+                        | '\u{feff}'
+                )
+        })
+        .collect();
+    chars.sort_unstable();
+    chars
+}
+
+/// The clip egui actually paints this button with, tied to the button by its exact plate
+/// rect and centered label, or by the label inside a row button's rect. Unrelated shapes
+/// inside the button do not match, and any disagreement is reported as unknown.
+fn button_painted_clip(shapes: &PaintedShapes, button: egui::Rect, label: &str) -> ButtonPaint {
+    if label.is_empty() {
+        return ButtonPaint::Unknown("the button has no accessible label".to_owned());
+    }
+    let visual = crate::i18n::visual(label);
+    let owned = crate::i18n::own(label);
+    let own_visual = crate::i18n::visual(&owned);
+    let wanted = button_label_signature(label);
+    let matches_label = |shown: &str| {
+        shown == label
+            || shown == visual.as_ref()
+            || shown == own_visual.as_ref()
+            || button_label_signature(shown) == wanted
+    };
+    let plate_clips: Vec<egui::Rect> = shapes
+        .rects
+        .iter()
+        .filter(|p| same_rect(p.rect, button))
+        .map(|p| p.clip)
+        .collect();
+    if !plate_clips.is_empty() {
+        let plate_clip = match unique_clip(&plate_clips, "button plate") {
+            Ok(clip) => clip,
+            Err(reason) => return ButtonPaint::Unknown(reason),
+        };
+        let label_clips: Vec<egui::Rect> = shapes
+            .texts
+            .iter()
+            .filter(|t| matches_label(&t.text))
+            .filter(|t| {
+                let at = t.galley.center();
+                let center = button.center();
+                (at.x - center.x).abs() <= 1.0 && (at.y - center.y).abs() <= 1.0
+            })
+            .map(|t| t.clip)
+            .collect();
+        if label_clips.is_empty() {
+            let near: Vec<&str> = shapes
+                .texts
+                .iter()
+                .filter(|t| {
+                    let at = t.galley.center();
+                    let center = button.center();
+                    (at.x - center.x).abs() <= 1.0 && (at.y - center.y).abs() <= 1.0
+                })
+                .map(|t| t.text.as_str())
+                .collect();
+            return ButtonPaint::Unknown(format!(
+                "button plate at {button:?} has no centered label {label:?}; centered texts {near:?}"
+            ));
+        }
+        let label_clip = match unique_clip(&label_clips, "button label") {
+            Ok(clip) => clip,
+            Err(reason) => return ButtonPaint::Unknown(reason),
+        };
+        if !same_rect(plate_clip, label_clip) {
+            return ButtonPaint::Unknown(format!(
+                "button plate clip {plate_clip:?} differs from label clip {label_clip:?}"
+            ));
+        }
+        return ButtonPaint::Confirmed(plate_clip);
+    }
+    let label_clips: Vec<egui::Rect> = shapes
+        .texts
+        .iter()
+        .filter(|t| matches_label(&t.text))
+        .filter(|t| button.expand(1.0).contains_rect(t.galley))
+        .map(|t| t.clip)
+        .collect();
+    if label_clips.is_empty() {
+        return ButtonPaint::Unknown(format!(
+            "no painted plate at {button:?} and no label {label:?} inside it"
+        ));
+    }
+    match unique_clip(&label_clips, "button label") {
+        Ok(clip) => ButtonPaint::Confirmed(clip),
+        Err(reason) => ButtonPaint::Unknown(reason),
+    }
+}
+
+#[derive(Debug)]
+enum ButtonMarker {
+    Clear,
+    Overlap {
+        visible: egui::Rect,
+        clip: egui::Rect,
+    },
+    Unknown(String),
+}
+
+fn marker_button_problem(
+    button: egui::Rect,
+    clip: egui::Rect,
+    marker: egui::Rect,
+) -> Option<egui::Rect> {
+    let visible = button.intersect(clip);
+    (visible.is_positive() && visible.intersects(marker)).then_some(visible)
+}
+
+fn button_marker_check(
+    shapes: &PaintedShapes,
+    button: egui::Rect,
+    label: &str,
+    marker: egui::Rect,
+) -> ButtonMarker {
+    match button_painted_clip(shapes, button, label) {
+        ButtonPaint::Confirmed(clip) => match marker_button_problem(button, clip, marker) {
+            Some(visible) => ButtonMarker::Overlap { visible, clip },
+            None => ButtonMarker::Clear,
+        },
+        ButtonPaint::Unknown(reason) => ButtonMarker::Unknown(reason),
+    }
+}
+
+fn assert_button_clear_of_marker(
+    shapes: &PaintedShapes,
+    button: egui::Rect,
+    label: &str,
+    marker: egui::Rect,
+    case: &str,
+) {
+    match button_marker_check(shapes, button, label, marker) {
+        ButtonMarker::Clear => {}
+        ButtonMarker::Overlap { visible, clip } => panic!(
+            "{case}: marker {marker:?} overlaps visible part {visible:?} of button {label:?} {button:?} clipped by {clip:?}"
+        ),
+        ButtonMarker::Unknown(reason) => panic!(
+            "{case}: cannot confirm the painted clip of button {label:?} {button:?} crossing marker {marker:?}: {reason}"
+        ),
+    }
+}
+
+fn painted_exact_rects(kit: &Kit, text: &str) -> Vec<egui::Rect> {
+    fn walk(shape: &egui::Shape, text: &str, out: &mut Vec<egui::Rect>) {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == text => {
+                out.push(t.visual_bounding_rect());
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, text, out)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &kit.output().shapes {
+        walk(&clipped.shape, text, &mut found);
+    }
+    found
+}
+
+fn assert_example_marker(
+    kit: &Kit,
+    size: egui::Vec2,
+    network: evolite_api::Network,
+    dark: bool,
+    case: &str,
+) {
+    let expected = example_marker(network);
+    let (rect, color, font_size) = example_marker_shape(kit, &expected, case);
+    assert_eq!(font_size, 11.0, "{case}: marker font size");
+    let muted = if dark {
+        crate::theme::DARK.muted
+    } else {
+        crate::theme::LIGHT.muted
+    };
+    assert_eq!(color, muted, "{case}: marker colour must be muted");
+    let window = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    assert!(
+        window.contains_rect(rect),
+        "{case}: marker outside the window at {rect:?}"
+    );
+    let bp = crate::theme::Breakpoint::of(size.x);
+    let (across, down) = bp.margins();
+    let (across, down) = (f32::from(across), f32::from(down));
+    let (content_left, content_right) = if crate::i18n::rtl() {
+        (across, size.x - bp.menu_width() - across)
+    } else {
+        (bp.menu_width() + across, size.x - across)
+    };
+    assert!(
+        rect.left() >= content_left - 1.0 && rect.right() <= content_right + 1.0,
+        "{case}: marker {rect:?} outside content [{content_left}, {content_right}]"
+    );
+    if crate::i18n::rtl() {
+        assert!(
+            (rect.left() - content_left).abs() <= 3.0,
+            "{case}: RTL marker {rect:?} not at the left edge {content_left}"
+        );
+    } else {
+        assert!(
+            (content_right - rect.right()).abs() <= 3.0,
+            "{case}: LTR marker {rect:?} not at the right edge {content_right}"
+        );
+    }
+    let content_bottom = size.y - down;
+    assert!(
+        (content_bottom - rect.bottom()).abs() <= 6.0,
+        "{case}: marker {rect:?} not at the bottom of content {content_bottom}"
+    );
+    let shapes = painted_shapes(&kit.output().shapes);
+    for node in kit.query_all_by_role(Role::Button) {
+        let button_rect = node.rect();
+        if !button_rect.intersects(rect) {
+            continue;
+        }
+        let label = node.accesskit_node().label().unwrap_or_default();
+        assert_button_clear_of_marker(&shapes, button_rect, &label, rect, case);
+    }
+    let more = crate::i18n::t("More below").into_owned();
+    for more_rect in painted_exact_rects(kit, &more) {
+        assert!(
+            !more_rect.intersects(rect),
+            "{case}: marker {rect:?} overlaps More below {more_rect:?}"
+        );
+    }
+    assert!(
+        kit.query_by_role_and_label(Role::Button, &expected)
+            .is_none(),
+        "{case}: the marker must not be a button"
+    );
+}
+
+#[test]
+fn a_scrolled_button_below_the_viewport_is_not_marked_as_overlapping() {
+    let size = egui::vec2(1024.0, 768.0);
+    let (_turn, kit) = open_budget_theme("budget", "en", "dark", size);
+    let expected = example_marker(evolite_api::Network::Testnet);
+    let (marker, _, _) = example_marker_shape(&kit, &expected, "scroll control");
+    let scrolled_label = crate::i18n::spoken("Vote with 5 votes (2 nodes)");
+    let (label, rect) = {
+        let node = kit
+            .query_all_by_role_and_label(Role::Button, &scrolled_label)
+            .find(|node| node.rect().intersects(marker))
+            .expect("a scrolled vote button crossing the marker");
+        let label = node
+            .accesskit_node()
+            .label()
+            .expect("the scrolled button has a label");
+        (label, node.rect())
+    };
+    let window = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    assert!(
+        rect.intersects(marker),
+        "the scrolled button {rect:?} must cross the marker {marker:?} before clipping"
+    );
+    assert!(
+        marker_button_problem(rect, window, marker).is_some(),
+        "without clipping the scrolled button {rect:?} would overlap marker {marker:?}"
+    );
+    let shapes = painted_shapes(&kit.output().shapes);
+    let clip = match button_painted_clip(&shapes, rect, &label) {
+        ButtonPaint::Confirmed(clip) => clip,
+        ButtonPaint::Unknown(reason) => {
+            panic!("cannot tie the painted scrolled button {label:?} to its clip: {reason}")
+        }
+    };
+    assert!(
+        !same_rect(clip, window),
+        "the scrolled button must be clipped by its viewport, not the window: {clip:?}"
+    );
+    assert!(
+        marker_button_problem(rect, clip, marker).is_none(),
+        "the viewport clip {clip:?} must remove the overlap of {rect:?} with marker {marker:?}"
+    );
+    assert_button_clear_of_marker(&shapes, rect, &label, marker, "scroll control");
+}
+
+#[test]
+fn a_visible_button_painted_over_the_marker_fails_the_overlap_check_in_both_shape_orders() {
+    let window_size = egui::vec2(1024.0, 768.0);
+    let button_area = egui::Rect::from_min_size(
+        egui::pos2(840.0, 700.0),
+        egui::vec2(140.0, crate::components::BUTTON_HEIGHT),
+    );
+    let marker = egui::Rect::from_min_size(egui::pos2(893.0, 727.0), egui::vec2(92.0, 10.0));
+    let label_key = "Create proposal";
+    let label = crate::i18n::spoken(label_key);
+    for foreign_first in [true, false] {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx, crate::i18n::current(), false);
+        let mut assets = crate::components::Assets {
+            p: crate::theme::DARK,
+            icons: crate::icons::Icons::load(),
+            avatars: Default::default(),
+        };
+        let foreign_clip =
+            egui::Rect::from_min_max(button_area.min, egui::pos2(button_area.max.x, marker.top()));
+        let mut button_rect = egui::Rect::NOTHING;
+        let mut output = None;
+        for _ in 0..2 {
+            let mut frame = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, window_size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    let foreign = |ui: &egui::Ui| {
+                        ui.painter().with_clip_rect(foreign_clip).text(
+                            egui::pos2(button_area.left() + 8.0, button_area.top() + 4.0),
+                            egui::Align2::LEFT_TOP,
+                            "List row text",
+                            egui::FontId::proportional(12.0),
+                            egui::Color32::WHITE,
+                        );
+                    };
+                    if foreign_first {
+                        foreign(ui);
+                    }
+                    let response = ui
+                        .scope_builder(
+                            egui::UiBuilder::new()
+                                .max_rect(button_area)
+                                .layout(egui::Layout::left_to_right(egui::Align::Min)),
+                            |ui| {
+                                crate::components::button(
+                                    ui,
+                                    &mut assets,
+                                    label_key,
+                                    crate::components::ButtonKind::Primary,
+                                    Some(button_area.width()),
+                                )
+                            },
+                        )
+                        .inner;
+                    button_rect = response.rect;
+                    if !foreign_first {
+                        foreign(ui);
+                    }
+                },
+            );
+            frame.textures_delta.clear();
+            output = Some(frame);
+        }
+        let output = output.expect("a painted frame");
+        let shapes = painted_shapes(&output.shapes);
+        assert!(
+            button_rect.intersects(marker),
+            "fixture button {button_rect:?} must overlap the marker {marker:?}"
+        );
+        let plate = shapes
+            .rects
+            .iter()
+            .find(|p| same_rect(p.rect, button_rect))
+            .expect("the painted button plate");
+        let foreign = shapes
+            .texts
+            .iter()
+            .find(|t| t.text == "List row text")
+            .expect("the unrelated painted text");
+        assert!(
+            button_rect.expand(1.0).contains_rect(foreign.bounds),
+            "unrelated shape {:?} must lie inside the button {button_rect:?}",
+            foreign.bounds
+        );
+        assert!(
+            !same_rect(foreign.clip, plate.clip),
+            "unrelated shape clip {:?} must differ from the button clip {:?}",
+            foreign.clip,
+            plate.clip
+        );
+        assert_eq!(
+            foreign.order < plate.order,
+            foreign_first,
+            "the foreign shape must be painted in the requested order"
+        );
+        let clip = match button_painted_clip(&shapes, button_rect, &label) {
+            ButtonPaint::Confirmed(clip) => clip,
+            ButtonPaint::Unknown(reason) => {
+                panic!("cannot tie the painted visible button {label:?} to its clip: {reason}")
+            }
+        };
+        assert!(
+            clip.contains_rect(marker),
+            "the button clip {clip:?} must include the marker {marker:?}"
+        );
+        match button_marker_check(&shapes, button_rect, &label, marker) {
+            ButtonMarker::Overlap { visible, .. } => assert!(
+                visible.intersects(marker),
+                "overlap {visible:?} must cross marker {marker:?}"
+            ),
+            other => panic!("expected an overlap with the marker, got {other:?}"),
+        }
+        let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            assert_button_clear_of_marker(&shapes, button_rect, &label, marker, "visible control");
+        }))
+        .expect_err("a visible button painted over the marker must fail the check");
+        let message = failure
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| failure.downcast_ref::<&str>().copied())
+            .unwrap_or_default();
+        assert!(
+            message.contains("overlaps visible part"),
+            "the failure must name the visible overlap, got {message:?}"
+        );
+    }
+    let empty_shapes = painted_shapes(&[] as &[egui::epaint::ClippedShape]);
+    let unknown = button_painted_clip(
+        &empty_shapes,
+        egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(40.0, 20.0)),
+        "Not a painted button",
+    );
+    assert!(
+        matches!(unknown, ButtonPaint::Unknown(_)),
+        "an unmatched button must be reported as unknown, not as clear"
+    );
+}
+
+#[test]
+fn every_demo_budget_preset_shows_the_example_marker() {
+    for preset in DEMO_BUDGET_PRESETS {
+        for lang in ["en", "ru"] {
+            for (theme, dark) in [("dark", true), ("light", false)] {
+                let wide = egui::vec2(1024.0, 768.0);
+                let (_turn, mut kit) = open_budget_theme(preset, lang, theme, wide);
+                let case = format!("{preset} {lang} {theme} 1024x768");
+                assert_example_marker(&kit, wide, evolite_api::Network::Testnet, dark, &case);
+                let compact = egui::vec2(800.0, 440.0);
+                kit.set_size(compact);
+                kit.run_steps(4);
+                let case = format!("{preset} {lang} {theme} 800x440");
+                assert_example_marker(&kit, compact, evolite_api::Network::Testnet, dark, &case);
+            }
+        }
+    }
+}
+
+#[test]
+fn key_demo_budget_screens_show_the_example_marker_at_wide_width() {
+    for preset in [
+        "budget",
+        "budget-vote",
+        "budget-proposal-form",
+        "budget-proposal-status",
+    ] {
+        for lang in ["en", "ru"] {
+            for (theme, dark) in [("dark", true), ("light", false)] {
+                let size = egui::vec2(1280.0, 800.0);
+                let (_turn, kit) = open_budget_theme(preset, lang, theme, size);
+                let case = format!("{preset} {lang} {theme} 1280x800");
+                assert_example_marker(&kit, size, evolite_api::Network::Testnet, dark, &case);
+            }
+        }
+    }
+}
+
+#[test]
+fn arabic_demo_budget_markers_are_left_aligned_and_isolated() {
+    for preset in [
+        "budget",
+        "budget-vote",
+        "budget-proposal-form",
+        "budget-proposal-status",
+    ] {
+        for (theme, dark) in [("dark", true), ("light", false)] {
+            let size = egui::vec2(1024.0, 768.0);
+            let (_turn, kit) = open_budget_theme(preset, "ar", theme, size);
+            let case = format!("{preset} ar {theme} 1024x768");
+            assert_example_marker(&kit, size, evolite_api::Network::Testnet, dark, &case);
+            let expected = example_marker(evolite_api::Network::Testnet);
+            assert!(
+                expected.starts_with("مثال") && expected.ends_with("Testnet"),
+                "{case}: Arabic example marker reading order: {expected:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn demo_mainnet_budget_gate_shows_the_mainnet_example_marker() {
+    for lang in ["en", "ru"] {
+        for (theme, dark) in [("dark", true), ("light", false)] {
+            let size = egui::vec2(1024.0, 768.0);
+            let (_turn, mut kit) = open_budget_theme("budget", lang, theme, size);
+            show_edited(
+                &mut kit,
+                3,
+                "the demo mainnet gate",
+                |app| {
+                    let snapshot = app.snapshot.as_mut().expect("budget");
+                    snapshot.network = evolite_api::Network::Mainnet;
+                    snapshot.core_budget.status = CoreBudgetStatus::Disabled;
+                },
+                |kit| {
+                    kit.state().snapshot.as_ref().is_some_and(|s| {
+                        s.network == evolite_api::Network::Mainnet
+                            && s.core_budget.status == CoreBudgetStatus::Disabled
+                    })
+                },
+            );
+            let case = format!("mainnet gate {lang} {theme} 1024x768");
+            assert_example_marker(&kit, size, evolite_api::Network::Mainnet, dark, &case);
+        }
+    }
+}
+
+#[test]
+fn real_budget_wallet_has_no_example_marker() {
+    let size = egui::vec2(1024.0, 768.0);
+    for preset in [
+        "budget",
+        "budget-vote",
+        "budget-proposal-form",
+        "budget-proposal-status",
+    ] {
+        for lang in ["en", "ru"] {
+            let (_turn, mut kit) = open_budget_theme(preset, lang, "dark", size);
+            let expected = example_marker(evolite_api::Network::Testnet);
+            show_edited(
+                &mut kit,
+                3,
+                "a real wallet without the example marker",
+                |app| {
+                    let snapshot = app.snapshot.as_mut().expect("budget");
+                    snapshot.demo = false;
+                    assert_eq!(snapshot.network, evolite_api::Network::Testnet);
+                },
+                |kit| !painted_texts(kit).iter().any(|text| text == &expected),
+            );
+            assert!(
+                kit.state().snapshot.as_ref().is_some_and(|s| !s.demo),
+                "{preset} {lang}: the real snapshot was not drawn"
+            );
+            assert!(
+                !painted_texts(&kit).iter().any(|text| text == &expected),
+                "{preset} {lang}: real wallet shows the example marker"
+            );
+        }
+    }
+}
+
+#[test]
+fn reachable_demo_budget_subpages_keep_the_example_marker() {
+    let size = egui::vec2(1024.0, 768.0);
+    let check = |kit: &Kit, case: &str| {
+        assert_example_marker(kit, size, evolite_api::Network::Testnet, true, case);
+    };
+    {
+        let (_turn, mut kit) = open_budget_theme("budget", "en", "dark", size);
+        check(&kit, "list");
+        let first = snapshot(&kit).proposals[0].name.clone();
+        button(&kit, &first).click();
+        kit.run_steps(3);
+        check(&kit, "details");
+        button(&kit, "Back").click();
+        kit.run_steps(3);
+        kit.get_by_label("My votes").click();
+        kit.run_steps(3);
+        check(&kit, "my votes");
+        kit.get_by_label("My proposals").click();
+        kit.run_steps(3);
+        check(&kit, "my proposals");
+        button(&kit, "Create proposal").click();
+        kit.run_steps(3);
+        check(&kit, "proposal form");
+    }
+    {
+        let (_turn, mut kit) = open_budget_theme("budget-vote", "en", "dark", size);
+        check(&kit, "vote choice");
+        kit.get_by_role_and_label(Role::RadioButton, "Yes").click();
+        kit.run_steps(3);
+        button(&kit, "Check your choice").click();
+        wait_for(&mut kit, "the vote review", |k| {
+            k.query_by_role(Role::PasswordInput).is_some()
+        });
+        kit.run_steps(3);
+        check(&kit, "vote review");
+    }
 }
 
 #[test]

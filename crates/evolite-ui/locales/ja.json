@@ -1988,6 +1988,7 @@
   "{} · block {}": "{} · ブロック {}",
   "{} · block {} of {} · ChainLock: {} · peers {}": "{} · ブロック {} / {} · ChainLock: {} · ノード {}",
   "{} · credits": "{} · クレジット",
+  "{} · example": "{} · 例",
   "{} · imported from DashPay {}": "{} · {} DashPay から移行",
   "{} · last checked {}": "{} · 最終確認 {}",
   "{} · last {}": "{} · 最終 {}",

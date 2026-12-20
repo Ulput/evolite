@@ -2036,6 +2036,7 @@
   "{} · block {}": "{} · bloco {}",
   "{} · block {} of {} · ChainLock: {} · peers {}": "{} · bloco {} de {} · ChainLock: {} · nós {}",
   "{} · credits": "{} · créditos",
+  "{} · example": "{} · exemplo",
   "{} · imported from DashPay {}": "{} · importada do DashPay em {}",
   "{} · last checked {}": "{} · verificado por último {}",
   "{} · last {}": "{} · último {}",

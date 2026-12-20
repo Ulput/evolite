@@ -2012,6 +2012,7 @@
   "{} · block {}": "{} · ब्लॉक {}",
   "{} · block {} of {} · ChainLock: {} · peers {}": "{} · ब्लॉक {} / {} · ChainLock: {} · नोड {}",
   "{} · credits": "{} · क्रेडिट",
+  "{} · example": "{} · उदाहरण",
   "{} · imported from DashPay {}": "{} · {} को DashPay से लाया गया",
   "{} · last checked {}": "{} · अंतिम जाँच {}",
   "{} · last {}": "{} · अंतिम {}",

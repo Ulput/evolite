@@ -357,6 +357,37 @@ fn refresh(cx: &mut Ctx<'_>, proposal: Option<&str>, proof: bool) {
 }
 
 pub fn budget(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx<'_>, state: &mut BudgetState) {
+    if !crate::is_demo(cx.snap) {
+        budget_content(ui, a, cx, state);
+        return;
+    }
+    let p = a.p;
+    let area = ui.available_rect_before_wrap();
+    let marker_height = 16.0;
+    let gap = 4.0;
+    let body = egui::Rect::from_min_max(
+        area.min,
+        egui::pos2(
+            area.right(),
+            (area.bottom() - marker_height - gap).max(area.top()),
+        ),
+    );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+        budget_content(ui, a, cx, state);
+    });
+    let marker = egui::Rect::from_min_max(
+        egui::pos2(
+            area.left(),
+            (area.bottom() - marker_height).max(body.bottom() + gap),
+        ),
+        area.max,
+    );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(marker), |ui| {
+        view::demo_marker(ui, &p, cx.snap.network);
+    });
+}
+
+fn budget_content(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx<'_>, state: &mut BudgetState) {
     let budget = &cx.snap.core_budget;
     if !enabled(cx.snap, Feature::GovernanceRead) {
         if let Some(stop) = state.disable() {

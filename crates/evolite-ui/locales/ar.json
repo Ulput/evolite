@@ -2108,6 +2108,7 @@
   "{} · block {}": "{} · الكتلة {}",
   "{} · block {} of {} · ChainLock: {} · peers {}": "{} · الكتلة {} من {} · ChainLock: {} · العُقد {}",
   "{} · credits": "{} · أرصدة",
+  "{} · example": "{} · مثال",
   "{} · imported from DashPay {}": "{} · منقولة من DashPay في {}",
   "{} · last checked {}": "{} · آخر تحقق {}",
   "{} · last {}": "{} · آخر {}",
