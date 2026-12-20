@@ -331,6 +331,7 @@ struct RewardPlanBase {
     shares: Vec<CollateralShare>,
     share_index: u16,
     share: CollateralShare,
+    confirmed_reward: Option<ScriptBuf>,
     old_reward_address: String,
     reward_address: String,
     reward_script: ScriptBuf,
@@ -866,7 +867,7 @@ impl Chain {
         pro_tx: &str,
         share_index: u16,
     ) -> Result<(Transaction, Option<ScriptBuf>), SharedError> {
-        let (hash, _next_height) = self.check_shared_node_list(pro_tx).await?;
+        let (hash, next_height) = self.check_shared_node_list(pro_tx).await?;
         let manager = wallet.wallet_manager().read().await;
         let (_held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
@@ -880,7 +881,16 @@ impl Chain {
                 .chain(stored.iter())
         };
         let registration = super::masternodes::registration_transaction(records(), hash)?;
-        let updated = super::masternodes::confirmed_share_reward(records(), hash, share_index);
+        let tip = next_height - 1;
+        let sync = self.status();
+        if sync.phase != crate::spv::sync::Phase::Synced
+            || !sync.headers.is_some_and(|s| s.done && s.height == tip)
+            || !sync.masternodes.is_some_and(|s| s.done && s.height == tip)
+        {
+            return Err(SharedError::MasternodeListNotSynced);
+        }
+        let updated =
+            super::masternodes::confirmed_share_reward(records(), hash, share_index, tip)?;
         Ok((registration.clone(), updated))
     }
 
@@ -1044,6 +1054,7 @@ impl Chain {
             shares: terms.shares.clone(),
             share_index,
             share,
+            confirmed_reward: updated,
             old_reward_address,
             reward_address,
             reward_script,
@@ -1082,6 +1093,25 @@ impl Chain {
         keys: &key_wallet::Wallet,
         approved: &SharedRewardReview,
     ) -> Result<SharedRewardUpdateFile, SharedError> {
+        self.prepare_shared_reward_with(wallet, keys, approved, |path| {
+            keys.derive_private_key(path)
+                .map_err(|_| SharedError::OwnerKeyUnavailable)
+        })
+        .await
+    }
+
+    async fn prepare_shared_reward_with(
+        &self,
+        wallet: &PlatformWallet,
+        keys: &key_wallet::Wallet,
+        approved: &SharedRewardReview,
+        owner_key: impl FnOnce(
+            &DerivationPath,
+        ) -> Result<
+            key_wallet::dashcore::crypto::ecdsa::EcdsaSecretKey,
+            SharedError,
+        >,
+    ) -> Result<SharedRewardUpdateFile, SharedError> {
         let _spending = self.proposal_spend.read().await;
         let base = self
             .reward_plan_base(
@@ -1100,9 +1130,14 @@ impl Chain {
                 return Err(SharedError::RewardReviewStale);
             }
         }
-        let owner_key = keys
-            .derive_private_key(&base.owner_path)
-            .map_err(|_| SharedError::OwnerKeyUnavailable)?;
+        // The wallet reads used to build the plan can yield to a history refresh.
+        let (_, current) = self
+            .load_shared_registration_for_update(wallet, &approved.pro_tx, approved.share_index)
+            .await?;
+        if current != base.confirmed_reward {
+            return Err(SharedError::RewardReviewStale);
+        }
+        let owner_key = owner_key(&base.owner_path)?;
         let paths = base.paths.clone();
         let (signed, _fee) = base
             .builder(Some(owner_key))
@@ -2215,6 +2250,121 @@ mod tests {
         clippy::too_many_lines,
         reason = "one reward test keeps the plan, stale refusal and invalid-address rules together"
     )]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn share_reward_requires_ordered_history_before_owner_key_access() {
+        let f = build_fixture("reward-history", Case::Base).await;
+        let hash = f.tx.txid();
+        let pro_tx = hash.to_string();
+        let target = p2pkh_address([0x88; 20]).to_string();
+        let approved = f
+            .chain
+            .review_shared_reward(&f.wallet, &pro_tx, 1, &target)
+            .await
+            .unwrap();
+        let update = |byte: u8| {
+            let mut tx = f.tx.clone();
+            tx.special_transaction_payload =
+                Some(TransactionPayload::ProviderUpdateSharePayloadType(
+                    reward_placeholder(hash, 1, p2pkh_address([byte; 20]).script_pubkey()),
+                ));
+            tx
+        };
+        let b = update(0x81);
+        let c = update(0x82);
+        let record = |tx: &Transaction, height: u32, block: u8, pos: Option<u32>| {
+            let mut info = BlockInfo::new(
+                height,
+                BlockHash::from_byte_array([block; 32]),
+                1_700_000_000,
+            );
+            if let Some(position) = pos {
+                info = info.with_position(position);
+            }
+            record_for(tx, TransactionContext::InBlock(info))
+        };
+        let reg = record(&f.tx, 604, 2, None);
+        let first = record(&b, 610, 3, Some(0));
+        let second = record(&c, 610, 3, Some(4));
+        let missing = record(&b, 610, 3, None);
+        let no_key = |_: &DerivationPath| -> Result<EcdsaSecretKey, SharedError> {
+            panic!("must refuse before loading the owner key")
+        };
+        for reverse in [false, true] {
+            for mut history in [
+                vec![reg.clone(), first.clone(), second.clone()],
+                vec![reg.clone(), missing.clone(), second.clone(), first.clone()],
+            ] {
+                if reverse {
+                    history.reverse();
+                }
+                f.chain.set_stored_history(Arc::new(history));
+                let fresh = f
+                    .chain
+                    .review_shared_reward(&f.wallet, &pro_tx, 1, &target)
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    fresh.old_reward_address,
+                    p2pkh_address([0x82; 20]).to_string()
+                );
+                assert_eq!(
+                    f.chain
+                        .prepare_shared_reward_with(&f.wallet, &f.keys, &approved, no_key)
+                        .await
+                        .unwrap_err(),
+                    SharedError::RewardReviewStale
+                );
+            }
+            for mut history in [
+                vec![reg.clone(), missing.clone(), second.clone()],
+                vec![reg.clone(), missing.clone(), record(&c, 610, 3, None)],
+                vec![reg.clone(), first.clone(), record(&c, 610, 3, Some(0))],
+                vec![reg.clone(), first.clone(), record(&c, 610, 4, Some(4))],
+                vec![reg.clone(), first.clone(), record(&b, 610, 4, Some(0))],
+                vec![reg.clone(), first.clone(), record(&b, 610, 3, Some(1))],
+                vec![reg.clone(), record(&b, 701, 5, Some(1))],
+            ] {
+                if reverse {
+                    history.reverse();
+                }
+                f.chain.set_stored_history(Arc::new(history));
+                assert_eq!(
+                    f.chain
+                        .review_shared_reward(&f.wallet, &pro_tx, 1, &target)
+                        .await
+                        .unwrap_err(),
+                    SharedError::RegistrationConflicting
+                );
+                assert_eq!(
+                    f.chain
+                        .prepare_shared_reward_with(&f.wallet, &f.keys, &approved, no_key)
+                        .await
+                        .unwrap_err(),
+                    SharedError::RegistrationConflicting
+                );
+            }
+        }
+        f.chain
+            .set_stored_history(Arc::new(vec![reg, first, second]));
+        let approved = f
+            .chain
+            .review_shared_reward(&f.wallet, &pro_tx, 1, &target)
+            .await
+            .unwrap();
+        f.chain.set_status(|status| {
+            status.headers.as_mut().unwrap().height = 609;
+            status.masternodes.as_mut().unwrap().height = 609;
+        });
+        assert_eq!(
+            f.chain
+                .prepare_shared_reward_with(&f.wallet, &f.keys, &approved, no_key)
+                .await
+                .unwrap_err(),
+            SharedError::RegistrationConflicting
+        );
+        f.finish().await;
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn reward_update_is_built_without_chainlock_and_refuses_bad_addresses() {
         let fixture = build_fixture("flow-reward", Case::Base).await;
