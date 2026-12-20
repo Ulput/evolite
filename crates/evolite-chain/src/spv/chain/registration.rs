@@ -36,10 +36,6 @@ pub(super) async fn write_pool_snapshot(
     .map_err(|e| e.to_string())?
 }
 
-fn exclude_reserved<T>(outputs: &mut BTreeMap<OutPoint, T>, guards: &crate::convert::Collateral) {
-    outputs.retain(|point, _| !guards.reserved(point));
-}
-
 fn discard_claimed<T>(
     candidates: &mut BTreeMap<OutPoint, T>,
     missing: &mut BTreeSet<[u8; 32]>,
@@ -114,17 +110,12 @@ impl Chain {
         {
             return Err(NotSynced);
         }
-        let list = self
-            .manager()
-            .await
-            .map_err(|_| NotSynced)?
-            .spv()
-            .masternode_list_summaries()
-            .await
-            .ok_or(NotSynced)?;
+        let list = self.masternode_list_summaries().await.ok_or(NotSynced)?;
         let sml: BTreeSet<_> = list.iter().map(|node| node.pro_tx_hash).collect();
         self.registration_claims.retain(&sml);
-        self.start_registration_claims().await;
+        if !sml.is_empty() {
+            self.start_registration_claims().await;
+        }
         let mut missing = sml;
         let stored = self.stored_history();
         let manager = wallet.wallet_manager().read().await;
@@ -147,7 +138,10 @@ impl Chain {
             nodes: list.into_iter().map(Into::into).collect(),
             owners: BTreeSet::new(),
         };
-        exclude_reserved(&mut candidates.outputs, &self.collateral());
+        let guards = self.collateral();
+        candidates
+            .outputs
+            .retain(|point, _| !guards.reserved(point));
         if candidates.outputs.is_empty() {
             return Ok(candidates);
         }
@@ -232,11 +226,11 @@ impl Chain {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
         {
-            let mut candidates = BTreeMap::from([(prepared.outpoint(), prepared)]);
-            exclude_reserved(&mut candidates, &self.collateral());
-            return candidates
-                .remove(&outpoint)
-                .ok_or(CollateralLookupError::IncompleteHistory);
+            return if prepared.outpoint() == outpoint {
+                Ok(prepared)
+            } else {
+                Err(CollateralLookupError::IncompleteHistory)
+            };
         }
         let mut candidates = self.registration_candidates(wallet, kind).await?.outputs;
         candidates

@@ -1750,22 +1750,41 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn registration_prepared_collateral_excludes_reserved_inputs() {
-        use crate::registration::{CollateralLookupError, PreparedCollateral};
+        use crate::registration::CollateralLookupError;
         use evolite_api::MasternodeKind;
         let f = build_fixture("registration-reserves", Case::CollateralAmount).await;
         let point = f.coins[0];
         let kind = MasternodeKind::Regular;
-        let prepared =
-            PreparedCollateral::for_test(f.wallet.wallet_id(), kind, point, ScriptBuf::new());
-        f.chain
-            .set_registration_prepared_for_test(Some(prepared.clone()));
+        // Only the list is synthetic. Read the actual confirmed wallet UTXO and run
+        // the production candidate and claim filters on both selection paths.
+        f.chain.set_test_masternode_list(vec![]);
+        f.chain.set_stored_history(Arc::new(vec![]));
+        f.chain.set_status(|s| {
+            s.wallet_synced = Some(700);
+            s.wallet_at_tip = Some(700);
+        });
         let lookup = || {
             f.chain
                 .registration_prepared_collateral(&f.wallet, kind, point)
         };
-        assert_eq!(lookup().await, Ok(prepared.clone()));
+        let prepared = lookup().await.unwrap();
+        assert_eq!(prepared.outpoint(), point);
+        assert_eq!(
+            f.chain
+                .registration_outpoints(&f.wallet, kind)
+                .await
+                .unwrap(),
+            vec![point.to_string()]
+        );
         for held in [Some([point].into_iter().collect()), None] {
             f.chain.set_proposal_reserve(held);
+            assert!(
+                f.chain
+                    .registration_outpoints(&f.wallet, kind)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
             assert_eq!(
                 lookup().await,
                 Err(CollateralLookupError::IncompleteHistory)
@@ -1787,6 +1806,15 @@ mod tests {
             lookup().await,
             Err(CollateralLookupError::IncompleteHistory)
         );
+        assert!(
+            f.chain
+                .registration_outpoints(&f.wallet, kind)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        f.chain.set_status(|s| s.wallet_synced = Some(699));
+        assert_eq!(lookup().await, Err(CollateralLookupError::NotSynced));
         f.finish().await;
     }
 
