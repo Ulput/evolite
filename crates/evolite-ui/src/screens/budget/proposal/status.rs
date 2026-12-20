@@ -55,17 +55,22 @@ fn may_retry(item: &OwnBudgetProposal, now: i64) -> bool {
         && item.historical_failure.is_none()
         && !conflict(item)
         && item.retry_at.is_none_or(|at| at <= now)
-        && matches!(
+        && (matches!(
             (item.state, item.payment_fact),
             (State::FeeUnsent, Fact::NotSent)
-                | (
-                    State::FeeConfirming {
-                        confirmations: None
-                    },
-                    Fact::OutcomeUnknown
-                )
-                | (State::NotConfirmed, Fact::Paid)
-        )
+        ) || retry_in_body(item.state, item.payment_fact))
+}
+
+fn retry_in_body(state: State, fact: Fact) -> bool {
+    matches!(
+        (state, fact),
+        (
+            State::FeeConfirming {
+                confirmations: None
+            },
+            Fact::OutcomeUnknown
+        ) | (State::ReadyToSubmit | State::NotConfirmed, Fact::Paid)
+    )
 }
 
 fn history(state: State, end_epoch: i64, now: i64) -> bool {
@@ -361,13 +366,8 @@ impl ProposalState {
             if let Some(error) = &self.error {
                 danger(ui, &p, &proposal_error(error));
             }
-            if matches!(
-                own.state,
-                State::NotConfirmed
-                    | State::FeeConfirming {
-                        confirmations: None
-                    }
-            ) && !conflict(own)
+            if retry_in_body(own.state, own.payment_fact)
+                && !conflict(own)
                 && action_button(ui, a, can_retry)
             {
                 self.retry(cx, own);
@@ -510,6 +510,14 @@ fn action_button(ui: &mut Ui, a: &mut Assets, enabled: bool) -> bool {
 mod tests {
     use super::*;
     use evolite_api::BudgetProposalFailureReason as Failure;
+
+    #[test]
+    fn paid_ready_proposal_can_explicitly_resume_after_transport_change() {
+        assert!(retry_in_body(State::ReadyToSubmit, Fact::Paid));
+        assert!(!retry_in_body(State::ReadyToSubmit, Fact::OutcomeUnknown));
+        assert!(!retry_in_body(State::Public, Fact::Paid));
+        assert!(!retry_in_body(State::Expired, Fact::Paid));
+    }
 
     #[test]
     fn history_uses_the_payment_window_without_rewriting_publication() {
