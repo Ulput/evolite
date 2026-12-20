@@ -178,6 +178,70 @@ class Nightly(unittest.TestCase):
                        encoding="utf-8")
         self.expect("RED")
 
+    def test_partial_or_contradictory_nextest_summary(self):
+        log = self.reports["windows"] / "1.log"
+        clean = log.read_bytes()
+        self.expect("GREEN")
+        for outcome in (
+            "1/2 tests run: 1 passed, 0 skipped",
+            "2 tests run: 1 passed, 0 skipped",
+            "1 test run: 2 passed, 0 skipped",
+            "2/1 tests run: 2 passed, 0 skipped",
+            "0 tests run: 0 passed, 3 skipped",
+            "1 test run: 1 passed, 0 skipped, 1 failed",
+        ):
+            with self.subTest(outcome=outcome):
+                log.write_text(f"Summary [ 1.000s] {outcome}\n", encoding="utf-8")
+                self.expect("RED", "--no-ci")
+        log.write_bytes(clean)
+        self.expect("GREEN")
+
+    def test_truncated_ambiguous_or_wrong_runner_output(self):
+        log = self.reports["windows"] / "1.log"
+        complete = log.read_text(encoding="utf-8")
+        for output in ("", "PASS [ 0.003s] (1/1) fixture fixture::case\n", PASS,
+                       "Summary [ 1.000s] 1 test run: 1 passed, ", complete * 2,
+                       complete + "Summary [ 1.000s] 2 tests run:"):
+            with self.subTest(output=output):
+                log.write_text(output, encoding="utf-8")
+                self.expect("RED")
+
+    def test_nextest_annotations_and_filtered_tests_are_not_extra_runs(self):
+        log = self.reports["windows"] / "1.log"
+        for summary in (
+            "     Summary [ 12.345s] 3 tests run: 3 passed (3 slow), 42 skipped",
+            "Summary [1000.000s] 5/5 tests run: 5 passed (3 slow, 1 leaky), 7 skipped",
+            "\x1b[32mSummary\x1b[0m [ 1.000s] 1 test run: 1 passed (1 flaky), 0 skipped",
+        ):
+            with self.subTest(summary=summary):
+                log.write_text(summary + "\n", encoding="utf-8")
+                self.expect("GREEN")
+
+    def test_cargo_status_must_agree_with_counts_and_exit(self):
+        log = self.reports["windows"] / "4.log"
+        clean = "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.01s\n"
+        for output in (clean.replace("ok.", "FAILED."), clean.replace("0 failed", "1 failed"),
+                       clean.replace("ok.", "unknown."), clean + clean, "test result: ok. 2 passed;"):
+            with self.subTest(output=output):
+                log.write_text(output, encoding="utf-8")
+                self.expect("RED")
+        log.write_text(clean, encoding="utf-8")
+        self.expect("GREEN")
+
+    def test_partial_nextest_is_never_a_known_failure(self):
+        table = self.table("windows")
+        data = table.read_text(encoding="utf-8").replace("\t0\t1\t1.log", "\t100\t1\t1.log")
+        table.write_text(data, encoding="utf-8")
+        log = self.reports["windows"] / "1.log"
+        failed = "FAIL [ 0.001s] (2/2) fixture fixture::known\n"
+        summary = "Summary [ 1.000s] 2 tests run: 1 passed (1 slow), 1 failed, 80 skipped\n"
+        log.write_text(failed + summary, encoding="utf-8")
+        self.expect("GREEN-KNOWN")
+        log.write_text(failed + summary.replace("2 tests run", "2/3 tests run"), encoding="utf-8")
+        self.expect("RED")
+        log.write_text(failed + summary, encoding="utf-8")
+        self.expect("GREEN-KNOWN")
+
     def test_no_ci_cannot_replace_missing_step(self):
         table = self.table("security")
         table.write_bytes(table.read_bytes().splitlines(keepends=True)[0])

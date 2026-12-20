@@ -31,6 +31,7 @@ import urllib.request
 KNOWN = pathlib.Path(__file__).with_name("known-red.txt")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GUARDS = ("internal-doc-refs", "lint-allows", "file-length", "no-todo")
+SWEEPS = "tests: class sweeps (ignored)"
 CI_WAIT_SECONDS = 90 * 60
 CI_POLL_SECONDS = 60
 
@@ -38,8 +39,15 @@ CI_POLL_SECONDS = 60
 # cargo test: «test app::ui_tests::map::a_test ... FAILED».
 FAIL_NEXTEST = re.compile(r"\bFAIL \[[^\]]*\]\s+\(\s*\d+/\d+\)\s+\S+\s+(\S+)")
 FAIL_CARGO = re.compile(r"\btest (\S+) \.\.\. FAILED")
-SUMMARY_NEXTEST = re.compile(r"Summary \[[^\]]*\]\s+(\d+)(?:/\d+)? tests? run: (\d+) passed(?: \([^)]*\))?(?:, (\d+) failed)?")
-RESULT_CARGO = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored")
+SUMMARY_NEXTEST = re.compile(
+    r"Summary \[ *[0-9]+(?:\.[0-9]+)?s\] +(?P<run>[0-9]+)(?:/(?P<total>[0-9]+))? tests? run: "
+    r"(?P<passed>[0-9]+) passed(?: \([0-9]+ (?:slow|flaky|leaky)(?:, [0-9]+ (?:slow|flaky|leaky))*\))?"
+    r"(?:, (?P<failed>[0-9]+) failed)?, [0-9]+ skipped"
+)
+RESULT_CARGO = re.compile(
+    r"test result: (ok|FAILED)\. ([0-9]+) passed; ([0-9]+) failed; [0-9]+ ignored"
+    r"(?:; [0-9]+ measured; [0-9]+ filtered out(?:; finished in [0-9]+(?:\.[0-9]+)?s)?)?"
+)
 
 
 def known_red():
@@ -60,17 +68,26 @@ def failed_tests(text):
     return sorted(set(names))
 
 
-def counts(text):
-    """(passed, failed) the step's test runner reported, or None when it ran no tests."""
-    m = None
-    for m in SUMMARY_NEXTEST.finditer(text):
-        pass
-    if m:
-        return int(m.group(2)), int(m.group(3) or 0)
-    results = RESULT_CARGO.findall(text)
-    if results:
-        return sum(int(r[0]) for r in results), sum(int(r[1]) for r in results)
-    return None
+def counts(text, *, nextest):
+    """Each nightly test step runs one nextest selection or one Cargo test binary."""
+    summaries = [line.strip() for line in text.splitlines()
+                 if line.lstrip().startswith(("Summary [", "test result:"))]
+    if len(summaries) != 1:
+        return None
+    if nextest:
+        match = SUMMARY_NEXTEST.fullmatch(summaries[0])
+        if not match:
+            return None
+        run = int(match["run"])
+        passed, failed = int(match["passed"]), int(match["failed"] or 0)
+        # Skipped tests are outside the selected run. Slow/leaky/flaky are annotations.
+        if run != passed + failed or (match["total"] is not None and run != int(match["total"])):
+            return None
+        return passed, failed
+    match = RESULT_CARGO.fullmatch(summaries[0])
+    if not match or (match[1] == "ok") != (int(match[3]) == 0):
+        return None
+    return int(match[2]), int(match[3])
 
 
 class Step:
@@ -97,7 +114,7 @@ def required_steps(sha):
         raise InvalidReport("incomplete guard checkout")
     return {
         "reports-windows": [
-            "tests: class sweeps (ignored)",
+            SWEEPS,
             "clippy: real without the pool",
             "clippy: demo core only",
             "tests: the demo-only build's command line",
@@ -139,10 +156,12 @@ def report_steps(directory, names, seen_logs):
             raise InvalidReport(f"reused step log at row {index}")
         seen_logs.add(identity)
         text = path.read_text(encoding="utf-8", errors="replace")
+        if name.startswith("tests:"):
+            text = re.sub(r"\x1b\[[0-9;]*m", "", text)
         ok, note = rc == "0", ""
         tests = failed_tests(text) if name.startswith("tests:") or not ok else []
         if name.startswith("tests:"):
-            result = counts(text)
+            result = counts(text, nextest=name == SWEEPS)
             if not result or sum(result) == 0:
                 raise InvalidReport(f"missing test results at row {index}")
             passed, failed = result
