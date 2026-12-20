@@ -292,10 +292,22 @@ impl RegistrationState {
         true
     }
 
-    fn remove(&mut self, id: &str) -> bool {
-        let before = self.pending.len();
-        self.pending.retain(|r| r.id != id);
-        before != self.pending.len()
+    pub(in crate::real) fn storage_unavailable(&self) -> bool {
+        self.unavailable
+    }
+
+    fn remove_confirmed(&mut self, ids: &BTreeSet<String>) -> Result<(), CoreError> {
+        self.ensure_available()?;
+        if !self.pending.iter().any(|row| ids.contains(&row.id)) {
+            return Ok(());
+        }
+        let previous = self.pending.clone();
+        self.pending.retain(|row| !ids.contains(&row.id));
+        if let Err(error) = self.persist() {
+            self.pending = previous;
+            return Err(error);
+        }
+        Ok(())
     }
 
     fn finish_send(
@@ -1510,9 +1522,8 @@ impl Real {
                 .await
                 .nodes;
             if nodes.iter().any(|node| node.pro_tx == id) {
-                if self.registration.remove(id) {
-                    self.registration.persist()?;
-                }
+                self.registration
+                    .remove_confirmed(&BTreeSet::from([id.to_owned()]))?;
                 return Ok(RegistrationStatus::Confirmed);
             }
             if self.registration.set_state(id, StoredState::Pending) {
@@ -1579,7 +1590,7 @@ impl Real {
         &mut self,
         masternodes: &[evolite_api::Masternode],
     ) {
-        if self.registration.pending.is_empty() {
+        if self.registration.storage_unavailable() || self.registration.pending.is_empty() {
             return;
         }
         let ids: Vec<String> = self
@@ -1588,17 +1599,18 @@ impl Real {
             .iter()
             .map(|r| r.id.clone())
             .collect();
-        let mut changed = false;
+        let mut confirmed = BTreeSet::new();
         for id in ids {
             if !masternodes.iter().any(|node| node.pro_tx == id) {
                 continue;
             }
             if matches!(self.chain.registration_listed(&id).await, Ok(Some(_))) {
-                changed |= self.registration.remove(&id);
+                confirmed.insert(id);
             }
         }
-        if changed {
-            let _ = self.registration.persist();
+        if !confirmed.is_empty() {
+            // On failure the rows are restored and the next snapshot carries the warning.
+            let _ = self.registration.remove_confirmed(&confirmed);
         }
     }
 }
@@ -1615,6 +1627,68 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("registration.json")
+    }
+
+    fn confirmed_node(id: String) -> evolite_api::Masternode {
+        evolite_api::Masternode {
+            pro_tx: id,
+            kind: MasternodeKind::Regular,
+            service: None,
+            status: evolite_api::MasternodeStatus::Active,
+            payout: None,
+            collateral: None,
+            last_reward: evolite_api::LastReward::Unknown,
+            voting_only: false,
+            voting_key: None,
+            can_vote: evolite_api::VotingKeySource::No,
+            share: None,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn snapshot_distinguishes_unavailable_registration_storage_from_empty_history() {
+        let dir = temp_dir("journal-snapshot");
+        make_vault(&dir, "0000beef");
+        let mut core = open_running_core(&dir, "0000beef").await;
+        assert!(
+            !core
+                .snapshot()
+                .await
+                .wallet
+                .unwrap()
+                .registration_storage_unavailable
+        );
+        let invalid = dir.join("damaged-journal.json");
+        std::fs::write(&invalid, b"{").unwrap();
+        core.registration = RegistrationState::new(invalid.clone());
+        let shown = core.snapshot().await.wallet.unwrap();
+        assert!(shown.registration_storage_unavailable && shown.pending_registrations.is_empty());
+        assert_eq!(std::fs::read(invalid).unwrap(), b"{");
+
+        let path = dir.join("pending-journal.json");
+        core.registration = RegistrationState::new(path.clone());
+        let id = "ab".repeat(32);
+        core.registration.pending.push(StoredPending {
+            id: id.clone(),
+            kind: StoredKind::Regular,
+            state: StoredState::Unknown,
+            service: None,
+            collateral: None,
+            signed_hex: "0102".into(),
+            transfer: None,
+        });
+        core.registration.persist().unwrap();
+        core.chain
+            .set_registration_listed_for_test(Some((MasternodeKind::Regular, None)));
+        core.registration.path = dir.clone(); // A directory cannot be replaced by the journal.
+        core.confirm_pending_registrations(&[confirmed_node(id.clone())])
+            .await;
+        let shown = core.snapshot().await.wallet.unwrap();
+        assert!(shown.registration_storage_unavailable);
+        assert_eq!(shown.pending_registrations[0].id, id);
+        assert_eq!(RegistrationState::new(path).pending[0].id, id);
+        core.chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2066,19 +2140,7 @@ mod tests {
             .chain
             .set_registration_listed_for_test(Some((MasternodeKind::Regular, None)));
         again
-            .confirm_pending_registrations(&[evolite_api::Masternode {
-                pro_tx: id,
-                kind: MasternodeKind::Regular,
-                service: None,
-                status: evolite_api::MasternodeStatus::Active,
-                payout: None,
-                collateral: None,
-                last_reward: evolite_api::LastReward::Unknown,
-                voting_only: false,
-                voting_key: None,
-                can_vote: evolite_api::VotingKeySource::No,
-                share: None,
-            }])
+            .confirm_pending_registrations(&[confirmed_node(id)])
             .await;
         assert!(again.registration.pending.is_empty());
         assert!(

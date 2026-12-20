@@ -401,6 +401,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
         // The demo's masternodes come with the UI step (preset `masternodes`).
         masternodes: Vec::new(),
         pending_registrations: Vec::new(),
+        registration_storage_unavailable: false,
         voting_keys: Vec::new(),
         balances: Balances {
             core: 841_200_000,

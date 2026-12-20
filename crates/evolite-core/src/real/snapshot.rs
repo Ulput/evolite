@@ -858,6 +858,7 @@ impl Real {
             voting_keys: self.voting_rows(&masternodes),
             masternodes,
             pending_registrations,
+            registration_storage_unavailable: self.registration.storage_unavailable(),
             auto_backup: self.auto_backup_view(),
             bip39_passphrase: self.unlocked.as_ref().is_some_and(|u| u.passphrase),
             password_each_send: self.password_each_send,
