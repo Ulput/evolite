@@ -202,7 +202,9 @@ pub(super) fn counts(db: &Connection) -> io::Result<Counts> {
 // Bound the exponential search for these small, isolated scenarios. Never guess.
 fn compatible(payments: &[&Inputs]) -> io::Result<u64> {
     if payments.len() > 20 {
-        return Err(io::Error::other("payment fixture exceeds exact search limit"));
+        return Err(io::Error::other(
+            "payment fixture exceeds exact search limit",
+        ));
     }
     let Some((first, rest)) = payments.split_first() else {
         return Ok(0);

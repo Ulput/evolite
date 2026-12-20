@@ -152,7 +152,11 @@ fn rejected_retry_and_negative_lookups_cannot_erase_the_original() -> io::Result
     assert_eq!(pending.receive(Duration::from_millis(50))?, Reply::Timeout);
     receiver.finish()?;
 
-    let script = [(2, Fault::NotFound), (3, Fault::Unavailable), (4, Fault::Reject)];
+    let script = [
+        (2, Fault::NotFound),
+        (3, Fault::Unavailable),
+        (4, Fault::Reject),
+    ];
     let reopened = Receiver::reopen(&temp.path(), script, effects)?;
     let next = SdkAdapter::new(reopened.port());
     assert_eq!(next.lookup(2, FIRST)?, Reply::NotFound);
@@ -259,7 +263,10 @@ fn suppression_is_never_acknowledged_for_a_different_request() -> io::Result<()>
     let temp = Temp::new()?;
     let (receiver, client) = temp.start(&[(1, Fault::Suppress)])?;
     let pending = client.begin(1, FIRST)?;
-    assert_eq!(probe(&receiver, 2).unwrap_err().kind(), io::ErrorKind::Other);
+    assert_eq!(
+        probe(&receiver, 2).unwrap_err().kind(),
+        io::ErrorKind::Other
+    );
     assert!(!receiver.try_suppressed(1)?);
     drop(pending);
     assert!(receiver.finish().is_err());
@@ -295,7 +302,10 @@ fn failed_effect_write_disconnects_the_barrier() -> io::Result<()> {
     )
     .map_err(io::Error::other)?;
     assert!(client.begin(2, SECOND)?.receive(IO_LIMIT).is_err());
-    assert_eq!(probe(&receiver, 2).unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+    assert_eq!(
+        probe(&receiver, 2).unwrap_err().kind(),
+        io::ErrorKind::BrokenPipe
+    );
     assert_eq!(receiver.counts()?.transmissions, 1);
     assert_one_payment(&receiver.counts()?);
     assert!(receiver.finish().is_err());
@@ -319,11 +329,8 @@ fn finish_rejects_missing_and_unread_extra_requests() -> io::Result<()> {
 
 fn platform_case(protocol: u32) -> io::Result<()> {
     let temp = Temp::new()?;
-    let (receiver, client) = temp.start(&[
-        (1, Fault::Reply),
-        (2, Fault::Reject),
-        (3, Fault::Malformed),
-    ])?;
+    let (receiver, client) =
+        temp.start(&[(1, Fault::Reply), (2, Fault::Reject), (3, Fault::Malformed)])?;
     let version = PlatformVersion::get(protocol).unwrap();
     let request = BroadcastStateTransitionRequest {
         state_transition: FIRST.to_vec(),
@@ -470,7 +477,10 @@ fn unknown_or_ambiguous_evidence_blocks_the_result() -> io::Result<()> {
         let receiver = Receiver::start(&temp.path(), [(1, Fault::Suppress)], classify)?;
         let client = SdkAdapter::new(receiver.port());
         assert!(client.begin(1, &[99])?.receive(IO_LIMIT).is_err());
-        assert_eq!(probe(&receiver, 1).unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(
+            probe(&receiver, 1).unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
         assert!(receiver.counts().is_err());
         assert!(receiver.finish().is_err());
         assert!(Receiver::reopen(&temp.path(), [], effects).is_err());

@@ -71,9 +71,7 @@ impl Receiver {
             .enable_all()
             .build()?;
         let worker = thread::Builder::new().spawn(move || {
-            runtime.block_on(async {
-                peer.serve(TcpListener::from_std(listener)?, commands).await
-            })
+            runtime.block_on(async { peer.serve(TcpListener::from_std(listener)?, commands).await })
         })?;
         Ok(Self {
             port,
