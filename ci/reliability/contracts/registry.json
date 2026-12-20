@@ -122,10 +122,19 @@
     "transport": {"reference": "local", "checks": ["durable_suppression", "independent_counters", "duplicate_observed", "independent_inputs", "partial_overlap", "multiple_recipients", "proposal_relay", "ambiguous_blocked"]},
     "payment_local": {
       "reference": "local", "readiness": "APPROVED",
+      "pending_declarations": {
+        "revision": "68800d8dc959bb412598d0c4b86440af00ef52a8",
+        "binary": "evolite-chain:lib",
+        "names": {
+          "unavailable": "reliability::payment::unavailable_source_keeps_only_the_pending_input_unavailable",
+          "stale": "reliability::payment::replaying_the_funding_block_cannot_release_a_pending_input",
+          "history": "reliability::payment::late_confirmation_preserves_one_payment_and_one_change"
+        }
+      },
       "checks": [
-        "clean_input_funding_control", "persisted_operation_restored", "no_injected_reservation",
-        "unavailable_source_guarded", "stale_source_guarded", "no_unauthorized_signature",
-        "no_second_payment", "late_original_detected", "second_open_stable", "history_not_duplicated"
+        "both_inputs_initially_fund", "persisted_outgoing_operation", "no_injected_reservation",
+        "no_reservation_token", "late_original_detected", "second_open_stable",
+        "one_outgoing_operation", "one_change_output", "correct_balance"
       ]
     },
     "payment_network": {

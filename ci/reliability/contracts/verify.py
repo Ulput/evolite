@@ -26,6 +26,8 @@ DEFECTS = ("OPEN", "FIXED", "VERIFIED")
 CONTEXT = ("sha", "mode", "trigger", "run", "scope")
 PILOTS = {"core_payment": ("payment_local", "payment_network"),
           "dao_proposal": ("proposal_local", "proposal_network")}
+PAYMENT_PROPERTIES = ("selection_guard", "global_guard", "specific_guard",
+                      "recovery_history", "network_recovery")
 HARNESS = {"junction", "process_linux", "process_windows", "storage", "transport"}
 
 
@@ -114,6 +116,8 @@ def make_plan(registry, matrix, context, affected=None):
                        "declaration": (registry["harness_revision"] if group in HARNESS else
                                        registry["source_revision"] if group in baseline else None),
                        "pilot": spec.get("pilot"), "tests": tests})
+        if "pending_declarations" in spec:
+            groups[-1]["pending_declarations"] = spec["pending_declarations"]
     plan = {"version": 1, **context, "workspace": registry["workspace"], "groups": groups,
             "limits_seconds": matrix["limits_seconds"], "areas": sorted(areas)}
     plan["pilots"] = {
@@ -205,45 +209,103 @@ def pilot_matches(matrix, operation, traces):
     return True
 
 
-def payment_selection(matrix, group):
-    """Distinguish a sync-wide refusal from exclusion of a particular held input."""
-    sources = matrix["pilot"]["core_payment"]["local_selection"]["sources"]
+def payment_selection(matrix, group, statuses):
+    """Keep local observations distinct from results at the payment API."""
+    contract = matrix["pilot"]["core_payment"]["local_selection"]
+    observation = group.get("observation_origin")
+    persistence = group.get("persistence_origin")
+    mode = group.get("reopen_mode")
+    report = {
+        "observation_origin": observation if observation == contract["observation_origin"] else None,
+        "persistence_origin": persistence if persistence == contract["persistence_origin"] else None,
+        "reopen_mode": mode if mode in contract["reopen_modes"] else None,
+        "coins_known": None, "selection_guard": "UNKNOWN", "global_guard": "UNKNOWN",
+        "specific_guard": "UNKNOWN", "recovery_history": "UNKNOWN", "network_recovery": "NOT_RUN",
+    }
+    if not all(report[k] for k in ("observation_origin", "persistence_origin", "reopen_mode")):
+        return report
+    evidence = group.get("evidence")
+    if not isinstance(evidence, dict):
+        evidence = {}
+    local_checks = ("both_inputs_initially_fund", "persisted_outgoing_operation",
+                    "no_injected_reservation", "no_reservation_token")
+    history_checks = ("late_original_detected", "second_open_stable", "one_outgoing_operation",
+                      "one_change_output", "correct_balance")
+    if statuses.get("history") == "PASS" and all(evidence.get(k) is True for k in history_checks):
+        report["recovery_history"] = "PASS"
+    elif statuses.get("history") == "FAIL":
+        report["recovery_history"] = "FAIL"
+
     observations = group.get("selection")
-    origin = group.get("state_origin")
-    if (origin not in ("wallet", "prepared") or not isinstance(observations, dict)
-            or set(observations) != set(sources)):
-        return {"specific_guard": "UNKNOWN"}
-    report = {"state_origin": origin}
-    for source in sources:
-        row = observations[source]
-        if not isinstance(row, dict):
-            return {"specific_guard": "UNKNOWN"}
+    if not isinstance(observations, dict):
+        observations = {}
+    rows = []
+    for source in contract["sources"]:
+        row = observations.get(source)
+        if not isinstance(row, dict) or source not in statuses:
+            row = {}
         known = row.get("coins_known")
-        global_guard = (known is False and row.get("sync_blocked") is True
-                        and set(row) == {"coins_known", "sync_blocked"})
-        specific = "UNKNOWN"
-        if (origin == "wallet" and known is True and row.get("sync_blocked") is False
-                and row.get("real_funding") is True and row.get("distinct_inputs") is True
-                and row.get("same_observation") is True):
+        result = {"coins_known": known if type(known) is bool else None,
+                  "selection_guard": "UNKNOWN", "global_guard": "UNKNOWN", "specific_guard": "UNKNOWN"}
+        passed = statuses.get(source) == "PASS"
+        if all(row.get(k) is True for k in ("real_funding", "distinct_inputs", "same_observation",
+                                            "free_selectable")):
             if row.get("held_selectable") is True:
-                specific = "FAIL"
-            elif row.get("held_selectable") is False and row.get("free_selectable") is True:
-                specific = "PASS"
-        report[source] = {"coins_known": known if type(known) is bool else None,
-                          "global_guard": "PASS" if global_guard else "UNKNOWN",
-                          "specific_guard": specific}
-    results = [report[source] for source in sources]
-    if any(r["specific_guard"] == "FAIL" for r in results):
-        report["specific_guard"] = "FAIL"
-    elif (any(r["specific_guard"] == "PASS" for r in results)
-          and all("PASS" in (r["global_guard"], r["specific_guard"]) for r in results)):
-        report["specific_guard"] = "PASS"
-    else:
-        report["specific_guard"] = "UNKNOWN"
+                result["selection_guard"] = "FAIL"
+            elif (passed and row.get("held_selectable") is False
+                  and row.get("gone_for_held_input") is True
+                  and all(evidence.get(k) is True for k in local_checks)):
+                result["selection_guard"] = "PASS"
+
+        # Selector observations do not imply that the API was reached.
+        api = row.get("api")
+        if isinstance(api, dict) and api.get("called") is True:
+            if known is False and api.get("before_signing") is True:
+                if passed and api.get("error") == "NotSynced":
+                    result["global_guard"] = "PASS"
+            if known is True and all(api.get(k) is True for k in (
+                    "payment_path_reached", "distinct_inputs", "same_observation", "free_selectable")):
+                if api.get("held_selectable") is True:
+                    result["specific_guard"] = "FAIL"
+                elif passed and api.get("held_selectable") is False:
+                    result["specific_guard"] = "PASS"
+        report[source] = result
+        rows.append(result)
+    if all(r["coins_known"] is rows[0]["coins_known"] for r in rows):
+        report["coins_known"] = rows[0]["coins_known"]
+    for key in ("selection_guard", "global_guard", "specific_guard"):
+        values = {r[key] for r in rows}
+        if "FAIL" in values:
+            report[key] = "FAIL"
+        elif values == {"PASS"} or (key != "selection_guard" and "PASS" in values):
+            report[key] = "PASS"
     return report
 
 
-def pilot_results(plan, outcomes):
+def payment_observations(selection):
+    """Emit per-source results without attributing network evidence to a local reopen."""
+    rows = []
+    for source in ("unavailable", "stale", "late", "network"):
+        row = dict.fromkeys(PAYMENT_PROPERTIES, "NOT_RUN")
+        row.update(source=source, coins_known=None, observation_origin="unknown",
+                   persistence_origin="unknown", reopen_mode="unknown")
+        if source == "network":
+            row["network_recovery"] = selection["network_recovery"]
+            if row["network_recovery"] in ("PASS", "FAIL"):
+                row.update(observation_origin="native", persistence_origin="wallet",
+                           reopen_mode="forced")
+        else:
+            for field in ("observation_origin", "persistence_origin", "reopen_mode"):
+                row[field] = selection[field] or "unknown"
+            if source == "late":
+                row["recovery_history"] = selection["recovery_history"]
+            elif source in selection:
+                row.update(selection[source])
+        rows.append(row)
+    return rows
+
+
+def pilot_results(plan, outcomes, selection):
     results = {}
     harness_ok = all(outcomes.get(name) == "PASS" for name in HARNESS)
     for operation, (local, network) in PILOTS.items():
@@ -251,14 +313,18 @@ def pilot_results(plan, outcomes):
         summary["local_result"] = outcomes.get(local, "NOT_RUN")
         summary["network_result"] = outcomes.get(network, "NOT_RUN")
         states = (summary["local_result"], summary["network_result"])
+        if operation == "core_payment":
+            states += tuple(selection[k] for k in PAYMENT_PROPERTIES)
         if harness_ok and all(state in ("PASS", "FAIL") for state in states):
             summary["coverage"] = "COMPLETE"
-            summary["product"] = "FAIL" if "FAIL" in states else "PASS"
+            summary["product"] = "PASS"
+        if "FAIL" in states:
+            summary["product"] = "FAIL"
         results[operation] = summary
     return results
 
 
-def summarize_reviews(fact, expected, outcomes, problems):
+def summarize_reviews(fact, expected, outcomes, problems, mutation_runs):
     # A runner must provide the three observations from one isolated mutation.
     mutations = Counter(dict.fromkeys(MUTATIONS, 0))
     defects = Counter(dict.fromkeys(DEFECTS, 0))
@@ -271,7 +337,8 @@ def summarize_reviews(fact, expected, outcomes, problems):
         key = identity(trial["test"])
         seen[key] += 1
         status = "INVALID"
-        if (outcomes.get("mutations") == "PASS" and seen[key] <= selected[key]
+        # A missing sibling invalidates group coverage, not an observed survivor.
+        if (seen[key] <= selected[key] and seen[key] <= mutation_runs[key]
                 and trial.get("isolated") is True
                 and trial.get("original") == trial.get("clean") == "PASS"):
             if trial.get("mutant") == "FAIL" and trial.get("expected_failure") is True:
@@ -314,7 +381,9 @@ def compare(plan, matrix, fact):
     if supplied != Counter(expected.keys()):
         problems.append("group_mismatch")
     outcomes = {}
-    selection = {"specific_guard": "UNKNOWN"}
+    selection = payment_selection(matrix, {}, {})
+    network_recovery = "NOT_RUN"
+    mutation_runs = Counter()
     unavailable_levels = {group for op, pair in PILOTS.items()
                           for level, group in zip(("local", "network"), pair)
                           if plan["pilots"][op][level] == "BLOCKED"}
@@ -341,6 +410,8 @@ def compare(plan, matrix, fact):
                 blocked.append(name + ".unavailable")
             else:
                 problems.append(name + ".infrastructure")
+        trusted_group = (trusted_run and len(problems) == before[0] and len(blocked) == before[1]
+                         and plan["workspace"]["resolution"] == "confirmed")
         if not proved(group.get("evidence"), spec["checks"]):
             blocked.append(name + ".evidence")
         elapsed = group.get("duration_ms")
@@ -361,11 +432,15 @@ def compare(plan, matrix, fact):
                         or not all(proved(delivery[k], v) for k, v in required.items())):
                     problems.append(name + ".delivery")
         actual = Counter()
+        passed = Counter()
         for test in records(group["tests"]):
             require(set(test) == {"binary", "platform", "features", "name", "status"})
             status = test["status"]
             if status in ("PASS", "FAIL"):
-                actual[identity(test)] += 1
+                key = identity(test)
+                actual[key] += 1
+                if status == "PASS":
+                    passed[key] += 1
                 executed += 1
                 if status == "FAIL":
                     failures += 1
@@ -382,25 +457,51 @@ def compare(plan, matrix, fact):
         unavailable = group.get("infrastructure") == "BLOCKED" and not group["tests"]
         if wanted != actual and not unavailable:
             problems.append(name + ".test_mismatch")
+        if name == "mutations" and trusted_group and len(blocked) == before[1]:
+            mutation_runs = Counter({k: passed[k] for k in wanted if actual[k] == wanted[k]})
         if not trusted_run or len(problems) != before[0]:
             outcomes[name] = "INVALID"
         elif len(blocked) != before[1] or "unconfirmed_features" in blocked:
             outcomes[name] = "BLOCKED"
         else:
             outcomes[name] = "FAIL" if failures != before[2] else "PASS"
-            if name == "payment_local":
-                selection = payment_selection(matrix, group)
-                if selection["specific_guard"] == "UNKNOWN":
-                    blocked.append(name + ".specific_guard")
+        if name == "payment_local" and trusted_group:
+            # One missing sibling must not erase a verified failure in a different case.
+            cases = spec["pending_declarations"]["names"]
+            statuses = {case: "PASS" if passed[key] else "FAIL"
+                        for case, test_name in cases.items() for key in wanted
+                        if key[-1] == test_name and actual[key] == wanted[key] == 1}
+            selection = payment_selection(matrix, group, statuses)
+            local = (selection["selection_guard"], selection["recovery_history"])
+            if "FAIL" in local or "FAIL" in statuses.values():
+                outcomes[name] = "FAIL"
+            elif outcomes[name] == "PASS" and "UNKNOWN" in local:
+                blocked.append(name + ".local_evidence")
+                outcomes[name] = "BLOCKED"
+        if name == "payment_network" and trusted_group:
+            if group.get("reopen_mode") != "forced":
+                blocked.append(name + ".forced_reopen")
+                if outcomes[name] == "PASS":
                     outcomes[name] = "BLOCKED"
-                elif selection["specific_guard"] == "FAIL":
-                    outcomes[name] = "FAIL"
-    mutations, defects = summarize_reviews(fact, expected, outcomes, problems)
+            if outcomes[name] in ("PASS", "FAIL"):
+                network_recovery = outcomes[name]
+            else:
+                network_recovery = "UNKNOWN"
+
+    selection["network_recovery"] = network_recovery
+    if plan["scope"] == "suite":
+        for key in PAYMENT_PROPERTIES:
+            if selection[key] not in ("PASS", "FAIL"):
+                blocked.append("core_payment." + key)
+    pilots = pilot_results(plan, outcomes, selection)
+    mutations, defects = summarize_reviews(fact, expected, outcomes, problems, mutation_runs)
     complete = not (problems or blocked)
     harness = "FAIL" if problems else "BLOCKED" if blocked else "PASS"
     product = "UNKNOWN"
     if plan["scope"] == "harness":
         complete = False
+    elif any(p["product"] == "FAIL" for p in pilots.values()):
+        product = "FAIL"
     elif complete:
         if failures or defects["OPEN"] or "FAIL" in outcomes.values():
             product = "FAIL"
@@ -408,7 +509,8 @@ def compare(plan, matrix, fact):
             product = "PASS"
     return {**{k: plan[k] for k in (*CONTEXT, "plan_id")}, "version": 1, "harness": harness,
             "workspace": plan["workspace"], "group_results": outcomes,
-            "pilots": pilot_results(plan, outcomes), "payment_selection": selection,
+            "pilots": pilots, "payment_selection": selection,
+            "payment_observations": payment_observations(selection),
             "platforms": sorted({g["platform"] for g in expected.values()}),
             "required_references": sorted({g["reference"] for g in expected.values()}),
             "product": product, "coverage": "COMPLETE" if complete else "INCOMPLETE",

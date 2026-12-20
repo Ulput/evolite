@@ -22,6 +22,8 @@ def context(mode="pr", scope="suite"):
 def synthetic_registry():
     registry = deepcopy(REGISTRY)
     registry["workspace"]["resolution"] = "confirmed"
+    pending = registry["requirements"]["payment_local"]["pending_declarations"]
+    registry["bindings"]["payment_local"] = {"chain": list(pending["names"].values())}
     for name in registry["requirements"]:
         registry["bindings"].setdefault(name, {"chain": ["fixture::" + name]})
         if "readiness" in registry["requirements"][name]:
@@ -87,13 +89,19 @@ def fixture(mode="pr", scope="suite", registry=None):
         if group["pilot"]:
             record["traces"] = make_traces(group["pilot"])
         if group["group"] == "payment_local":
-            record["state_origin"] = "wallet"
+            record.update(observation_origin="prepared", persistence_origin="wallet",
+                          reopen_mode="graceful")
+            control = {"real_funding": True, "distinct_inputs": True, "same_observation": True,
+                       "held_selectable": False, "free_selectable": True, "gone_for_held_input": True}
             record["selection"] = {
-                "unavailable": {"coins_known": False, "sync_blocked": True},
-                "stale": {"coins_known": True, "sync_blocked": False, "distinct_inputs": True,
-                          "same_observation": True, "real_funding": True,
-                          "held_selectable": False, "free_selectable": True},
+                "unavailable": dict(control, coins_known=False, api={
+                    "called": True, "error": "NotSynced", "before_signing": True}),
+                "stale": dict(control, coins_known=True, api={
+                    "called": True, "payment_path_reached": True, "distinct_inputs": True,
+                    "same_observation": True, "free_selectable": True, "held_selectable": False}),
             }
+        if group["group"] == "payment_network":
+            record["reopen_mode"] = "forced"
         if group["group"] == "proposal_local":
             delivery = MATRIX["pilot"]["dao_proposal"]["delivery"]
             record["delivery"] = {k: dict.fromkeys(v, True) for k, v in delivery.items()}
@@ -171,6 +179,16 @@ class Inventory(unittest.TestCase):
                                   product="UNKNOWN", coverage="INCOMPLETE"))
             self.assertFalse(group(plan, local)["tests"])
             self.assertFalse(group(plan, network)["tests"])
+
+    def test_pending_payment_declarations_are_not_runnable_bindings(self):
+        plan = gate.make_plan(REGISTRY, MATRIX, context())
+        local = group(plan, "payment_local")
+        self.assertFalse(local["tests"])
+        pending = local["pending_declarations"]
+        self.assertEqual(pending["binary"], "evolite-chain:lib")
+        self.assertEqual(set(pending["names"]), {"unavailable", "stale", "history"})
+        self.assertEqual(len(set(pending["names"].values())), 3)
+        self.assertNotIn("payment_local", REGISTRY["bindings"])
 
     def test_unbound_groups_never_pass(self):
         plan, fact = fixture(registry=REGISTRY)
@@ -405,40 +423,107 @@ class Comparison(unittest.TestCase):
             self.assertEqual((summary["coverage"], summary["product"]), ("INCOMPLETE", "UNKNOWN"))
         self.assertEqual(report["product"], "UNKNOWN")
 
-    def test_sync_guard_does_not_prove_a_specific_input_guard(self):
-        group_record = group(self.fact, "payment_local")
-        observations = group_record["selection"]
-        observations["stale"] = deepcopy(observations["unavailable"])
+    def test_selection_below_sync_gate_is_independent_of_api_and_network(self):
+        local = group(self.fact, "payment_local")
+        for row in local["selection"].values():
+            row["coins_known"] = False
+            del row["api"]
+        self.fact["groups"].remove(group(self.fact, "payment_network"))
         report = result(self.plan, self.fact)
-        self.assertEqual(report["payment_selection"]["unavailable"]["global_guard"], "PASS")
-        self.assertEqual(report["payment_selection"]["specific_guard"], "UNKNOWN")
-        self.assertEqual(report["pilots"]["core_payment"]["product"], "UNKNOWN")
-        self.incomplete(self.fact, "payment_local.specific_guard")
+        self.assertEqual(report["group_results"]["payment_local"], "PASS")
+        observed = report["payment_selection"]
+        self.assertIs(observed["coins_known"], False)
+        self.assertEqual(observed["selection_guard"], "PASS")
+        self.assertEqual(observed["recovery_history"], "PASS")
+        self.assertEqual(observed["global_guard"], "UNKNOWN")
+        self.assertEqual(observed["specific_guard"], "UNKNOWN")
+        self.assertEqual(observed["network_recovery"], "NOT_RUN")
+        self.assertEqual(observed["observation_origin"], "prepared")
+        self.assertEqual(observed["persistence_origin"], "wallet")
+        self.assertEqual(observed["reopen_mode"], "graceful")
+        rows = {r["source"]: r for r in report["payment_observations"]}
+        self.assertEqual(rows["late"]["recovery_history"], "PASS")
+        self.assertEqual(rows["stale"]["selection_guard"], "PASS")
+        self.assertEqual(rows["stale"]["global_guard"], "UNKNOWN")
+        self.assertEqual(rows["network"]["network_recovery"], "NOT_RUN")
+        self.assertEqual(rows["network"]["reopen_mode"], "unknown")
+        self.assertEqual(report["pilots"]["core_payment"]["coverage"], "INCOMPLETE")
+        self.assertEqual(report["product"], "UNKNOWN")
 
-    def test_specific_guard_requires_a_matched_free_input_control(self):
-        report = result(self.plan, self.fact)
-        self.assertEqual(report["payment_selection"]["specific_guard"], "PASS")
-        for field in ("coins_known", "distinct_inputs", "same_observation", "real_funding",
-                      "free_selectable"):
+    def test_api_guards_need_direct_observations(self):
+        for source, field, value, guard in (
+                ("unavailable", "called", False, "global_guard"),
+                ("unavailable", "before_signing", False, "global_guard"),
+                ("unavailable", "error", "Other", "global_guard"),
+                ("stale", "called", False, "specific_guard"),
+                ("stale", "payment_path_reached", False, "specific_guard"),
+                ("stale", "same_observation", False, "specific_guard"),
+                ("stale", "free_selectable", False, "specific_guard")):
+            fact = deepcopy(self.fact)
+            row = group(fact, "payment_local")["selection"][source]
+            row["api"][field] = value
+            report = result(self.plan, fact)
+            self.assertEqual(report["payment_selection"][guard], "UNKNOWN")
+            self.assertEqual(report["payment_selection"]["selection_guard"], "PASS")
+            self.assertEqual(report["group_results"]["payment_local"], "PASS")
+            self.incomplete(fact, "core_payment." + guard)
+        group(self.fact, "payment_local")["selection"]["stale"]["coins_known"] = False
+        self.incomplete(self.fact, "core_payment.specific_guard")
+
+    def test_selection_needs_exact_rejection_and_free_control(self):
+        for field in ("distinct_inputs", "same_observation", "real_funding",
+                      "free_selectable", "gone_for_held_input"):
             fact = deepcopy(self.fact)
             group(fact, "payment_local")["selection"]["stale"][field] = False
-            self.incomplete(fact, "payment_local.specific_guard")
-        for origin in ("prepared", None):
+            self.incomplete(fact, "payment_local.local_evidence")
+            self.assertEqual(result(self.plan, fact)["payment_selection"]["selection_guard"], "UNKNOWN")
+        for field, value in (("observation_origin", None), ("persistence_origin", "prepared"),
+                             ("reopen_mode", "unspecified")):
             fact = deepcopy(self.fact)
-            group(fact, "payment_local")["state_origin"] = origin
-            if origin == "prepared":
-                selection = result(self.plan, fact)["payment_selection"]
-                self.assertEqual(selection["stale"]["specific_guard"], "UNKNOWN")
-            self.incomplete(fact, "payment_local.specific_guard")
-        del group(self.fact, "payment_local")["selection"]["unavailable"]
-        self.incomplete(self.fact, "payment_local.specific_guard")
+            group(fact, "payment_local")[field] = value
+            self.incomplete(fact, "payment_local.local_evidence")
 
-    def test_selectable_held_input_fails_even_with_a_passing_test_label(self):
-        group(self.fact, "payment_local")["selection"]["stale"]["held_selectable"] = True
+    def test_recovery_history_and_forced_reopen_are_independent(self):
+        local = group(self.fact, "payment_local")
+        del local["evidence"]["correct_balance"]
         report = result(self.plan, self.fact)
-        self.assertEqual(report["payment_selection"]["specific_guard"], "FAIL")
-        self.assertEqual(report["group_results"]["payment_local"], "FAIL")
-        self.assertEqual(report["product"], "FAIL")
+        self.assertEqual(report["payment_selection"]["selection_guard"], "PASS")
+        self.assertEqual(report["payment_selection"]["recovery_history"], "UNKNOWN")
+        self.assertEqual(report["payment_selection"]["network_recovery"], "PASS")
+        group(self.fact, "payment_network")["reopen_mode"] = "graceful"
+        self.incomplete(self.fact, "payment_network.forced_reopen")
+
+    def test_selectable_held_input_survives_missing_siblings(self):
+        local = group(self.fact, "payment_local")
+        row = local["selection"]["unavailable"]
+        row.update(held_selectable=True, gone_for_held_input=False)
+        self.assertIs(row["coins_known"], False)
+        self.fact["groups"].remove(group(self.fact, "payment_network"))
+        del local["selection"]["stale"]
+        del local["evidence"]["correct_balance"]
+        local["tests"].pop()
+        for status in ("PASS", "FAIL"):
+            local["tests"][0]["status"] = status
+            report = result(self.plan, self.fact)
+            self.assertEqual(report["payment_selection"]["selection_guard"], "FAIL")
+            self.assertEqual(report["group_results"]["payment_local"], "FAIL")
+            self.assertEqual(report["pilots"]["core_payment"]["product"], "FAIL")
+            self.assertEqual((report["product"], report["coverage"]), ("FAIL", "INCOMPLETE"))
+        local["run"] = "old_attempt"
+        self.assertEqual(result(self.plan, self.fact)["product"], "UNKNOWN")
+
+    def test_survivor_is_visible_beside_an_invalid_trial(self):
+        registry = synthetic_registry()
+        registry["bindings"]["mutations"]["chain"] = registry["baseline"]["archive"]["chain"][:2]
+        plan, fact = fixture("nightly", registry=registry)
+        fact["mutations"][0]["mutant"] = "PASS"
+        fact["mutations"][1]["mutant"] = "TIMEOUT"
+        group(fact, "mutations")["tests"].pop()
+        report = result(plan, fact)
+        self.assertEqual(report["mutations"]["SURVIVED"], 1)
+        self.assertEqual(report["mutations"]["INVALID"], 1)
+        self.assertEqual(report["mutations"]["KILLED"], 0)
+        self.assertEqual(report["coverage"], "INCOMPLETE")
 
     def test_local_proposal_cannot_replace_network(self):
         for state in ("blocked", "omitted", "regtest", "partial"):
