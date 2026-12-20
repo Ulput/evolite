@@ -1643,6 +1643,22 @@ mod tests {
             Err(SharedError::FileTooLarge)
         ));
         assert_eq!(input.len(), 31);
+        let exact = vec![0xff; limit];
+        assert!(matches!(
+            read_envelope(exact.as_slice()),
+            Err(SharedError::NotUtf8)
+        ));
+        struct FailedRead;
+        impl std::io::Read for FailedRead {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("interrupted session file"))
+            }
+        }
+        let interrupted = std::io::Read::chain(&data[..32], FailedRead);
+        assert!(matches!(
+            read_envelope(interrupted),
+            Err(SharedError::FileUnreadable)
+        ));
         assert!(matches!(
             read_envelope(&[0xff][..]),
             Err(SharedError::NotUtf8)
@@ -1771,6 +1787,42 @@ mod tests {
             lookup().await,
             Err(CollateralLookupError::IncompleteHistory)
         );
+        f.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stale_contributions_cannot_sign_after_lock_or_loss_of_finality() {
+        let f = build_fixture("stale-input", Case::Base).await;
+        let path = f.session_path(&f.frozen);
+        let review = f
+            .chain
+            .open_shared_proposal(&f.wallet, &path)
+            .await
+            .unwrap();
+        for locked in [true, false] {
+            {
+                let mut state = f.wallet.state_mut().await;
+                let account = state
+                    .core_wallet
+                    .accounts
+                    .funds_account_mut(&AccountType::Standard {
+                        index: 0,
+                        standard_account_type: StandardAccountType::BIP44Account,
+                    })
+                    .unwrap();
+                let coin = account.utxos.get_mut(&f.coins[0]).unwrap();
+                coin.is_locked = locked;
+                coin.is_confirmed = locked;
+            }
+            assert_eq!(
+                f.chain
+                    .sign_shared_consent(&f.wallet, &f.keys, &path, &review)
+                    .await
+                    .unwrap_err(),
+                SharedError::CoinUnavailable
+            );
+            assert_eq!(f.chain.shared_reserved(), Some(BTreeSet::new()));
+        }
         f.finish().await;
     }
 
