@@ -259,6 +259,103 @@ fn the_search_keeps_the_names_and_ids_found() {
     assert!(has_words(&kit, "No identities for"), "R-1.5");
 }
 
+/// At the top, the clip of the Collection's «All» row gives the list's actual viewport.
+/// AccessKit also reports the rows outside it.
+fn picker_viewport(kit: &Kit) -> egui::Rect {
+    let all = kit.get_by_role_and_label(Role::Button, "All").rect();
+    kit.output()
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "All" && all.contains(t.pos) => {
+                Some(s.clip_rect)
+            }
+            _ => None,
+        })
+        .expect("the painted All row")
+}
+
+/// R-1.6: count even a partly hidden last row, but never a gap after it.
+#[test]
+fn the_hint_counts_rows_below_the_picker() {
+    let (_turn, mut kit) = demo_app("collection-identities-long", "en");
+    wait_for(&mut kit, "the list's button", all_pills);
+    open_list(&mut kit);
+    let mut wrong = Vec::new();
+    let mut check = |kit: &Kit, step: &str, below: usize| {
+        let hints: Vec<_> = painted_texts(kit)
+            .into_iter()
+            .filter(|t| t.contains("scroll or search"))
+            .collect();
+        let expected: Vec<_> = (below > 0)
+            .then(|| format!("{below} more · scroll or search"))
+            .into_iter()
+            .collect();
+        if hints != expected {
+            wrong.push(format!("{step}: expected {expected:?}, saw {hints:?}"));
+        }
+    };
+
+    // At full height five whole rows fit, including «All». Count the shorter
+    // window's remainder directly from the ten row bottoms, without a row pitch.
+    check(&kit, "top", 6);
+    kit.set_size(egui::vec2(1024.0, 440.0));
+    kit.run_steps(4);
+    let short = picker_viewport(&kit);
+    let below = names()
+        .iter()
+        .filter(|name| row_rect(&kit, name).expect("identity row").bottom() > short.bottom())
+        .count();
+    assert!(below > 6, "fewer rows fit at {short:?}");
+    check(&kit, "short window", below);
+    kit.set_size(egui::vec2(1024.0, 768.0));
+    kit.run_steps(4);
+    check(&kit, "tall again", 6);
+
+    search_for(&mut kit, "number-3");
+    assert!(row_rect(&kit, &names()[2]).is_some());
+    check(&kit, "one match", 0);
+    search_for(&mut kit, "number-");
+    check(&kit, "eight matches without All", 3);
+    search_for(&mut kit, "");
+    check(&kit, "search cleared", 6);
+
+    let view = picker_viewport(&kit);
+    let last = &names()[8]; // The nameless identity, shown by its id.
+    let scroll = |kit: &mut Kit, delta: f32| {
+        kit.hover_at(view.center());
+        for phase in [
+            egui::TouchPhase::Start,
+            egui::TouchPhase::Move,
+            egui::TouchPhase::End,
+        ] {
+            kit.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, delta),
+                phase,
+                modifiers: Default::default(),
+            });
+            kit.step();
+        }
+        kit.run_steps(2);
+    };
+    scroll(&mut kit, -1000.0);
+    assert!(view.contains_rect(row_rect(&kit, last).expect("last row")));
+    check(&kit, "bottom", 0);
+    scroll(&mut kit, 20.0);
+    let partial = row_rect(&kit, last).expect("last row");
+    assert!(partial.top() < view.bottom() && partial.bottom() > view.bottom());
+    check(&kit, "part of the last row", 1);
+    scroll(&mut kit, 1000.0);
+    check(&kit, "back at the top", 6);
+    scroll(&mut kit, -1000.0);
+    check(&kit, "bottom again", 0);
+    click_row(&mut kit, last);
+    assert_eq!(kit.state().collection.only.as_deref(), Some(last.as_str()));
+    assert!(search_field(&kit).is_none());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// A1.3, A1.7: a row's state by R-1.2 — one identity in each — and «checking…» with «—» for
 /// the one not read yet, never «0».
 #[test]
