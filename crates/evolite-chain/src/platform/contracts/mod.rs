@@ -13,19 +13,19 @@
 //!   the document types that fit the NFT profile (`nft_match`).
 //! - **The provider** finds a contract here after the system ones and those registered in this
 //!   run (`spv/provider.rs`); it never waits for a write ([`ContractCache::try_get`]).
-//! - **A file that does not open** is set aside as `contracts.db.unreadable-<unix>` with a journal
-//!   line, as the caches: the network fills a new one.
+//! - **A corrupt database** is set aside as `contracts.db.unreadable-<unix>` with a journal
+//!   line. Other open failures leave the cache in place for the next attempt.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
 use dpp::data_contract::DataContract;
 use dpp::data_contract::accessors::v0::DataContractV0Getters;
 use dpp::data_contract::accessors::v1::DataContractV1Getters;
 use dpp::prelude::Identifier;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 
 pub mod fresh;
 
@@ -172,6 +172,8 @@ impl Decoded {
 /// The network's contracts (see the module). Cheap to share (`Arc`); every method is sync.
 pub struct ContractCache {
     path: PathBuf,
+    /// The reader and writer may both see the same corrupt file.
+    recovery: Once,
     /// Writes, one at a time.
     writer: Mutex<Option<Connection>>,
     /// Reads, the provider's among them; a write never holds it (WAL).
@@ -194,6 +196,7 @@ impl ContractCache {
     pub fn new(path: PathBuf) -> Self {
         Self {
             path,
+            recovery: Once::new(),
             writer: Mutex::new(None),
             reader: Mutex::new(None),
             decoded: Mutex::new(Decoded::default()),
@@ -554,18 +557,28 @@ impl ContractCache {
         *self.reader.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    /// The open connection in `slot`, opened now if it is not; a file that does not open is set
-    /// aside once and a new one made.
+    /// A failed open leaves the slot empty so the next use tries again.
     fn connection<'c>(&self, slot: &'c mut Option<Connection>) -> Option<&'c mut Connection> {
         if slot.is_none() {
-            *slot = open(&self.path)
-                .or_else(|_| {
-                    set_aside(&self.path);
-                    open(&self.path)
-                })
-                .ok();
+            *slot = self.open_with_recovery(open).ok();
         }
         slot.as_mut()
+    }
+
+    fn open_with_recovery(
+        &self,
+        mut open: impl FnMut(&Path) -> rusqlite::Result<Connection>,
+    ) -> rusqlite::Result<Connection> {
+        open(&self.path).or_else(|error| {
+            if !matches!(
+                error.sqlite_error_code(),
+                Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+            ) {
+                return Err(error);
+            }
+            self.recovery.call_once(|| set_aside(&self.path));
+            open(&self.path)
+        })
     }
 }
 
@@ -581,23 +594,26 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
-/// Moves a file that does not open, with its `-wal` and `-shm`, to `<name>.unreadable-<unix>`.
+/// Moves a corrupt file, with its `-wal` and `-shm`, to `<name>.unreadable-<unix>`.
 fn set_aside(path: &Path) {
     let at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    crate::diag::record(crate::diag::Record::Storage {
-        file: "contracts.db".into(),
-        op: "set aside",
-        error: "open",
-    });
     for suffix in ["", "-wal", "-shm"] {
         let mut from = path.as_os_str().to_owned();
         from.push(suffix);
         let mut to = from.clone();
         to.push(format!(".unreadable-{at}"));
-        let _ = std::fs::rename(&from, &to);
+        if std::fs::rename(&from, &to).is_err() && suffix.is_empty() {
+            // Never separate the journals from a database we could not move.
+            return;
+        }
     }
+    crate::diag::record(crate::diag::Record::Storage {
+        file: "contracts.db".into(),
+        op: "set aside",
+        error: "open",
+    });
 }
 
 #[cfg(test)]

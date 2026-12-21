@@ -80,6 +80,15 @@ impl Drop for SignInIdentity {
     }
 }
 
+/// A failed refresh leaves the previous keys in the wallet. Do not even read them for sign-in.
+async fn state_after_refresh<T>(
+    refresh: impl Future<Output = Result<(), String>>,
+    state: impl Future<Output = T>,
+) -> Result<T, String> {
+    refresh.await?;
+    Ok(state.await)
+}
+
 impl Chain {
     /// The shown identity, read from Platform again (an app may have added keys elsewhere). Its
     /// MASTER key must be from this phrase: it signs the updates that add or disable keys.
@@ -88,13 +97,13 @@ impl Chain {
         wallet: &PlatformWallet,
         keys: &key_wallet::Wallet,
     ) -> Result<SignInIdentity, String> {
-        let shown = Self::shown_identity(wallet).await?;
-        let _ = wallet.identity().refresh_identity(&shown.id()).await;
+        let id = Self::shown_identity(wallet).await?.id();
         let (identity, slot) = {
-            let state = wallet.state().await;
+            let state =
+                state_after_refresh(self.refresh_identity(wallet, &id), wallet.state()).await?;
             let managed = state
                 .identity_manager
-                .managed_identity(&shown.id())
+                .managed_identity(&id)
                 .ok_or(tr!("The wallet has no identity"))?;
             (
                 managed.identity.clone(),
@@ -146,6 +155,31 @@ mod tests {
         let mut who = SignInIdentity::for_tests(Identifier::from([1; 32]), keys.clone());
         who.found = keys.into_iter().map(|k| (k, [3; 32])).collect();
         who
+    }
+
+    #[tokio::test]
+    async fn a_failed_refresh_never_consults_the_cached_sign_in_keys() {
+        let cached = reproduced(vec![
+            key(0, SecurityLevel::MASTER, false, false),
+            key(1, SecurityLevel::HIGH, false, false),
+        ]);
+        assert!(cached.can_sign_in());
+        let mut read = false;
+        let result = state_after_refresh(async { Err("timeout".into()) }, async {
+            read = true;
+            cached
+        })
+        .await;
+        assert_eq!(result.err().as_deref(), Some("timeout"));
+        assert!(!read);
+
+        let fresh = state_after_refresh(async { Ok(()) }, async {
+            reproduced(vec![key(2, SecurityLevel::HIGH, false, true)])
+        })
+        .await
+        .unwrap();
+        assert!(!fresh.can_sign_in());
+        assert_eq!(fresh.next_key_id(), 3);
     }
 
     /// App Connect refuses before its dialog unless an acting, unbound HIGH of this
