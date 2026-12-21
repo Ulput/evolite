@@ -189,6 +189,82 @@ fn the_first_identity_needs_a_name() {
     );
 }
 
+/// The last step of «What happens» names only the username in the field. Clearing it
+/// restores the required step for the first identity and the optional one for another.
+#[test]
+fn the_name_step_follows_typing_and_clearing_on_both_forms() {
+    const USERNAME: &str = "orbit-2048";
+    let mut failures = Vec::new();
+    for (lang, name, optional, written, skipped) in [
+        (
+            "en",
+            "Name",
+            "Name, if given",
+            "written to DPNS",
+            "without a name this step is skipped",
+        ),
+        (
+            "ru",
+            "Имя",
+            "Имя — если указано",
+            "запишется в DPNS",
+            "без имени этот шаг пропускается",
+        ),
+    ] {
+        let named = format!("{name} @{USERNAME}");
+        for (preset, path) in [
+            ("create-identity-pool", "2 · From the pool"),
+            ("create-identity-nameless", "2 · Top-up"),
+        ] {
+            let (_turn, mut kit) = demo_app(preset, lang);
+            for first in [false, true] {
+                let mut check = |kit: &mut Kit, state: &str, expected: (&str, &str)| {
+                    with_wallet(kit, |w| {
+                        if first {
+                            w.identity = None;
+                            w.identities.clear();
+                        }
+                    });
+                    assert!(has_text(kit, &crate::i18n::t(path)), "{preset} in {lang}");
+                    // The title and detail are consecutive labels in the same numbered step.
+                    let labels: Vec<_> = kit
+                        .query_all_by_role(Role::Label)
+                        .filter_map(|n| n.accesskit_node().value())
+                        .collect();
+                    let steps: Vec<_> = labels
+                        .windows(2)
+                        .filter(|pair| pair[1] == written || pair[1] == skipped)
+                        .map(|pair| (pair[0].as_str(), pair[1].as_str()))
+                        .collect();
+                    if steps != [expected] {
+                        failures.push(format!("{lang} {preset} first={first} {state}: {steps:?}, expected {expected:?}"));
+                    }
+                };
+                let empty = if first {
+                    (name, written)
+                } else {
+                    (optional, skipped)
+                };
+                check(&mut kit, "empty", empty);
+                kit.query_all_by_role(Role::TextInput)
+                    .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+                    .expect("the username field")
+                    .click();
+                kit.run_steps(2);
+                kit.query_by(|n| n.is_focused())
+                    .expect("the focused field")
+                    .type_text(USERNAME);
+                check(&mut kit, "typed", (&named, written));
+                for _ in USERNAME.chars() {
+                    kit.key_press(Key::Backspace);
+                }
+                check(&mut kit, "cleared", empty);
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// Without a name the form asks for what the core will take. At testnet's
 /// prices 0.0015 DASH is enough with a name (at least 135 000 duffs) and too little without one
 /// (200 000): the hint says the nameless least and «Create» is off.
