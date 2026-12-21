@@ -1029,6 +1029,9 @@ impl App {
             if self.dev.names_offline && matches!(command, Command::SuggestNames { .. }) {
                 continue;
             }
+            if let Command::ResolveName { name } = &command {
+                self.tokens.on_resolving(name);
+            }
             self.contacts.track_public_request(&command);
             self.core.send(command);
         }

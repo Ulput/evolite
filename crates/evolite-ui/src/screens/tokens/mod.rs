@@ -48,9 +48,9 @@ pub struct TokensState {
     /// The token page of a row (T-3), and its issuer window.
     pub page: Option<manage::PageState>,
     pub issuer: Option<manage::IssuerForm>,
-    /// NameResolved echoes the name, without a request number. Don't ask twice
-    /// for the same name while an earlier issuer window or edit still awaits it.
-    issuer_lookups: std::collections::HashSet<String>,
+    /// NameResolved has no request number. An issuer waits out any earlier
+    /// lookup of the same name, even one from another screen.
+    name_lookups: std::collections::HashMap<String, manage::NameLookup>,
     agreed: Option<u64>,
     /// The first search was asked for when the screen first opened (design §3).
     asked_first: bool,
@@ -120,9 +120,15 @@ impl TokensState {
         if let Some(send) = &mut self.sending {
             send.on_resolved(name, result);
         }
-        if self.issuer_lookups.remove(name)
-            && let Some(form) = &mut self.issuer
-        {
+        let Some(lookup) = self.name_lookups.get_mut(name) else {
+            return;
+        };
+        if !lookup.finished(result) {
+            return;
+        }
+        let unique = lookup.unambiguous();
+        self.name_lookups.remove(name);
+        if unique && let Some(form) = &mut self.issuer {
             form.on_resolved(name, result);
         }
     }

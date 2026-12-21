@@ -222,15 +222,76 @@ enum RecipientCheck {
     Failed(CoreError),
 }
 
+/// The core echoes only the name. A lookup can give one preliminary NotSynced,
+/// then a final answer (also NotSynced if the wait for sync timed out). If
+/// several screens asked at once, none of their answers proves which ask it was.
+pub(super) struct NameLookup {
+    issuer: bool,
+    sent: usize,
+    replies: usize,
+    final_replies: usize,
+    last_sent: std::time::Instant,
+}
+
+impl NameLookup {
+    fn new(issuer: bool) -> Self {
+        Self {
+            issuer,
+            sent: 0,
+            replies: 0,
+            final_replies: 0,
+            last_sent: std::time::Instant::now(),
+        }
+    }
+
+    fn syncing(&self) -> bool {
+        self.replies > self.final_replies
+    }
+
+    fn expired(&self) -> bool {
+        // The core bounds the gate, name and profile reads at 600 + 60 + 20 s.
+        // Don't permanently block a retry if only a sync notice arrived.
+        self.last_sent.elapsed() >= std::time::Duration::from_secs(12 * 60)
+    }
+
+    pub(super) fn finished(&mut self, result: &Result<ResolvedName, CoreError>) -> bool {
+        self.replies += 1;
+        if !matches!(result, Err(CoreError::NotSynced)) {
+            self.final_replies += 1;
+        }
+        self.final_replies == self.sent || self.replies == 2 * self.sent
+    }
+
+    pub(super) fn unambiguous(&self) -> bool {
+        self.issuer && self.sent == 1 && !self.expired()
+    }
+}
+
 impl TokensState {
+    /// Count all outgoing lookups that could answer an issuer's @name, including
+    /// ones already in flight when the window opens. Never retain completed names.
+    pub(crate) fn on_resolving(&mut self, name: &str) {
+        if !name.starts_with('@') {
+            return;
+        }
+        self.name_lookups.retain(|_, lookup| !lookup.expired());
+        let lookup = self
+            .name_lookups
+            .entry(name.into())
+            .or_insert_with(|| NameLookup::new(false));
+        lookup.sent += 1;
+        lookup.last_sent = std::time::Instant::now();
+    }
+
     fn check_issuer_recipient(&mut self) -> Option<Command> {
         let form = self.issuer.as_mut()?;
-        if self.issuer_lookups.contains(form.who.trim()) {
+        if self.name_lookups.contains_key(form.who.trim()) {
             return None;
         }
         let command = form.check_recipient()?;
         if let Command::ResolveName { name } = &command {
-            self.issuer_lookups.insert(name.clone());
+            self.name_lookups
+                .insert(name.clone(), NameLookup::new(true));
         }
         Some(command)
     }
@@ -1547,6 +1608,101 @@ mod tests {
         );
     }
 
+    /// The issuer queues a command, then App::send_commands records the dispatch.
+    fn dispatch_check(tokens: &mut TokensState) -> Option<String> {
+        let Command::ResolveName { name } = tokens.check_issuer_recipient()? else {
+            panic!("expected a name check");
+        };
+        tokens.on_resolving(&name);
+        Some(name)
+    }
+
+    #[test]
+    fn an_answer_shared_with_another_screen_never_selects_an_identity() {
+        let p = page(true, None, 0, None);
+        let mut tokens = TokensState::default();
+        let mut form = mint("1", true);
+        form.sync_recipient(&p);
+        tokens.issuer = Some(form);
+        // A lookup from another screen is still in flight when the issuer opens.
+        tokens.on_resolving("@bob");
+        tokens.on_resolved("@bob", &Err(CoreError::NotSynced));
+        assert!(dispatch_check(&mut tokens).is_none());
+        tokens.on_resolved("@bob", &resolved("bob", OTHER));
+        assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), None);
+        // A second screen also asks while our own check is pending. Neither
+        // answer can safely be attributed to this window, regardless of order.
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolving("@bob");
+        for id in [OTHER, DEST] {
+            tokens.on_resolved("@bob", &resolved("bob", id));
+            let form = tokens.issuer.as_ref().unwrap();
+            assert_eq!(form.checked_id(), None);
+            assert_eq!(op_of(form, 2, &p, None), None);
+        }
+        tokens.on_resolving("@bob");
+        tokens.on_resolved("@bob", &resolved("bob", OTHER));
+        assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), None);
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolved("@bob", &resolved("bob", DEST));
+        assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), Some(DEST));
+    }
+
+    #[test]
+    fn a_name_check_survives_the_sync_notice_but_not_a_final_refusal() {
+        let p = page(true, None, 0, None);
+        let mut tokens = TokensState::default();
+        let mut form = mint("1", true);
+        form.sync_recipient(&p);
+        tokens.issuer = Some(form);
+        let op = |t: &TokensState| op_of(t.issuer.as_ref().unwrap(), 2, &p, None);
+
+        for refusal in [CoreError::NameNotFound, CoreError::NotSynced] {
+            assert!(dispatch_check(&mut tokens).is_some());
+            tokens.on_resolved("@bob", &Err(CoreError::NotSynced));
+            assert!(dispatch_check(&mut tokens).is_none());
+            assert_eq!(op(&tokens), None);
+            tokens.on_resolved("@bob", &Err(refusal));
+            tokens.on_resolved("@bob", &resolved("bob", OTHER));
+            assert_eq!(op(&tokens), None);
+        }
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolved("@bob", &Err(CoreError::NotSynced));
+        tokens.on_resolved("@bob", &resolved("bob", DEST));
+        assert_eq!(
+            op(&tokens),
+            Some(IssuerOp::Mint {
+                to: Some(DEST.into()),
+                amount: 100
+            })
+        );
+    }
+
+    #[test]
+    fn reopening_after_a_sync_notice_does_not_inherit_the_old_answer() {
+        let p = page(true, None, 0, None);
+        let open = || {
+            let mut form = mint("1", true);
+            form.sync_recipient(&p);
+            Some(form)
+        };
+        let mut tokens = TokensState {
+            issuer: open(),
+            ..Default::default()
+        };
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolved("@bob", &Err(CoreError::NotSynced));
+        tokens.issuer = open();
+        assert!(dispatch_check(&mut tokens).is_none());
+        tokens.on_resolved("@bob", &resolved("bob", OTHER));
+        let form = tokens.issuer.as_ref().unwrap();
+        assert_eq!(form.checked_id(), None);
+        assert_eq!(op_of(form, 2, &p, None), None);
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolved("@bob", &resolved("bob", DEST));
+        assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), Some(DEST));
+    }
+
     #[test]
     fn returning_to_a_name_waits_out_the_old_lookup_before_a_fresh_check() {
         let p = page(true, None, 0, None);
@@ -1560,15 +1716,16 @@ mod tests {
             form.sync_recipient(&p);
         };
         edit(&mut tokens, "@bob");
-        assert!(tokens.check_issuer_recipient().is_some());
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolved("@bob", &Err(CoreError::NotSynced));
         edit(&mut tokens, "@alice");
-        assert!(tokens.check_issuer_recipient().is_some());
+        assert!(dispatch_check(&mut tokens).is_some());
         edit(&mut tokens, "@bob");
-        assert!(tokens.check_issuer_recipient().is_none());
+        assert!(dispatch_check(&mut tokens).is_none());
         tokens.on_resolved("@bob", &resolved("bob", OTHER));
         tokens.on_resolved("@alice", &resolved("alice", OTHER));
         assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), None);
-        assert!(tokens.check_issuer_recipient().is_some());
+        assert!(dispatch_check(&mut tokens).is_some());
         tokens.on_resolved("@bob", &resolved("bob", DEST));
         assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), Some(DEST));
     }

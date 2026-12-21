@@ -40,6 +40,7 @@ pub(in crate::screens::tokens) fn issuer_dialog(
     tokens: &mut TokensState,
 ) {
     let payer_credits = crate::components::Credits::of(cx.wallet());
+    tokens.name_lookups.retain(|_, lookup| !lookup.expired());
     let Some(form) = &mut tokens.issuer else {
         return;
     };
@@ -130,6 +131,18 @@ pub(in crate::screens::tokens) fn issuer_dialog(
             // What is agreed to, pinned over the password: the change as it was and as
             // it becomes, the fee, and the tick the button waits for.
             if part == Part::Summary {
+                if let Some(recipient) = &form.recipient
+                    && tokens
+                        .name_lookups
+                        .get(recipient.input.trim())
+                        .is_some_and(NameLookup::syncing)
+                {
+                    ui.add(muted_para(
+                        &a.p,
+                        &crate::text::error_text(&CoreError::NotSynced),
+                        12.0,
+                    ));
+                }
                 issuer_summary(ui, a, form, &view);
                 return false;
             }
@@ -145,7 +158,7 @@ pub(in crate::screens::tokens) fn issuer_dialog(
                     let input = recipient.input.trim();
                     let pressed = DialogFooter::new(tr!("Cancel"), tr!("Check"))
                         .busy(
-                            tokens.issuer_lookups.contains(input),
+                            tokens.name_lookups.contains_key(input),
                             tr!("Checking the recipient…"),
                         )
                         .ready(!input.is_empty())
