@@ -98,7 +98,11 @@ pub fn load(path: &Path) -> std::io::Result<Option<String>> {
     use std::io::ErrorKind;
 
     let bytes = match super::json_file::read(path) {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        // Opening a dangling symlink also returns NotFound. Check the entry itself.
+        Err(e) if e.kind() == ErrorKind::NotFound => match std::fs::symlink_metadata(path) {
+            Err(meta) if meta.kind() == ErrorKind::NotFound => return Ok(None),
+            _ => return Err(e),
+        },
         result => result?,
     };
     let text = std::str::from_utf8(&bytes).map_err(|_| ErrorKind::InvalidData)?;
@@ -204,6 +208,19 @@ mod tests {
             );
         }
         std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_link_is_not_a_missing_setting() {
+        let dir = std::env::temp_dir().join(format!("evolite-node-link-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("core-node.txt");
+        std::os::unix::fs::symlink("missing-target", &path).unwrap();
+        assert!(load(&path).is_err());
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(load(&path).unwrap(), None);
         std::fs::remove_dir(dir).unwrap();
     }
 }
