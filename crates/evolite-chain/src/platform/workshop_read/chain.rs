@@ -619,7 +619,7 @@ impl Chain {
         ),
         String,
     > {
-        use super::search::{Kind, contract_of, query, received_of};
+        use super::search::{Kind, query, received_of};
         self.ready()?;
         let _turn = self.nft_reads.acquire().await.map_err(|e| e.to_string())?;
         let sdk = self.sdk().await?;
@@ -632,8 +632,8 @@ impl Chain {
         let mut gifts = Vec::new();
         for kind in [Kind::Received, Kind::Bought] {
             let q = query(history.clone(), kind, identity, found.since(kind))?;
-            let page = pages(&sdk, q, None, usize::MAX, MAX_PAGES, |_| true).await?;
-            found.add(kind, page.docs.iter().filter_map(contract_of));
+            let page = pages(&sdk, q, found.after(kind), usize::MAX, MAX_PAGES, |_| true).await?;
+            found.add_page(kind, &page);
             if kind == Kind::Received {
                 gifts.extend(page.docs.iter().filter_map(|d| received_of(d, identity)));
             }
@@ -676,9 +676,6 @@ impl Chain {
                 at: (g.at_ms / 1000) as i64,
             });
         }
-        // Read from the start once; kept with the cursor only when this pass went
-        // through (a failed one leaves the file, and the next reads from the start again).
-        found.gifts_from_start = true;
         Ok((found, out))
     }
 

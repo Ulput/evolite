@@ -17,7 +17,7 @@ use dpp::platform_value::Value;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 
-use super::{PAGE, equal};
+use super::{PAGE, Page, equal};
 
 /// Where an identity's search stands, kept by the wallet: the newest `$createdAt` read of each
 /// kind (ms) and the contracts found so far.
@@ -38,6 +38,13 @@ pub struct Found {
     /// line, so they are read once more from the start; the `nftrecv:` key keeps each one line.
     #[serde(default)]
     pub gifts_from_start: bool,
+    /// Last transfer time during the bounded read from the start. The older search's
+    /// `received_ms` can already be far ahead of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gifts_from: Option<u64>,
+    /// Resume after this document even when a whole pass shares one millisecond.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gifts_after: Option<Identifier>,
 }
 
 /// Which history a query reads.
@@ -193,13 +200,31 @@ impl Found {
         }
     }
 
-    /// Where the next read of `kind` starts: the gifts from the start until they were read so
-    /// once ([`Self::gifts_from_start`]).
+    /// Add to the working copy only. The caller keeps it once the pass and its History
+    /// lines have succeeded. Even a transfer with no gift line counts towards the limit.
+    pub(super) fn add_page(&mut self, kind: Kind, page: &Page) {
+        self.add(kind, page.docs.iter().filter_map(contract_of));
+        if kind == Kind::Received && !self.gifts_from_start {
+            self.gifts_after = page.next;
+            self.gifts_from = page.next.and_then(|_| page.docs.last()?.created_at());
+            self.gifts_from_start = page.next.is_none();
+        }
+    }
+
+    /// Where the next read starts. Only a complete replay hands back to `received_ms`.
     pub fn since(&self, kind: Kind) -> u64 {
         match kind {
-            Kind::Received if !self.gifts_from_start => 0,
+            // default-ok: no replay progress in an older file, start at the beginning
+            Kind::Received if !self.gifts_from_start => self.gifts_from.unwrap_or(0),
             Kind::Received => self.received_ms,
             Kind::Bought => self.bought_ms,
+        }
+    }
+
+    pub(super) fn after(&self, kind: Kind) -> Option<Identifier> {
+        match kind {
+            Kind::Received if !self.gifts_from_start => self.gifts_after,
+            _ => None,
         }
     }
 

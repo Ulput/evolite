@@ -300,6 +300,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A restart after History was written but before the search cursor was saved
+    /// replays a full batch. Its transfers still have one line each alongside the tail.
+    #[test]
+    fn gift_replay_keeps_one_line_per_transfer_across_batches() {
+        let dir = std::env::temp_dir().join(format!("evolite-gift-replay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("platform-history.json");
+        let line = |n| {
+            let got = evolite_api::workshop::ReceivedNft {
+                transfer: format!("t{n}"),
+                contract: "c".into(),
+                model: None,
+                serial: Some(n),
+                from: "@giver".into(),
+                at: 1,
+            };
+            received_entry(&got, "me")
+        };
+        journal::Journal::new(path.clone())
+            .merge_network((1..=500).map(line).collect())
+            .unwrap();
+        let restarted = journal::Journal::new(path.clone());
+        restarted
+            .merge_network((1..=500).map(line).collect())
+            .unwrap();
+        restarted
+            .merge_network((501..=503).map(line).collect())
+            .unwrap();
+        let lines = journal::Journal::new(path).entries();
+        assert_eq!(lines.len(), 503);
+        let keys: std::collections::BTreeSet<_> =
+            lines.into_iter().map(|e| e.key.unwrap()).collect();
+        assert_eq!(keys, (1..=503).map(|n| format!("nftrecv:t{n}")).collect());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn sale(purchase: &str, model: &str) -> Sale {
         Sale {
             purchase: purchase.into(),

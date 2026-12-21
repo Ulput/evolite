@@ -422,34 +422,39 @@ fn only_a_transfer_from_another_is_received() {
 fn a_gift_of_a_collection_not_read_is_read_again() {
     use super::search::{Found, Kind, of_the_standard, received_of};
     let me = id(2);
-    let docs = [
-        transfer(1, 500, "nft", 7, 2, 10),
-        transfer(1, 501, "nft", 8, 2, 11),
-    ];
+    let page = Page {
+        docs: vec![
+            transfer(1, 500, "nft", 7, 2, 10),
+            transfer(1, 501, "nft", 8, 2, 11),
+        ],
+        ..Page::default()
+    };
     let gifts = || {
-        docs.iter()
+        page.docs
+            .iter()
             .filter_map(|d| received_of(d, me))
             .collect::<Vec<_>>()
     };
     let nft = id(500).to_string(Encoding::Base58);
-    let before = Found::default();
+    let before = Found {
+        gifts_from: Some(9),
+        gifts_after: Some(id(1006)),
+        ..Found::default()
+    };
     let mut not_read = std::collections::HashMap::new();
     // A pass: the gifts kept, then (only then) the cursor moved — as the core does it.
     let mut pass = |fits: &dyn Fn(&str) -> Option<bool>| {
-        let (kept, _) = of_the_standard(gifts(), fits, &mut not_read)?;
         let mut found = before.clone();
-        found.add(
-            Kind::Received,
-            docs.iter().filter_map(super::search::contract_of),
-        );
-        // As `find_received` keeps it after a pass that went through.
-        found.gifts_from_start = true;
+        found.add_page(Kind::Received, &page);
+        let (kept, _) = of_the_standard(gifts(), fits, &mut not_read)?;
         Ok::<_, String>((kept, found))
     };
     assert!(
         pass(&|c| (c == nft).then_some(true)).is_err(),
         "501 not read"
     );
+    assert_eq!(before.since(Kind::Received), 9);
+    assert_eq!(before.after(Kind::Received), Some(id(1006)));
     let (kept, found) = pass(&|c| Some(c == nft)).expect("read");
     assert_eq!(kept.len(), 1, "the gift of 500, once");
     assert_eq!(kept[0].contract, nft);
@@ -651,8 +656,13 @@ fn gifts_are_read_from_the_start_once_on_an_older_cursor() {
         "a new copy, from the start anyway"
     );
     let mut read = older.clone();
-    read.add(Kind::Received, [("c".to_owned(), 1_700_000_000_900)]);
-    read.gifts_from_start = true;
+    read.add_page(
+        Kind::Received,
+        &Page {
+            docs: vec![transfer(1, 500, "nft", 7, 2, 1_700_000_000_900)],
+            ..Page::default()
+        },
+    );
     assert_eq!(
         read.since(Kind::Received),
         1_700_000_000_900,
@@ -665,6 +675,49 @@ fn gifts_are_read_from_the_start_once_on_an_older_cursor() {
         1_700_000_000_900,
         "after a restart"
     );
+}
+
+/// Two full passes, including more than a pass at the same time. Only the empty
+/// follow-up proves the end, even when the last transfer made no History line.
+#[test]
+fn gift_replay_resumes_after_restart_until_the_last_page() {
+    use super::search::{Found, Kind, received_of};
+    let limit = PAGE * MAX_PAGES as u32;
+    let docs: Vec<_> = (1..=2 * limit)
+        .map(|n| {
+            let by = if n == 2 * limit { 2 } else { 1 };
+            let ms = if n <= limit + 1 { 10 } else { 20 };
+            transfer(by, 500, "nft", n, 2, ms)
+        })
+        .collect();
+    let mut found: Found = serde_json::from_str(r#"{"received_ms":90,"bought_ms":70}"#).unwrap();
+    let mut seen = BTreeSet::new();
+    for (since, requests) in [(0, MAX_PAGES), (10, MAX_PAGES), (20, 1)] {
+        assert_eq!(found.since(Kind::Received), since);
+        let start = docs.partition_point(|d| d.created_at().unwrap() < since);
+        let asked = RefCell::new(0);
+        let page = run(pages_with(
+            found.after(Kind::Received),
+            usize::MAX,
+            MAX_PAGES,
+            |_| true,
+            |after| page_of(&docs[start..], &asked, after),
+        ))
+        .unwrap();
+        assert_eq!(*asked.borrow() as usize, requests);
+        for gift in page.docs.iter().filter_map(|d| received_of(d, id(2))) {
+            assert!(seen.insert(gift.id), "transfer read twice");
+        }
+        found.add_page(Kind::Received, &page);
+        assert_eq!(found.gifts_from_start, since == 20);
+        assert_eq!(found.received_ms, 90);
+        assert_eq!(found.since(Kind::Bought), 70);
+        assert_eq!(found.after(Kind::Bought), None);
+        found = serde_json::from_str(&serde_json::to_string(&found).unwrap()).unwrap();
+    }
+    assert_eq!(seen.len(), (2 * limit - 1) as usize);
+    assert_eq!(found.since(Kind::Received), 90);
+    assert_eq!((found.gifts_from, found.gifts_after), (None, None));
 }
 
 /// Bound each NFT request while leaving retries and bans to the SDK.
