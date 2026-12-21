@@ -130,7 +130,7 @@ pub(super) async fn prepare(root: &Path, phase: &str) -> (Chain, Arc<PlatformWal
 
 // Alter only the embedded proof, leaving the indexed point and transaction
 // intact. Require the exact frozen wire suffix before touching the private DB.
-pub(super) fn damage_proof(root: &Path, peer: &Receiver, original: &[u8]) -> io::Result<()> {
+pub(super) fn damage_proof(root: &Path, peer: &Receiver, original: &[u8]) -> io::Result<Vec<u8>> {
     let raw = peer.accepted_bytes(REQUEST)?.expect("observation");
     let tx: Transaction = deserialize(&raw).unwrap_or_else(|_| panic!("transaction"));
     let encode = |index| {
@@ -161,19 +161,54 @@ pub(super) fn damage_proof(root: &Path, peer: &Receiver, original: &[u8]) -> io:
         1
     );
     drop(db);
-    assert!(inspect(root, peer, false)? == damaged);
-    Ok(())
+    let persisted = inspect(root, peer, false)?;
+    assert!(persisted == damaged);
+    Ok(persisted)
 }
 
-pub(super) async fn verify(root: &Path, phase: &str) {
-    check(root, Some(phase), None).await;
+// This SDK has no distinct rejection for a mismatch between the tracked
+// outpoint and the embedded proof. Keep an unproven refusal red until a
+// specific diagnostic can be checked. Never print the SDK error payload.
+const UNPROVEN: &str = "SDK failure does not establish a proof outpoint mismatch";
+
+fn foreign_verdict(
+    result: Result<AssetLockProof, PlatformWalletError>,
+    other: OutPoint,
+) -> Result<(), &'static str> {
+    match result {
+        Ok(found) if found == proof(other) => {
+            Err("SDK resumed a proof for a different credit output")
+        }
+        Ok(_) => Err("unexpected replacement proof"),
+        Err(_) => Err(UNPROVEN),
+    }
+}
+
+#[test]
+fn unrelated_failures_do_not_prove_an_outpoint_mismatch() {
+    for error in [
+        PlatformWalletError::AssetLockTransaction(
+            "Funding account IdentityTopUp not found for re-derivation".into(),
+        ),
+        PlatformWalletError::AssetLockProofWait("Asset lock is not tracked".into()),
+    ] {
+        assert_eq!(foreign_verdict(Err(error), source(1)), Err(UNPROVEN));
+    }
+}
+
+pub(super) async fn verify(root: &Path, phase: &str) -> Result<(), &'static str> {
+    check(root, Some(phase), None).await
 }
 
 pub(super) async fn recover(root: &Path, cut: Option<&process::Context>) {
-    check(root, None, cut).await;
+    check(root, None, cut).await.expect("recovery failed");
 }
 
-async fn check(root: &Path, phase: Option<&str>, cut: Option<&process::Context>) {
+async fn check(
+    root: &Path,
+    phase: Option<&str>,
+    cut: Option<&process::Context>,
+) -> Result<(), &'static str> {
     assert!(
         paths(root).store.is_file(),
         "do not create a replacement store"
@@ -194,7 +229,7 @@ async fn check(root: &Path, phase: Option<&str>, cut: Option<&process::Context>)
     let tracked = wallet.asset_locks().list_tracked_locks().await;
     let registration = chain.unfinished(&wallet).await;
     let top_up = chain.unfinished_top_up(&wallet).await;
-    let mut resumed_foreign = false;
+    let mut verdict = Ok(());
     assert!(chain.unfinished_pool_input(&wallet).await.is_none());
     if phase == Some("consumed") {
         assert!(registration.is_none() && top_up.is_none() && tracked.is_empty());
@@ -263,31 +298,24 @@ async fn check(root: &Path, phase: Option<&str>, cut: Option<&process::Context>)
             matches!(locks.resume_asset_lock(&other, Some(Duration::ZERO)).await,
             Err(PlatformWalletError::AssetLockNotTracked(p)) if p == other)
         );
+        if phase == Some("foreign") {
+            assert!(
+                lock.proof == Some(proof(other)),
+                "corruption did not reach the SDK"
+            );
+        }
         let result = locks.resume_asset_lock(&point, Some(Duration::ZERO)).await;
         match phase {
             Some("missing") => {
                 assert!(lock.proof.is_none());
                 assert!(matches!(
                     result,
-                    Err(PlatformWalletError::AssetLockProofWait(_))
+                    Err(PlatformWalletError::AssetLockProofWait(reason))
+                        if reason == format!("Asset lock {point} is marked as ChainLocked but has no proof attached")
                 ));
             }
             Some("foreign") => {
-                assert!(
-                    lock.proof == Some(proof(other)),
-                    "corruption did not reach the SDK"
-                );
-                match result {
-                    Ok((found, _)) => {
-                        assert!(found == proof(other), "unexpected replacement proof");
-                        resumed_foreign = true;
-                    }
-                    Err(
-                        PlatformWalletError::AssetLockTransaction(_)
-                        | PlatformWalletError::AssetLockProofWait(_),
-                    ) => {}
-                    Err(_) => panic!("unrelated failure while checking the proof"),
-                }
+                verdict = foreign_verdict(result.map(|(found, _)| found), other);
             }
             _ => {
                 let (found, derived) =
@@ -296,15 +324,19 @@ async fn check(root: &Path, phase: Option<&str>, cut: Option<&process::Context>)
                 assert!(derived == path, "credit derivation changed");
             }
         }
-        assert_eq!(locks.list_tracked_locks().await.len(), 1);
+        let count = locks.list_tracked_locks().await.len();
+        if phase == Some("foreign") {
+            if count != 1 {
+                verdict = Err("original lock missing or duplicated after resume");
+            }
+        } else {
+            assert_eq!(count, 1);
+        }
         if let Some(ctx) = cut {
             ctx.barrier();
         }
     }
     drop(wallet);
     chain.stop().await;
-    assert!(
-        !resumed_foreign,
-        "SDK resumed a proof for a different credit output"
-    );
+    verdict
 }

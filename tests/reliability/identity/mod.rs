@@ -161,7 +161,7 @@ fn audit_control(root: &Path, original: &Receiver) -> io::Result<()> {
     observer.finish()
 }
 
-fn run(work: impl Future<Output = ()>) {
+fn run<T>(work: impl Future<Output = T>) -> T {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -170,8 +170,8 @@ fn run(work: impl Future<Output = ()>) {
         .block_on(async {
             tokio::time::timeout(Duration::from_secs(25), Box::pin(work))
                 .await
-                .expect("local recovery deadline");
-        });
+                .expect("local recovery deadline")
+        })
 }
 
 #[test]
@@ -227,28 +227,36 @@ fn scenario(phase: &str) -> io::Result<()> {
     if phase == "clean" {
         audit_control(&root, &peer)?;
     }
-    if phase == "foreign" {
-        fixture::damage_proof(&root, &peer, &original)?;
-    }
+    let expected = if phase == "foreign" {
+        fixture::damage_proof(&root, &peer, &original)?
+    } else {
+        original
+    };
     // The supervisor also exercises the real lookup so a mutation has a
     // precise assertion even when the child process output is suppressed.
-    run(fixture::verify(&root, phase));
-    if phase != "foreign" {
-        assert!(inspect(&root, &peer, consumed)? == original);
-        if matches!(phase, "registration" | "lost" | "partial") {
-            harness.run(CHILD, "recover_cut", Stop::Crash)?;
-            assert!(inspect(&root, &peer, consumed)? == original);
-        }
-        if matches!(phase, "clean" | "registration" | "lost" | "partial") {
-            for _ in 0..2 {
-                harness.run(CHILD, "recover", Stop::Finish)?;
-                assert!(inspect(&root, &peer, false)? == original);
-            }
+    let verdict = run(fixture::verify(&root, phase));
+    // Audit the stopped store and the peer even when the SDK refused or
+    // returned a foreign proof. Do not silently accept deletion or repair.
+    assert!(
+        inspect(&root, &peer, consumed)? == expected,
+        "persisted lock changed during recovery"
+    );
+    if matches!(phase, "registration" | "lost" | "partial") {
+        harness.run(CHILD, "recover_cut", Stop::Crash)?;
+        assert!(inspect(&root, &peer, consumed)? == expected);
+    }
+    if matches!(phase, "clean" | "registration" | "lost" | "partial") {
+        for _ in 0..2 {
+            harness.run(CHILD, "recover", Stop::Finish)?;
+            assert!(inspect(&root, &peer, false)? == expected);
         }
     }
     peer.finish()?;
     harness.close()?;
     assert!(!root.try_exists()?);
+    if let Err(reason) = verdict {
+        panic!("{reason}");
+    }
     Ok(())
 }
 
