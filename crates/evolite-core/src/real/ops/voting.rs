@@ -604,6 +604,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_batch_locked_before_cast_skips_the_contest_and_preparation() {
+        let core = crate::real::tests::core_with_vault("vote-locked-before-cast", "pw");
+        let batch = open_batch(&core);
+        *batch.store.lock().unwrap() = None;
+        let attempted = AtomicBool::new(false);
+        let prepared = std::cell::Cell::new(false);
+        let sent = std::cell::Cell::new(false);
+        let prepare = async {
+            prepared.set(true);
+            Ok((1, vec![1], async {
+                sent.set(true);
+                Outcome::Counted
+            }))
+        };
+        let outcome = batch
+            .cast(
+                NODE,
+                &signer(),
+                &attempted,
+                async { panic!("a closed wallet must not query the contest") },
+                prepare,
+            )
+            .await;
+        assert_eq!(outcome, Outcome::NotSent(NotSent::Locked));
+        assert!(!prepared.get());
+        assert!(!attempted.load(Ordering::SeqCst));
+        assert!(!sent.get());
+        assert!(batch.store.lock().unwrap().is_none());
+        assert!(!core.paths.voting.exists());
+    }
+
+    #[tokio::test]
     async fn refusals_before_reservation_never_submit_or_write_a_vote() {
         let core = crate::real::tests::core_with_vault("vote-refused", "pw");
         let batch = open_batch(&core);
