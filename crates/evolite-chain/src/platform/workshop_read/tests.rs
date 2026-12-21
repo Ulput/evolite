@@ -677,8 +677,8 @@ fn gifts_are_read_from_the_start_once_on_an_older_cursor() {
     );
 }
 
-/// Two full passes, including more than a pass at the same time. Only the empty
-/// follow-up proves the end, even when the last transfer made no History line.
+/// An older version marked the first full pass as done. Replay its transfers even
+/// with that flag set, then trust only the new completion mark after a restart.
 #[test]
 fn gift_replay_resumes_after_restart_until_the_last_page() {
     use super::search::{Found, Kind, received_of};
@@ -690,7 +690,14 @@ fn gift_replay_resumes_after_restart_until_the_last_page() {
             transfer(by, 500, "nft", n, 2, ms)
         })
         .collect();
-    let mut found: Found = serde_json::from_str(r#"{"received_ms":90,"bought_ms":70}"#).unwrap();
+    let mut found: Found = serde_json::from_str(
+        r#"{"received_ms":90,"bought_ms":70,"gifts_from_start":true,"received":["old"]}"#,
+    )
+    .unwrap();
+    assert!(
+        !found.gifts_from_start,
+        "the old flag did not prove completion"
+    );
     let mut seen = BTreeSet::new();
     for (since, requests) in [(0, MAX_PAGES), (10, MAX_PAGES), (20, 1)] {
         assert_eq!(found.since(Kind::Received), since);
@@ -713,9 +720,14 @@ fn gift_replay_resumes_after_restart_until_the_last_page() {
         assert_eq!(found.received_ms, 90);
         assert_eq!(found.since(Kind::Bought), 70);
         assert_eq!(found.after(Kind::Bought), None);
-        found = serde_json::from_str(&serde_json::to_string(&found).unwrap()).unwrap();
+        let saved = serde_json::to_value(&found).unwrap();
+        assert_eq!(saved["gifts_replay_complete"], since == 20);
+        assert!(saved.get("gifts_from_start").is_none());
+        found = serde_json::from_value(saved).unwrap();
     }
     assert_eq!(seen.len(), (2 * limit - 1) as usize);
+    assert!(found.received.contains("old"));
+    assert!(found.gifts_from_start);
     assert_eq!(found.since(Kind::Received), 90);
     assert_eq!((found.gifts_from, found.gifts_after), (None, None));
 }

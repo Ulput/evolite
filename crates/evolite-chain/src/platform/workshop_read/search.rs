@@ -33,10 +33,10 @@ pub struct Found {
     /// Contracts the identity bought an NFT of a source it chose (its pictures drawn at once).
     #[serde(default)]
     pub bought: BTreeSet<String>,
-    /// The gifts to the identity were read from the start with the History
-    /// lines. A cursor kept before (`false` in an older file) had passed gifts that never got a
-    /// line, so they are read once more from the start; the `nftrecv:` key keeps each one line.
-    #[serde(default)]
+    /// Only a complete read from the start has given every gift a History line. Ignore
+    /// the old JSON key `gifts_from_start`: it could be true after just five pages.
+    /// Older files replay once; the `nftrecv:` key keeps each gift one line.
+    #[serde(default, rename = "gifts_replay_complete")]
     pub gifts_from_start: bool,
     /// Last transfer time during the bounded read from the start. The older search's
     /// `received_ms` can already be far ahead of it.
