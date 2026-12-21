@@ -958,6 +958,70 @@ fn the_pool_is_enough_by_one_threshold() {
     );
 }
 
+/// Before the pool even starts connecting, the first click must open «From». Try again
+/// in the same window when sync finishes and the address arrives, before the first read.
+#[test]
+fn the_top_ups_sources_open_before_and_after_the_pool_address_arrives() {
+    use evolite_api::SyncStage;
+
+    let (_turn, mut kit) = demo_app("top-up", "en");
+    let core = || {
+        By::new()
+            .role(Role::ComboBox)
+            .label_contains("From the Core wallet")
+    };
+    let pool = || {
+        By::new()
+            .role(Role::ComboBox)
+            .label_contains("From the pool")
+    };
+    for stage in [SyncStage::Filters, SyncStage::Done] {
+        let draw = |kit: &mut Kit| {
+            show_edited(
+                kit,
+                3,
+                "the pool before its first read",
+                |app| {
+                    let snapshot = app.snapshot.as_mut().expect("a snapshot");
+                    snapshot.sync.stage = stage;
+                    let w = snapshot.wallet.as_mut().expect("a wallet");
+                    w.pool.address = (stage == SyncStage::Done).then(|| "tdash1zexample".into());
+                    w.pool.connecting = false;
+                    w.pool.checked_at = None;
+                    w.balances.shielded = 0;
+                    w.balances.mixed = None;
+                },
+                |_| true,
+            );
+        };
+        draw(&mut kit);
+        assert!(kit.query(pool()).is_none(), "{stage:?}: initially closed");
+        kit.get(core()).click();
+        draw(&mut kit);
+        let row = kit.query(pool()).expect("one click opens the pool row");
+        assert!(row.accesskit_node().is_disabled(), "{stage:?}");
+        assert!(has_words(&kit, "Reading the pool on Platform"), "{stage:?}");
+        row.click();
+        draw(&mut kit);
+        let form = kit
+            .state()
+            .identity
+            .top_up
+            .as_ref()
+            .expect("top-up stays open");
+        assert!(
+            form.sources_open,
+            "{stage:?}: the disabled row does nothing"
+        );
+        assert_eq!(form.from, None, "{stage:?}: no manual choice");
+        assert_eq!(form.sent_from, None, "{stage:?}: nothing sent");
+        kit.get(core()).click();
+        draw(&mut kit);
+        assert!(kit.query(pool()).is_none(), "{stage:?}: one click closes");
+        assert_eq!(kit.state().core.spend_dispatches.get(), 0, "{stage:?}");
+    }
+}
+
 /// On 5.1 (QA): the pool not read yet — connecting, no balance known. «From» opens all
 /// the same: the pool in the list, off, «Reading the pool…»; pressing it keeps Core. Mutant: the
 /// pool being read not counted — the list does not open, red.
