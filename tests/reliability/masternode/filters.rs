@@ -167,21 +167,28 @@ fn partial_or_conflicting_coin_views_do_not_hide_the_free_sibling() {
 
 #[test]
 fn prepared_output_must_not_bypass_a_conflicting_lock_on_recheck() {
-    let (mut wallet, a, b) = pair();
+    let (wallet, a, b) = pair();
     let free = BTreeSet::new();
     let selected = owned_collateral_candidates(&wallet, MasternodeKind::Regular, TIP, &free);
-    let mut second = wallet.accounts().standard_bip44_accounts[&0].clone();
-    second.utxos.get_mut(&a).unwrap().is_locked = true;
-    wallet
-        .accounts_mut()
-        .standard_bip32_accounts
-        .insert(0, second);
-    check(&wallet, &[b]);
-    assert!(selected[&b].confirmed_outpoint(&wallet, TIP, &free) == Ok(b));
-    assert!(
-        selected[&a]
-            .confirmed_outpoint(&wallet, TIP, &free)
-            .is_err(),
-        "prepared collateral accepted despite a conflicting account lock"
-    );
+    assert!(selected[&a].confirmed_outpoint(&wallet, TIP, &free) == Ok(a));
+
+    // Exercise both positions of the lock in the account traversal order.
+    for lock_bip44 in [true, false] {
+        let mut current = wallet.clone();
+        let mut second = wallet.accounts().standard_bip44_accounts[&0].clone();
+        coin(&mut current, a).is_locked = lock_bip44;
+        second.utxos.get_mut(&a).unwrap().is_locked = !lock_bip44;
+        current
+            .accounts_mut()
+            .standard_bip32_accounts
+            .insert(0, second);
+        check(&current, &[b]);
+        assert!(selected[&b].confirmed_outpoint(&current, TIP, &free) == Ok(b));
+        assert!(
+            selected[&a]
+                .confirmed_outpoint(&current, TIP, &free)
+                .is_err(),
+            "prepared collateral accepted despite a conflicting account lock (BIP44 locked = {lock_bip44})"
+        );
+    }
 }

@@ -156,11 +156,12 @@ pub(super) fn inspect(
                     bincode::config::standard(),
                 )
                 .unwrap();
-                let (value, script, spent): (u64, Vec<u8>, bool) = db.query_one(
+                let (value, script, spent): (i64, Vec<u8>, bool) = db.query_one(
                     "SELECT value,script,spent FROM core_utxos WHERE wallet_id=?1 AND outpoint=?2",
                     rusqlite::params![id.as_slice(), key],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )?;
+                let value = u64::try_from(value).expect("negative stored output value");
                 assert_eq!(value, out.value);
                 assert!(script == out.script_pubkey.as_bytes());
                 assert_eq!(spent, registered && index == 0 && vout == 2);
