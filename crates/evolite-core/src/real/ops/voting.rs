@@ -239,13 +239,13 @@ async fn read_nodes<F: std::future::Future<Output = Option<evolite_api::voting::
     }
 }
 
-async fn reconcile_votes(
+async fn reconcile_votes<F: Future<Output = (PendingVote, Outcome)>>(
     store: &Store,
     node: &str,
     hash: &[u8; 20],
     source: VotingKeySource,
     mut votes: VotesByNode,
-    lookup: impl AsyncFn(&PendingVote) -> Outcome,
+    lookup: impl Fn(PendingVote) -> F,
 ) -> Option<VotesByNode> {
     let pending = store
         .lock()
@@ -253,7 +253,8 @@ async fn reconcile_votes(
         .as_ref()?
         .pending_for_node(node);
     for record in pending {
-        let outcome = lookup(&record).await;
+        // The lookup owns the snapshot across await and returns it for exact settlement.
+        let (record, outcome) = lookup(record).await;
         persist_result(store, &record, &outcome);
     }
     let held = store.lock().unwrap_or_else(|e| e.into_inner());
@@ -420,8 +421,9 @@ impl Real {
                     let store = &store;
                     async move {
                         let votes = history_for_display(chain.votes_by_node(&node, &hash).await);
-                        reconcile_votes(store, &node, &hash, source, votes, async |record| {
-                            chain.pending_vote_outcome(record).await
+                        reconcile_votes(store, &node, &hash, source, votes, |record| async move {
+                            let outcome = chain.pending_vote_outcome(&record).await;
+                            (record, outcome)
                         })
                         .await
                     }
@@ -777,9 +779,13 @@ mod tests {
                 &signer.0.hash,
                 SOURCE,
                 current.clone(),
-                async |record| {
-                    assert!(record == &expected);
-                    offline::recheck(&record.signed_transition, offline::in_block(&other, 0)).await
+                |record| {
+                    assert!(record == expected);
+                    let status = offline::in_block(&other, 0);
+                    async move {
+                        let outcome = offline::recheck(&record.signed_transition, status).await;
+                        (record, outcome)
+                    }
                 },
             )
             .await
@@ -814,10 +820,13 @@ mod tests {
                 &signer.0.hash,
                 SOURCE,
                 current.clone(),
-                async |record| {
-                    assert!(record == &expected);
-                    offline::recheck(&record.signed_transition, offline::in_block(&ours, code))
-                        .await
+                |record| {
+                    assert!(record == expected);
+                    let status = offline::in_block(&ours, code);
+                    async move {
+                        let outcome = offline::recheck(&record.signed_transition, status).await;
+                        (record, outcome)
+                    }
                 },
             )
             .await
@@ -831,7 +840,7 @@ mod tests {
                 &signer.0.hash,
                 SOURCE,
                 current,
-                async |_| panic!("settled vote still pending"),
+                |_| async { panic!("settled vote still pending") },
             )
             .await
             .unwrap();
