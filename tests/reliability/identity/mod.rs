@@ -117,7 +117,9 @@ fn inspect(root: &Path, peer: &Receiver, consumed: bool) -> io::Result<Vec<u8>> 
                 assert!(point[1..33] == tx.txid().to_byte_array());
                 assert_eq!(row.get::<_, u32>(1)?, 0);
                 assert_eq!(row.get::<_, u32>(2)?, SLOT);
-                assert_eq!(row.get::<_, u64>(3)?, credit.value);
+                let amount_duffs = u64::try_from(row.get::<_, i64>(3)?)
+                    .expect("asset_locks.amount_duffs must be non-negative");
+                assert_eq!(amount_duffs, credit.value);
                 assert_eq!(
                     row.get::<_, String>(4)?,
                     if consumed { "consumed" } else { "chain_locked" }
