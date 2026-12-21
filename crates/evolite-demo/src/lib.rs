@@ -2424,13 +2424,63 @@ impl Mock {
         Ok(document_id)
     }
 
+    /// DIP-0018 Platform addresses are unavailable from Core. Check the full
+    /// Bech32m string here since the demo does not depend on the Platform SDK.
+    fn platform_recipient(to: &str) -> bool {
+        const ALPHABET: &[u8] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+        const GENERATORS: [u32; 5] = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+        if !address::looks_platform(to)
+            || (to.bytes().any(|c| c.is_ascii_lowercase())
+                && to.bytes().any(|c| c.is_ascii_uppercase()))
+        {
+            return false;
+        }
+        let lower = to.to_ascii_lowercase();
+        let Some((hrp, data)) = lower.split_once('1') else {
+            return false;
+        };
+        // One type byte and a 20-byte hash occupy 34 five-bit groups,
+        // with two zero padding bits, followed by six checksum groups.
+        let mut words = [0u8; 34 + 6];
+        if data.len() != words.len() {
+            return false;
+        }
+        for (word, c) in words.iter_mut().zip(data.bytes()) {
+            let Some(index) = ALPHABET.iter().position(|&b| b == c) else {
+                return false;
+            };
+            *word = index as u8;
+        }
+        let kind = (words[0] << 3) | (words[1] >> 2);
+        if !matches!(kind, 0xb0 | 0x80) || words[33] & 3 != 0 {
+            return false;
+        }
+        // BIP-350 polymod over the expanded prefix, payload and checksum.
+        let prefix = hrp
+            .bytes()
+            .map(|b| b >> 5)
+            .chain([0])
+            .chain(hrp.bytes().map(|b| b & 31));
+        let mut checksum = 1u32;
+        for word in prefix.chain(words) {
+            let top = checksum >> 25;
+            checksum = ((checksum & 0x1ff_ffff) << 5) ^ u32::from(word);
+            for (bit, generator) in GENERATORS.iter().enumerate() {
+                if top & (1 << bit) != 0 {
+                    checksum ^= generator;
+                }
+            }
+        }
+        checksum == 0x2bc8_30a3
+    }
+
     /// Only direct Core recipients need a P2PKH or P2SH address. Contacts and
     /// Platform payments keep the demo's unavailable response.
     fn valid_core_recipient(&self, to: &str) -> bool {
         use dashcore::address::{AddressType, NetworkUnchecked};
         let to = to.trim();
         if to.starts_with('@')
-            || address::looks_platform(to)
+            || Self::platform_recipient(to)
             || self.snapshot.wallet.as_ref().is_some_and(|wallet| {
                 wallet.contacts.iter().any(|contact| {
                     contact.state == ContactState::Established && contact.identity_id == to
@@ -4683,6 +4733,24 @@ mod tests {
             (&valid, -1, CoreError::BadAmount),
             ("not an address", 1_000, CoreError::BadAddress),
             ("yInvalid", 1_000, CoreError::BadAddress),
+            ("tdash1", 1_000, CoreError::BadAddress),
+            ("dash1", 1_000, CoreError::BadAddress),
+            // DIP-0018 example with a changed checksum, then valid P2PKH and P2SH.
+            (
+                "tdash1krma5z3ttj75la4m93xcndna9ullamq9y5fzq2jq",
+                1_000,
+                CoreError::BadAddress,
+            ),
+            (
+                "dash1krma5z3ttj75la4m93xcndna9ullamq9y5e9n5rs",
+                1_000,
+                CoreError::NotAvailable(NO_WALLET.into()),
+            ),
+            (
+                "tdash1sppl5xpu70aka8nacc4kj2htflydspzkxc8jtru5",
+                1_000,
+                CoreError::NotAvailable(NO_WALLET.into()),
+            ),
             ("", 0, CoreError::BadAddress),
             (&other, 1_000, CoreError::BadAddress),
             (&valid, 1_000, CoreError::NotAvailable(NO_WALLET.into())),
