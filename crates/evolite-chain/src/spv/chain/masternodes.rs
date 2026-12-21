@@ -1433,11 +1433,14 @@ mod tests {
 
     /// The phrase's voting keys are looked at up to index 19, whatever the account's pool holds
     /// (it starts with five): a node of the list whose voting key is the phrase's eighth is
-    /// found, «voting only». Mutant: the pool alone → red.
-    #[test]
-    fn a_node_of_the_phrases_eighth_voting_key_is_found() {
-        const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-        let keys = crate::keys_from(&crate::seed_from(PHRASE, "").expect("a seed")).expect("keys");
+    /// found by the chain as «voting only», with the right signing index. Mutant: the pool alone → red.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_node_of_the_phrases_eighth_voting_key_is_found() {
+        use super::super::addresses::tests::{open_on, store_paths};
+        use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+
+        let paths = store_paths("masternodes-eighth-voting-key", true);
+        let (chain, wallet, keys) = open_on(&paths).await;
         let account = keys
             .accounts
             .provider_voting_keys
@@ -1464,20 +1467,42 @@ mod tests {
             our_voting_keys(None, [[3; 20]]).contains(&[3; 20]),
             "the pool's too"
         );
-        let list = [summary([1; 32], true, hash)];
-        let found = masternodes_of(
-            &ProviderTxs::new(),
-            Some(&list),
-            Some(1_000),
-            &Mine {
-                voting: &voting,
-                scripts: &HashSet::new(),
-            },
-            &[],
-            dashcore::Network::Testnet,
+        {
+            let manager = wallet.wallet_manager().read().await;
+            let (_, info) = manager.get_wallet_and_info(&wallet.wallet_id()).unwrap();
+            let mut pool = info
+                .core_wallet
+                .accounts
+                .provider_voting_keys
+                .iter()
+                .flat_map(|a| a.managed_account_type().all_addresses())
+                .filter_map(|address| key_hash(address.script_pubkey().as_bytes()));
+            assert!(
+                !pool.any(|key| key == hash),
+                "index 7 must be outside the initial pool"
+            );
+        }
+        chain.set_test_masternode_list(vec![summary([1; 32], true, hash)]);
+        chain.set_status(|s| {
+            let done = crate::sync::Stage {
+                height: 1_000,
+                target: 1_000,
+                done: true,
+            };
+            s.headers = Some(done);
+            s.masternodes = Some(done);
+        });
+        let found = chain.masternodes(&wallet, &HashSet::new()).await;
+        assert!(found.list_loaded);
+        assert_eq!(found.nodes.len(), 1);
+        let node = &found.nodes[0];
+        assert!(node.voting_only);
+        assert_eq!(node.voting_key, Some(hash));
+        assert_eq!(
+            node.can_vote,
+            evolite_api::VotingKeySource::FromPhrase { index: 7 }
         );
-        assert_eq!(found.len(), 1);
-        assert!(found[0].voting_only);
+        chain.stop().await;
     }
 
     #[test]
