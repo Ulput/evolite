@@ -436,6 +436,106 @@ fn result_groups_outcomes_and_checks_the_network_again() {
 }
 
 #[test]
+fn an_unclear_vote_blocks_a_reopened_contest_until_a_confirmed_result() {
+    use evolite_api::Command;
+    use evolite_api::voting::{Choice, Outcome, VotesByNode};
+    use evolite_core::scenario::{
+        VotingFixture, fixture_contests, fixture_outcome, voting_node_index,
+    };
+
+    let (_turn, mut kit) = opened("voting-vote-result", "en");
+    kit.set_size(egui::vec2(1024.0, 1024.0));
+    wait_shown(&mut kit, "the unclear result", |kit| {
+        has_words(kit, "Unclear 2")
+    });
+    button(&kit, "Done").click();
+    wait_shown(&mut kit, "back at the contests", |kit| {
+        !has_words(kit, "Unclear 2") && has_contest_row(kit, "nakamoto-dev")
+    });
+
+    // Isolate one of the result's unclear nodes so no other node can enable the button.
+    let fixture = VotingFixture::OutcomesMixed;
+    let node = wallet_of(&kit)
+        .masternodes
+        .into_iter()
+        .find(|n| fixture_outcome(fixture, voting_node_index(&n.pro_tx)) == Some(Outcome::Unclear))
+        .expect("an unclear node");
+    let contests = fixture_contests(fixture, chrono::Utc::now().timestamp());
+    let contest = contests
+        .iter()
+        .find(|c| c.normalized == "nakam0t0-dev")
+        .unwrap();
+    let name = &contest.normalized;
+    let mut votes = VotesByNode {
+        has_key: true,
+        allowed: 5,
+        read: true,
+        ..Default::default()
+    };
+    votes.unresolved.insert(name.clone());
+
+    // Answer the screen's own read requests. The demo result preset does not persist attempts.
+    let reopen = |kit: &mut Kit, votes: &VotesByNode| {
+        kit.get_by_role_and_label(Role::Link, "Back: Masternodes")
+            .click();
+        wait_shown(kit, "the masternodes header", |kit| {
+            has_words(kit, "Create masternode")
+        });
+        with_wallet(kit, |w| w.masternodes = vec![node.clone()]);
+        let app = kit.state_mut();
+        let mut commands = Vec::new();
+        app.voting.open(&mut crate::context::Ctx::new(
+            app.snapshot.as_ref().unwrap(),
+            &mut commands,
+            &mut None,
+        ));
+        for command in commands {
+            match command {
+                Command::ReadVotingContests { ask } => {
+                    app.voting.on_contests_read(ask, &contests, false)
+                }
+                Command::ReadNodeVotes { ask, nodes: None } => {
+                    app.voting
+                        .on_node_votes_read(ask, Some(&node.pro_tx), votes, 1, 1);
+                }
+                _ => panic!("reopening voting should only read contests and node votes"),
+            }
+        }
+        wait_shown(kit, "the reopened list", |kit| {
+            has_contest_row(kit, "nakamoto-dev")
+        });
+        contest_row(kit, "nakamoto-dev").click();
+        wait_shown(kit, "the reopened vote window", |kit| {
+            has_words(kit, "Name nakamoto-dev")
+        });
+        // A different choice would be ready even if the original choice is now visible.
+        option(kit, "Block the name").click();
+        kit.run_steps(3);
+    };
+    let assert_blocked = |kit: &mut Kit| {
+        assert!(has_words(kit, "No node can vote"));
+        assert!(has_words(kit, "previous vote not confirmed: 1"));
+        assert!(!has_words(kit, "Cast vote"));
+        assert!(kit.query_all_by_role(Role::PasswordInput).next().is_none());
+        footer_close(kit);
+        kit.run_steps(3);
+    };
+
+    reopen(&mut kit, &votes);
+    assert_blocked(&mut kit);
+    let choice = Choice::For(contest.contenders[1].identity.clone());
+    votes.votes.insert(name.clone(), (choice, 1));
+    reopen(&mut kit, &votes);
+    assert_blocked(&mut kit);
+
+    votes.results.insert((name.clone(), [1; 32]), 0);
+    votes.unresolved.remove(name);
+    reopen(&mut kit, &votes);
+    type_password(&mut kit, "demo");
+    assert!(enabled(&kit, "Cast vote · 1 node"));
+}
+
+#[test]
 fn ended_contest_and_no_voting_nodes_close_without_a_password() {
     {
         let (_turn, mut kit) = opened("voting-vote-ended", "en");
