@@ -696,7 +696,9 @@ impl Balances {
     /// Choosing another identity does not change it.
     pub fn total(&self) -> Duffs {
         self.core
-            + self.mixed.map_or(0, |m| m.spendable + m.unfinished)
+            + self
+                .mixed
+                .map_or(0, |m| m.spendable + m.unfinished + m.checking)
             + self.all_credits
             + self.platform_address
             + self.shielded

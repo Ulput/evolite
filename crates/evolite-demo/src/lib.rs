@@ -4047,8 +4047,32 @@ mod tests {
         let mixed = b.mixed.expect("the demo's mixed coins");
         assert_eq!(
             b.total(),
-            1_284_600_000 + 15_000_000 + mixed.spendable + mixed.unfinished
+            1_284_600_000 + 15_000_000 + mixed.spendable + mixed.unfinished + mixed.checking
         );
+    }
+
+    #[test]
+    fn mixed_checking_total() {
+        let mut b = demo_wallet(0).balances;
+        b.mixed = None;
+        let without_mixed = 1_299_600_000;
+        assert_eq!(b.total(), without_mixed);
+
+        for (spendable, unfinished, checking, max, expected) in [
+            (1_000_010, 0, 0, 999_800, 1_000_010),
+            (0, 200_002, 0, 0, 200_002),
+            (0, 0, 100_001, 0, 100_001),
+            (1_000_010, 200_002, 100_001, 999_800, 1_300_013),
+        ] {
+            b.mixed = Some(Mixed {
+                spendable,
+                unfinished,
+                checking,
+                rounds_needed: 4,
+                max,
+            });
+            assert_eq!(b.total(), without_mixed + expected, "{:?}", b.mixed);
+        }
     }
 
     /// As the real core — on while open, off when the wallet locks, and «on» not taken
