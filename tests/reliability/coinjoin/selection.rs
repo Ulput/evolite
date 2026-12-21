@@ -84,7 +84,7 @@ fn explicit_collateral_choice_cannot_override_a_dao_hold() {
     let choice = CoinChoice::Within {
         coins: vec![node.to_string()],
         all: true,
-        allowed: vec![node.to_string()],
+        allowed: BTreeSet::from([node.to_string()]),
     };
     check_core(
         &funds,
