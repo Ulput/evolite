@@ -6,6 +6,7 @@
 use std::str::FromStr;
 
 use dash_sdk::platform::transition::masternode_vote_keys::voter_identity_voting_key;
+use dash_sdk::platform::transition::status_by_hash::TransitionStatusByHash;
 use dpp::identifier::Identifier;
 use dpp::platform_value::Value;
 use dpp::voting::vote_choices::resource_vote_choice::ResourceVoteChoice;
@@ -281,9 +282,8 @@ fn node_vote_page(pro_tx: dashcore::ProTxHash, cursor: Option<([u8;32],bool)>, l
 
 fn block_outcome(
     expected: [u8; 32],
-    status: dash_sdk::platform::transition::status_by_hash::TransitionStatusByHash,
+    status: TransitionStatusByHash,
 ) -> evolite_api::voting::Outcome {
-    use dash_sdk::platform::transition::status_by_hash::TransitionStatusByHash;
     use evolite_api::voting::Outcome;
     match status {
         TransitionStatusByHash::InBlock { transaction, .. } if transaction.hash == expected => {
@@ -300,14 +300,28 @@ fn block_outcome(
 }
 
 async fn signed_vote_outcome(sdk: &dash_sdk::Sdk, bytes: &[u8]) -> evolite_api::voting::Outcome {
+    lookup_vote(sdk.prove(), bytes, |hash| {
+        sdk.state_transition_status_by_hash(hash, None)
+    })
+    .await
+}
+
+async fn lookup_vote<F>(
+    prove: bool,
+    bytes: &[u8],
+    lookup: impl FnOnce([u8; 32]) -> F,
+) -> evolite_api::voting::Outcome
+where
+    F: Future<Output = Result<TransitionStatusByHash, dash_sdk::Error>>,
+{
     use evolite_api::voting::Outcome;
     use sha2::{Digest, Sha256};
-    if !sdk.prove() || bytes.is_empty() {
+    if !prove || bytes.is_empty() {
         return Outcome::Unclear;
     }
     // Tenderdash hashes serialized signed bytes once.
     let hash = Sha256::digest(bytes).into();
-    match sdk.state_transition_status_by_hash(hash, None).await {
+    match lookup(hash).await {
         Ok(status) => block_outcome(hash, status),
         Err(_) => Outcome::Unclear,
     }
@@ -414,6 +428,61 @@ pub async fn signed_vote(
     )
     .await
     .map_err(|e| e.to_string())
+}
+
+/// Offline responses for exercising the same submission and lookup paths across crates.
+#[cfg(any(test, feature = "test-support"))]
+pub mod offline {
+    use super::*;
+    use dash_sdk::Error;
+    use dash_sdk::platform::blocks::BlockTransaction;
+    use dash_sdk::platform::transition::status_by_hash::TransitionStatusByHash as Status;
+    use dpp::serialization::PlatformSerializable;
+    use evolite_api::voting::Outcome;
+    use sha2::{Digest, Sha256};
+
+    pub fn broadcast_errors() -> [Error; 5] {
+        let refusal = |code| {
+            Error::StateTransitionBroadcastError(dash_sdk::error::StateTransitionBroadcastError {
+                code,
+                message: String::new(),
+                cause: None,
+            })
+        };
+        [
+            refusal(40303),
+            refusal(40304),
+            Error::Generic("transport disconnected".into()),
+            Error::TimeoutReached(std::time::Duration::from_secs(1), String::new()),
+            Error::StateTransitionResultUnconfirmed(Box::new(refusal(40303))),
+        ]
+    }
+
+    pub async fn failed_submission(error: Error) -> Outcome {
+        confirm_broadcast(Err::<(), _>(error), async {
+            panic!("no execution evidence")
+        })
+        .await
+    }
+
+    pub fn in_block(st: &dpp::state_transition::StateTransition, code: u32) -> Status {
+        Status::InBlock {
+            block_height: 2,
+            block_hash: [9; 32],
+            block_time_ms: 10,
+            transaction: Box::new(BlockTransaction {
+                state_transition: st.clone(),
+                hash: Sha256::digest(st.serialize_to_bytes().expect("synthetic vote")).into(),
+                code,
+                result_data: vec![],
+                gas_used: 0,
+            }),
+        }
+    }
+
+    pub async fn recheck(bytes: &[u8], status: Status) -> Outcome {
+        lookup_vote(true, bytes, |_| std::future::ready(Ok(status))).await
+    }
 }
 
 #[cfg(test)]
@@ -538,19 +607,46 @@ mod tests {
 
     #[tokio::test]
     async fn a_broadcast_error_code_leaves_the_sent_vote_unresolved() {
-        let response: Result<(), u32> = Err(40303);
-        assert_eq!(
-            confirm_broadcast(response, async { panic!("no execution evidence") }).await,
-            evolite_api::voting::Outcome::Unclear
-        );
+        for error in offline::broadcast_errors() {
+            assert_eq!(
+                offline::failed_submission(error).await,
+                evolite_api::voting::Outcome::Unclear
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_or_unavailable_proof_keeps_the_vote_unclear() {
+        use dash_sdk::Error;
+        use evolite_api::voting::Outcome;
+        use sha2::{Digest, Sha256};
+        let bytes = b"signed vote";
+        for error in [
+            Error::InvalidProvedResponse("invalid proof".into()),
+            Error::InvalidRequest("unsupported protocol".into()),
+            Error::TimeoutReached(std::time::Duration::from_secs(1), String::new()),
+        ] {
+            let outcome = lookup_vote(true, bytes, |hash| {
+                assert_eq!(hash, <[u8; 32]>::from(Sha256::digest(bytes)));
+                std::future::ready(Err(error))
+            })
+            .await;
+            assert_eq!(outcome, Outcome::Unclear);
+        }
+        for (prove, bytes) in [(false, bytes.as_slice()), (true, &[][..])] {
+            assert_eq!(
+                lookup_vote(prove, bytes, |_| async { panic!("no lookup") }).await,
+                Outcome::Unclear
+            );
+        }
     }
 
     #[tokio::test]
     async fn only_execution_of_the_exact_signed_vote_settles_an_attempt() {
-        use dash_sdk::platform::blocks::BlockTransaction;
         use dash_sdk::platform::transition::status_by_hash::TransitionStatusByHash as Status;
         use dpp::serialization::PlatformSerializable;
         use evolite_api::voting::Outcome;
+        use offline::in_block;
         use sha2::{Digest, Sha256};
         let keys = crate::keys_of(PHRASE).unwrap();
         let key = phrase_voting_key(&keys, dashcore::Network::Testnet, 0).unwrap();
@@ -563,18 +659,6 @@ mod tests {
         // Another client can sign the same choice at nonce 2 while nonce 1 is still usable.
         let other = signed_vote(choice, node, &key, 2, version).await.unwrap();
         let wanted = Sha256::digest(ours.serialize_to_bytes().unwrap()).into();
-        let in_block = |st: &dpp::state_transition::StateTransition, code| Status::InBlock {
-            block_height: 2,
-            block_hash: [9; 32],
-            block_time_ms: 10,
-            transaction: Box::new(BlockTransaction {
-                state_transition: st.clone(),
-                hash: Sha256::digest(st.serialize_to_bytes().unwrap()).into(),
-                code,
-                result_data: vec![],
-                gas_used: 0,
-            }),
-        };
         assert_eq!(block_outcome(wanted, in_block(&ours, 0)), Outcome::Counted);
         assert_eq!(
             block_outcome(wanted, in_block(&ours, 40303)),
