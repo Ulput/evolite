@@ -3830,6 +3830,118 @@ mod tests {
 
     mod budget_tests;
 
+    mod voting_key {
+        use super::*;
+
+        fn fixture() -> (Mock, Sender<Event>, Receiver<Event>, String) {
+            let (mut model, tx, rx) = mock();
+            model.scenario = scenario::Scenario {
+                state: &[scenario::State::Masternodes { statuses: false }],
+                ..Default::default()
+            };
+            model.snapshot = model.scenario.snapshot(0);
+            model.snapshot.network = Network::Testnet;
+            let (address, hash) =
+                evolite_common::voting_key::typed_address(DEMO_KEY_WIF, model.snapshot.network)
+                    .unwrap();
+            let nodes = &mut model.snapshot.wallet.as_mut().unwrap().masternodes;
+            nodes[1].voting_key = Some(hash);
+            nodes[2].voting_key = Some(hash);
+            (model, tx, rx, address)
+        }
+
+        fn add() -> Command {
+            Command::AddVotingKey {
+                wif: Password::new(DEMO_KEY_WIF.into()),
+            }
+        }
+
+        fn result(rx: &Receiver<Event>) -> Result<(), VotingKeyError> {
+            let Event::VotingKeyChanged(result) = rx.try_recv().unwrap() else {
+                panic!("expected a voting key result");
+            };
+            result
+        }
+
+        #[test]
+        fn add_voting_key_and_remove_update_only_matching_nodes() {
+            let (mut model, tx, rx, address) = fixture();
+            let original = model.snapshot.wallet.as_ref().unwrap().masternodes.clone();
+            assert!(model.handle(add(), &tx));
+            assert_eq!(result(&rx), Ok(()));
+            let mut expected = original.clone();
+            expected[1].can_vote = VotingKeySource::Typed;
+            expected[2].can_vote = VotingKeySource::Typed;
+            let row = VotingKeyRow {
+                address: address.clone(),
+                nodes: Some(2),
+            };
+            let wallet = model.snapshot.wallet.as_ref().unwrap();
+            assert_eq!(wallet.voting_keys.as_slice(), std::slice::from_ref(&row));
+            assert_eq!(wallet.masternodes, expected);
+
+            assert!(!model.handle(add(), &tx));
+            assert_eq!(result(&rx), Err(VotingKeyError::AlreadyAdded));
+            let wallet = model.snapshot.wallet.as_ref().unwrap();
+            assert_eq!(wallet.voting_keys, [row]);
+            assert_eq!(wallet.masternodes, expected);
+
+            assert!(model.handle(Command::RemoveVotingKey { address }, &tx));
+            assert_eq!(result(&rx), Ok(()));
+            let wallet = model.snapshot.wallet.as_ref().unwrap();
+            assert!(wallet.voting_keys.is_empty());
+            assert_eq!(wallet.masternodes, original);
+        }
+
+        #[test]
+        fn add_voting_key_rejects_uncompressed_and_unmatched_keys() {
+            let (mut model, tx, rx, _) = fixture();
+            let mut key = dashcore::PrivateKey::from_wif(DEMO_KEY_WIF).unwrap();
+            key.compressed = false;
+            assert!(!model.handle(
+                Command::AddVotingKey {
+                    wif: Password::new(key.to_wif())
+                },
+                &tx
+            ));
+            assert_eq!(result(&rx), Err(VotingKeyError::Uncompressed));
+            let wallet = model.snapshot.wallet.as_mut().unwrap();
+            assert!(wallet.voting_keys.is_empty());
+            wallet.masternodes.truncate(1);
+            assert!(!model.handle(add(), &tx));
+            assert_eq!(result(&rx), Err(VotingKeyError::NoNode));
+            let wallet = model.snapshot.wallet.as_ref().unwrap();
+            assert!(wallet.voting_keys.is_empty());
+            assert_eq!(wallet.masternodes[0].can_vote, VotingKeySource::No);
+        }
+
+        #[test]
+        fn add_voting_key_enforces_the_hundred_key_limit() {
+            let (mut model, tx, rx, _) = fixture();
+            let wallet = model.snapshot.wallet.as_mut().unwrap();
+            wallet.voting_keys = (0..100)
+                .map(|id| VotingKeyRow {
+                    address: evolite_common::voting_key::address([id; 20], Network::Testnet),
+                    nodes: Some(0),
+                })
+                .collect();
+            let full = wallet.voting_keys.clone();
+            let nodes = wallet.masternodes.clone();
+            assert!(!model.handle(add(), &tx));
+            assert_eq!(result(&rx), Err(VotingKeyError::TooMany));
+            let wallet = model.snapshot.wallet.as_mut().unwrap();
+            assert_eq!(wallet.voting_keys, full);
+            assert_eq!(wallet.masternodes, nodes);
+            wallet.voting_keys.pop();
+            assert!(model.handle(add(), &tx));
+            assert_eq!(result(&rx), Ok(()));
+            assert_eq!(
+                model.snapshot.wallet.as_ref().unwrap().voting_keys.len(),
+                100
+            );
+        }
+    }
+
     #[test]
     fn reward_withdrawal_uses_node_balance_and_the_current_network() {
         let (mut model, tx, rx) = mock();

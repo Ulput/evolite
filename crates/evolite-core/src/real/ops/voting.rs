@@ -452,9 +452,16 @@ impl Real {
             .await
             .map_err(|_| VotingKeyError::ListLoading)?;
         let rows = manager.spv().masternode_list_summaries().await;
-        let matched = rows
-            .as_ref()
-            .map(|list| list.iter().any(|row| row.voting_key_id == hash));
+        self.add_voting_key_from_list(wif, hash, rows.as_deref())
+    }
+
+    pub(in crate::real) fn add_voting_key_from_list(
+        &mut self,
+        wif: &Password,
+        hash: [u8; 20],
+        rows: Option<&[platform_wallet::masternode::MasternodeListSummary]>,
+    ) -> Result<(), VotingKeyError> {
+        let matched = rows.map(|list| list.iter().any(|row| row.voting_key_id == hash));
         self.store_matched_voting_key(wif, hash, matched)
     }
 
