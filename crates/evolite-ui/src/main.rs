@@ -81,16 +81,36 @@ static DEV_TOOLS_MARK: [u8; 23] = *b"evolite:dev-tools-build";
 #[used]
 static DEMO_CORE_MARK: [u8; 23] = *b"evolite:demo-core-build";
 
-fn main() {
-    // The release check runs every built file once: a library the system lacks stops it here.
-    if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("evolite {}", env!("CARGO_PKG_VERSION"));
-        return;
+#[cfg(windows)]
+fn attach_parent_console() {
+    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+    // SAFETY: attaching to the parent's console before using it.
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
     }
+}
+
+fn main() {
     // The same executable is the picture renderer (`evolite-render`): started with this flag
     // it decodes untrusted pictures for its parent and never opens the wallet or a window.
     if std::env::args().nth(1).as_deref() == Some(evolite_render::worker::FLAG) {
         evolite_render::worker::run();
+    }
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(output) = cli::early_output(&args) {
+        // A windowed release may have no console. Keep redirected stdout (e.g. a pipe).
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+            use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
+            // SAFETY: inspecting the standard output handle without taking ownership.
+            let stdout = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+            if stdout.is_null() || stdout == INVALID_HANDLE_VALUE {
+                attach_parent_console();
+            }
+        }
+        print!("{output}");
+        return;
     }
     // A crash with a wallet open leaves no memory dump and no fault box.
     crash_reports::keep_out();
@@ -102,15 +122,9 @@ fn main() {
     // A windowed release has no console of its own: what the screenshot tools print goes to
     // the terminal they were started from.
     #[cfg(all(windows, feature = "dev-tools"))]
-    if !std::env::args().any(|arg| arg == "--qa-login") {
-        // SAFETY: attaching to the parent's console; nothing else uses the console here.
-        unsafe {
-            windows_sys::Win32::System::Console::AttachConsole(
-                windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
-            );
-        }
+    if !args.iter().any(|arg| arg == "--qa-login") {
+        attach_parent_console();
     }
-    let args: Vec<String> = std::env::args().collect();
     #[cfg(feature = "dev-tools")]
     if args.iter().any(|arg| arg == "--list-presets") && !args.iter().any(|arg| arg == "--qa-login")
     {
