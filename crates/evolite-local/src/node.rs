@@ -92,17 +92,25 @@ pub async fn resolve(address: &str) -> Result<SocketAddr, String> {
     })
 }
 
-/// The node saved for the chain's start, if any.
-pub fn load(path: &Path) -> Option<String> {
-    let text = String::from_utf8(super::json_file::read(path).ok()?).ok()?;
-    normalize(text.lines().next()?).ok()
+/// Only a missing file permits automatic peer selection. Never pass the file's contents
+/// (including a malformed port) through to the sync error.
+pub fn load(path: &Path) -> std::io::Result<Option<String>> {
+    use std::io::ErrorKind;
+
+    let bytes = match super::json_file::read(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        result => result?,
+    };
+    let text = std::str::from_utf8(&bytes).map_err(|_| ErrorKind::InvalidData)?;
+    normalize(text)
+        .map(Some)
+        .map_err(|_| ErrorKind::InvalidData.into())
 }
 
 /// Keeps the node for the next start; `None` goes back to DNS seeds.
 pub fn save(path: &Path, address: Option<&str>) -> std::io::Result<()> {
     match address {
-        // Flushed before the rename: after a power cut an empty file would read as "no node",
-        // and the next start would go to DNS seeds the person chose not to use.
+        // Flush before the rename so a power cut cannot leave an empty setting.
         Some(address) => super::json_file::write(path, format!("{address}\n").as_bytes()),
         None => match std::fs::remove_file(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
@@ -167,18 +175,35 @@ mod tests {
     fn is_kept_and_forgotten() {
         let dir = std::env::temp_dir().join(format!("evolite-node-{}", std::process::id()));
         let path = dir.join("core-node.txt");
-        assert_eq!(load(&path), None);
+        assert_eq!(load(&path).unwrap(), None);
         save(&path, Some("127.0.0.1:19999")).unwrap();
-        assert_eq!(load(&path).as_deref(), Some("127.0.0.1:19999"));
+        assert_eq!(load(&path).unwrap().as_deref(), Some("127.0.0.1:19999"));
         // Through the flushed write: nothing left beside it, a stale one written over.
         assert!(!dir.join("core-node.txt.tmp").exists());
         std::fs::write(dir.join("core-node.txt.tmp"), b"half").unwrap();
         save(&path, Some("127.0.0.1:19998")).unwrap();
-        assert_eq!(load(&path).as_deref(), Some("127.0.0.1:19998"));
+        assert_eq!(load(&path).unwrap().as_deref(), Some("127.0.0.1:19998"));
         assert!(!dir.join("core-node.txt.tmp").exists());
         save(&path, None).unwrap();
         save(&path, None).unwrap();
-        assert_eq!(load(&path), None);
+        assert_eq!(load(&path).unwrap(), None);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unreadable_or_invalid_settings_never_select_automatic_peers() {
+        let dir = std::env::temp_dir().join(format!("evolite-bad-node-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        assert!(load(&dir).is_err());
+        let path = dir.join("core-node.txt");
+        for bytes in [b"".as_slice(), b"\xff", b"host:0", b"host:1\nother:2"] {
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(
+                load(&path).unwrap_err().kind(),
+                std::io::ErrorKind::InvalidData
+            );
+        }
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 }

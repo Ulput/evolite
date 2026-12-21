@@ -1178,7 +1178,8 @@ impl Chain {
         let started = std::time::Instant::now();
         let result = async {
             // "Own node": that node alone, or no sync at all — never DNS seeds instead.
-            let own = crate::node::load(&paths.core_node);
+            let own = crate::node::load(&paths.core_node)
+                .map_err(|_| tr!("The file could not be read or written"))?;
             reporter.update(|s| s.core_node = own.clone());
             let peer = match &own {
                 Some(address) => Some(crate::node::resolve(address).await?),

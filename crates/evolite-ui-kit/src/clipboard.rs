@@ -22,6 +22,17 @@ struct Copied {
     at: Instant,
 }
 
+/// Retry on later frames, never in a loop on the UI thread.
+const RETRY_AFTER: Duration = Duration::from_secs(1);
+const WIPE_ATTEMPTS: u8 = 3;
+
+#[derive(Clone, Copy)]
+struct Secret {
+    copied: Copied,
+    due: Instant,
+    remaining: u8,
+}
+
 fn id() -> egui::Id {
     egui::Id::new("evolite-secret-clipboard")
 }
@@ -126,7 +137,12 @@ fn remember(ctx: &egui::Context, text: &str, put: bool) -> bool {
             hash: hash(text),
             at: Instant::now(),
         };
-        ctx.data_mut(|d| d.insert_temp(id(), Some(copied)));
+        let secret = Secret {
+            copied,
+            due: copied.at + KEEP,
+            remaining: WIPE_ATTEMPTS,
+        };
+        ctx.data_mut(|d| d.insert_temp(id(), secret));
         mark(Some(copied.hash));
     }
     put
@@ -145,20 +161,20 @@ pub fn start(marker: PathBuf) {
     *MARKER.lock().unwrap_or_else(|e| e.into_inner()) = Some(marker);
 }
 
-/// Wipes what the mark at `marker` names, if the clipboard still holds it, and removes the
-/// mark. Whether it wiped.
+/// A busy clipboard or marker file leaves the mark for the next start.
 fn wipe_left(marker: &Path, board: &mut impl Board) -> bool {
-    let Some(left) = std::fs::read_to_string(marker)
-        .ok()
-        .and_then(|hex| hash_from_hex(hex.trim()))
-    else {
+    let Ok(hex) = std::fs::read_to_string(marker) else {
+        return false;
+    };
+    let Some(left) = hash_from_hex(hex.trim()) else {
         let _ = std::fs::remove_file(marker);
         return false;
     };
-    // Not read: nothing to compare, and a crash's copy may be long gone; it is left.
-    let wiped = board.text().is_some() && wipe_if_still(left, board, false);
-    let _ = std::fs::remove_file(marker);
-    wiped
+    let result = wipe_if_still(left, board);
+    if result != Wipe::Retry {
+        let _ = std::fs::remove_file(marker);
+    }
+    result == Wipe::Cleared
 }
 
 fn mark(secret: Option<[u8; 32]>) {
@@ -197,15 +213,12 @@ fn wipe_if_pasted(pasted: &str, board: &mut impl Board) -> bool {
     let still = board
         .text()
         .is_some_and(|on| hash(&lf(&on)) == hash(&lf(pasted)));
-    if still {
-        board.clear();
-    }
-    still
+    still && board.clear()
 }
 
 /// The lock (B5): a secret copied is wiped now, not 60 s later.
 pub fn wipe_secret_now(ctx: &egui::Context) {
-    wipe_secret(ctx);
+    wipe_secret(ctx, Instant::now(), true, wipe_system);
 }
 
 /// Copies an address, a name, a txid or a link; wiped after [`KEEP`] while "Clipboard" is
@@ -253,8 +266,8 @@ pub fn just_copied(ctx: &egui::Context, what: egui::Id) -> bool {
 
 /// When the secret on the clipboard was copied, while the app still has to wipe it.
 pub fn copied_at(ctx: &egui::Context) -> Option<Instant> {
-    ctx.data(|d| d.get_temp::<Option<Copied>>(id()).flatten())
-        .map(|c| c.at)
+    ctx.data(|d| d.get_temp::<Secret>(id()))
+        .map(|s| s.copied.at)
 }
 
 /// Every frame, from the app: wipes the secret, and a copy while "Clipboard" is on, once
@@ -267,33 +280,23 @@ pub fn tick(ctx: &egui::Context) {
             ctx.data_mut(|d| d.remove_temp::<Option<Copied>>(copy_id()));
         } else if copy.at.elapsed() >= KEEP {
             ctx.data_mut(|d| d.remove_temp::<Option<Copied>>(copy_id()));
-            if let Some(mut board) = system_board() {
-                wipe_if_still(copy.hash, &mut board, false);
-            }
+            wipe_system(copy.hash);
         } else {
             ctx.request_repaint_after(Duration::from_secs(1));
         }
     }
-    let Some(at) = copied_at(ctx) else {
-        return;
-    };
-    if at.elapsed() >= KEEP {
-        wipe_secret(ctx);
-    } else {
-        ctx.request_repaint_after(Duration::from_secs(1));
-    }
+    wipe_secret(ctx, Instant::now(), false, wipe_system);
 }
 
 /// Wipes now (the app is closing): the secret, and a copy while "Clipboard" is on — if the
 /// clipboard still holds them.
 pub fn wipe_now(ctx: &egui::Context) {
-    wipe_secret(ctx);
+    wipe_secret_now(ctx);
     let copy = ctx.data_mut(|d| d.remove_temp::<Option<Copied>>(copy_id()).flatten());
     if let Some(copy) = copy
         && WIPE_COPIES.with(Cell::get)
-        && let Some(mut board) = system_board()
     {
-        wipe_if_still(copy.hash, &mut board, false);
+        wipe_system(copy.hash);
     }
     // After the wipes the kept clipboard goes too, so the last arboard clipboard is dropped as
     // before: on X11 it hands an ordinary copy to a clipboard manager and takes a marked one away.
@@ -304,14 +307,34 @@ pub fn wipe_now(ctx: &egui::Context) {
     drop(KEPT.lock().unwrap_or_else(|e| e.into_inner()).take());
 }
 
-fn wipe_secret(ctx: &egui::Context) {
-    let copied = ctx.data_mut(|d| d.remove_temp::<Option<Copied>>(id()).flatten());
-    if let Some(copied) = copied {
-        if let Some(mut board) = system_board() {
-            wipe_if_still(copied.hash, &mut board, true);
-        }
-        mark(None);
+fn wipe_system(hash: [u8; 32]) -> Wipe {
+    system_board().map_or(Wipe::Retry, |mut board| wipe_if_still(hash, &mut board))
+}
+
+fn wipe_secret(
+    ctx: &egui::Context,
+    now: Instant,
+    force: bool,
+    wipe: impl FnOnce([u8; 32]) -> Wipe,
+) {
+    let Some(mut secret) = ctx.data(|d| d.get_temp::<Secret>(id())) else {
+        return;
+    };
+    if !force && now < secret.due {
+        ctx.request_repaint_after((secret.due - now).min(RETRY_AFTER));
+        return;
     }
+    if wipe(secret.copied.hash) != Wipe::Retry {
+        mark(None);
+    } else if secret.remaining > 1 {
+        secret.remaining -= 1;
+        secret.due = now + RETRY_AFTER;
+        ctx.data_mut(|d| d.insert_temp(id(), secret));
+        ctx.request_repaint_after(RETRY_AFTER);
+        return;
+    }
+    // On exhaustion the on-disk mark still allows recovery at the next start.
+    ctx.data_mut(|d| d.remove::<Secret>(id()));
 }
 
 /// The system clipboard to wipe; none in tests, which must not touch the desktop they run on
@@ -326,7 +349,7 @@ fn system_board() -> Option<System> {
 /// The system clipboard, as [`wipe_if_still`] needs it.
 trait Board {
     fn text(&mut self) -> Option<Zeroizing<String>>;
-    fn clear(&mut self);
+    fn clear(&mut self) -> bool;
 }
 
 // Never made in tests (`system_board`).
@@ -394,23 +417,26 @@ impl Board for System {
         self.0.get_text().ok().map(Zeroizing::new)
     }
 
-    fn clear(&mut self) {
-        let _ = self.0.clear();
+    fn clear(&mut self) -> bool {
+        self.0.clear().is_ok()
     }
 }
 
-/// Clears the clipboard if it holds what was copied. If it cannot be read, a secret is cleared
-/// anyway: a phrase left behind is worse than losing something copied in between; an address
-/// is not. Returns whether it cleared.
-fn wipe_if_still(copied: [u8; 32], board: &mut impl Board, secret: bool) -> bool {
-    let still = match board.text() {
-        Some(text) => hash(&text) == copied,
-        None => secret,
-    };
-    if still {
-        board.clear();
+#[derive(Debug, PartialEq, Eq)]
+enum Wipe {
+    Cleared,
+    Changed,
+    Retry,
+}
+
+/// Check ownership on every attempt. A failed read never authorizes a clear.
+fn wipe_if_still(copied: [u8; 32], board: &mut impl Board) -> Wipe {
+    match board.text() {
+        None => Wipe::Retry,
+        Some(text) if hash(&text) != copied => Wipe::Changed,
+        Some(_) if board.clear() => Wipe::Cleared,
+        Some(_) => Wipe::Retry,
     }
-    still
 }
 
 #[cfg(test)]
@@ -424,8 +450,22 @@ mod tests {
             self.0.clone().map(Zeroizing::new)
         }
 
-        fn clear(&mut self) {
+        fn clear(&mut self) -> bool {
             self.0 = Some(String::new());
+            true
+        }
+    }
+
+    struct Busy<'a>(&'a mut usize);
+
+    impl Board for Busy<'_> {
+        fn text(&mut self) -> Option<Zeroizing<String>> {
+            Some(Zeroizing::new("sample".into()))
+        }
+
+        fn clear(&mut self) -> bool {
+            *self.0 += 1;
+            false
         }
     }
 
@@ -444,29 +484,101 @@ mod tests {
     #[test]
     fn the_phrase_is_wiped_while_it_is_still_there() {
         let mut board = Fake(Some("abandon ability".into()));
-        assert!(wipe_if_still(hash("abandon ability"), &mut board, true));
+        assert_eq!(
+            wipe_if_still(hash("abandon ability"), &mut board),
+            Wipe::Cleared
+        );
         assert_eq!(board.0.as_deref(), Some(""));
     }
 
     #[test]
     fn something_copied_since_stays() {
         let mut board = Fake(Some("yTx7…kP2q".into()));
-        assert!(!wipe_if_still(hash("abandon ability"), &mut board, true));
+        assert_eq!(
+            wipe_if_still(hash("abandon ability"), &mut board),
+            Wipe::Changed
+        );
         assert_eq!(board.0.as_deref(), Some("yTx7…kP2q"));
     }
 
     #[test]
-    fn a_clipboard_that_cannot_be_read_is_cleared() {
+    fn an_unreadable_clipboard_is_retried_without_clearing_it_blindly() {
         let mut board = Fake(None);
-        assert!(wipe_if_still(hash("abandon ability"), &mut board, true));
+        assert_eq!(
+            wipe_if_still(hash("abandon ability"), &mut board),
+            Wipe::Retry
+        );
+        assert!(board.0.is_none());
     }
 
     #[test]
     fn an_address_on_a_clipboard_that_cannot_be_read_stays() {
         let mut board = Fake(None);
-        assert!(!wipe_if_still(hash("yTx7…kP2q"), &mut board, false));
+        assert_eq!(wipe_if_still(hash("yTx7…kP2q"), &mut board), Wipe::Retry);
+        assert!(board.0.is_none());
         let mut board = Fake(Some("yTx7…kP2q".into()));
-        assert!(wipe_if_still(hash("yTx7…kP2q"), &mut board, false));
+        assert_eq!(wipe_if_still(hash("yTx7…kP2q"), &mut board), Wipe::Cleared);
+    }
+
+    #[test]
+    fn failed_clears_are_spaced_and_bounded() {
+        let ctx = egui::Context::default();
+        remember(&ctx, "sample", true);
+        let due = copied_at(&ctx).unwrap() + KEEP;
+        let mut clears = 0;
+        wipe_secret(&ctx, due - RETRY_AFTER, false, |_| panic!("early wipe"));
+        assert_eq!(clears, 0);
+        for i in 0..5 {
+            let now = due + RETRY_AFTER * i;
+            wipe_secret(&ctx, now, false, |h| {
+                wipe_if_still(h, &mut Busy(&mut clears))
+            });
+            wipe_secret(&ctx, now, false, |_| panic!("repeated in the same frame"));
+            assert_eq!(clears, (i as usize + 1).min(3));
+        }
+        assert!(copied_at(&ctx).is_none());
+    }
+
+    #[test]
+    fn a_lock_retries_before_expiry_and_rechecks_ownership() {
+        let ctx = egui::Context::default();
+        remember(&ctx, "sample", true);
+        let now = copied_at(&ctx).unwrap();
+        wipe_secret(&ctx, now, true, wipe_system);
+        let mut clears = 0;
+        wipe_secret(&ctx, now + RETRY_AFTER, false, |h| {
+            wipe_if_still(h, &mut Busy(&mut clears))
+        });
+        assert_eq!(clears, 1);
+        assert!(copied_at(&ctx).is_some());
+        let mut other = Fake(Some("other".into()));
+        wipe_secret(&ctx, now + RETRY_AFTER * 2, false, |h| {
+            wipe_if_still(h, &mut other)
+        });
+        assert_eq!(other.0.as_deref(), Some("other"));
+        assert!(copied_at(&ctx).is_none());
+    }
+
+    #[test]
+    fn a_retry_clears_the_same_copy_after_a_failed_read() {
+        let ctx = egui::Context::default();
+        remember(&ctx, "sample", true);
+        let due = copied_at(&ctx).unwrap() + KEEP;
+        wipe_secret(&ctx, due, false, |h| wipe_if_still(h, &mut Fake(None)));
+        assert!(copied_at(&ctx).is_some());
+        let mut board = Fake(Some("sample".into()));
+        wipe_secret(&ctx, due + RETRY_AFTER, false, |h| {
+            wipe_if_still(h, &mut board)
+        });
+        assert_eq!(board.0.as_deref(), Some(""));
+        assert!(copied_at(&ctx).is_none());
+    }
+
+    #[test]
+    fn a_failed_clear_is_not_reported_as_a_successful_paste_wipe() {
+        let mut clears = 0;
+        assert!(!wipe_if_pasted("sample", &mut Busy(&mut clears)));
+        assert_eq!(clears, 1);
     }
 
     #[test]
@@ -499,16 +611,10 @@ mod tests {
     fn the_app_keeps_only_a_hash_and_the_time() {
         let ctx = egui::Context::default();
         assert!(copied_at(&ctx).is_none());
-        ctx.data_mut(|d| {
-            d.insert_temp(
-                id(),
-                Some(Copied {
-                    hash: hash("abandon ability"),
-                    at: Instant::now(),
-                }),
-            )
-        });
-        assert!(copied_at(&ctx).is_some());
+        remember(&ctx, "abandon ability", true);
+        let saved = ctx.data(|d| d.get_temp::<Secret>(id())).unwrap();
+        assert_eq!(saved.copied.hash, hash("abandon ability"));
+        assert_eq!(copied_at(&ctx), Some(saved.copied.at));
     }
 
     /// B1: a secret is kept out of clipboard managers, the history and the cloud.
@@ -542,6 +648,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let marker = dir.join("clipboard-secret");
+        let busy_hex: String = hash("sample").iter().map(|b| format!("{b:02x}")).collect();
+        std::fs::write(&marker, &busy_hex).unwrap();
+        let mut clears = 0;
+        assert!(!wipe_left(&marker, &mut Busy(&mut clears)));
+        assert_eq!(clears, 1);
+        assert!(!wipe_left(&marker, &mut Fake(None)));
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), busy_hex);
         let hex: String = hash("zebra walnut")
             .iter()
             .map(|b| format!("{b:02x}"))

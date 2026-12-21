@@ -455,9 +455,11 @@ impl Real {
                 core_node_next: {
                     let saved =
                         turn::during("core_node_file", || node::load(&self.paths.chain.core_node));
-                    // Empty: back to DNS seeds at the next start.
-                    // default-ok: no node saved: empty is back to the DNS seeds
-                    (saved != status.core_node).then(|| saved.unwrap_or_default())
+                    // A read failure says nothing about a pending change to DNS seeds.
+                    saved.ok().and_then(|saved| {
+                        // default-ok: only a missing file means back to DNS seeds
+                        (saved != status.core_node).then(|| saved.unwrap_or_default())
+                    })
                 },
                 ..self.shown_sync(&status, tip_time)
             },
