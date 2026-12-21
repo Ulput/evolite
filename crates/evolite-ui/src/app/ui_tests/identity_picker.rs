@@ -275,6 +275,38 @@ fn picker_viewport(kit: &Kit) -> egui::Rect {
         .expect("the painted All row")
 }
 
+/// The area can grow over several frames after a resize. Wait for the clip and
+/// all ten row bottoms to settle, independently of the hint under test.
+fn settled_picker_remainder(kit: &mut Kit) -> usize {
+    let identities = names();
+    assert_eq!(identities.len(), 10);
+    let layout = |kit: &Kit| {
+        let bottoms: Vec<_> = identities
+            .iter()
+            .map(|name| row_rect(kit, name).expect("identity row").bottom())
+            .collect();
+        (picker_viewport(kit), bottoms)
+    };
+    kit.step();
+    let mut previous = layout(kit);
+    let mut stable = 0;
+    for _ in 0..30 {
+        kit.step();
+        let current = layout(kit);
+        if current == previous {
+            stable += 1;
+            if stable == 2 {
+                let (view, bottoms) = current;
+                return bottoms.iter().filter(|&&y| y > view.bottom()).count();
+            }
+        } else {
+            stable = 0;
+            previous = current;
+        }
+    }
+    panic!("picker layout did not settle: {previous:?}");
+}
+
 /// R-1.6: count even a partly hidden last row, but never a gap after it.
 #[test]
 fn the_hint_counts_rows_below_the_picker() {
@@ -296,21 +328,23 @@ fn the_hint_counts_rows_below_the_picker() {
         }
     };
 
-    // At full height five whole rows fit, including «All». Count the shorter
-    // window's remainder directly from the ten row bottoms, without a row pitch.
-    check(&kit, "top", 6);
+    // At full height five whole rows fit, including «All».
+    let tall = settled_picker_remainder(&mut kit);
+    assert_eq!(tall, 6);
+    check(&kit, "top", tall);
     kit.set_size(egui::vec2(1024.0, 440.0));
-    kit.run_steps(4);
-    let short = picker_viewport(&kit);
-    let below = names()
-        .iter()
-        .filter(|name| row_rect(&kit, name).expect("identity row").bottom() > short.bottom())
-        .count();
-    assert!(below > 6, "fewer rows fit at {short:?}");
-    check(&kit, "short window", below);
+    let short = settled_picker_remainder(&mut kit);
+    assert!(short > tall, "fewer rows fit in the short window");
+    check(&kit, "short window", short);
     kit.set_size(egui::vec2(1024.0, 768.0));
-    kit.run_steps(4);
-    check(&kit, "tall again", 6);
+    let restored = settled_picker_remainder(&mut kit);
+    assert_eq!(
+        restored,
+        tall,
+        "restored viewport: {:?}",
+        picker_viewport(&kit)
+    );
+    check(&kit, "tall again", restored);
 
     search_for(&mut kit, "number-3");
     assert!(row_rect(&kit, &names()[2]).is_some());
