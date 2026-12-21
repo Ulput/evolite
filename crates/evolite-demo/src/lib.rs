@@ -52,7 +52,7 @@ fn demo_node_votes() -> voting::VotesByNode {
     }
 }
 
-/// A password the demo takes as wrong for a spend: empty, or [`WRONG_PASSWORD`].
+/// A password the demo takes as wrong: empty, or [`WRONG_PASSWORD`].
 fn refused(password: &Password) -> bool {
     password.expose().is_empty() || password.expose() == WRONG_PASSWORD
 }
@@ -1974,7 +1974,7 @@ impl Mock {
             Command::ReceiveAddress { .. } => return changed,
             Command::ChangePassword { old, .. } => Event::Done {
                 what: DoneWhat::Password,
-                result: if old.expose().is_empty() {
+                result: if refused(&old) {
                     Err(CoreError::WrongPassword)
                 } else {
                     Err(CoreError::NotAvailable(NO_WALLET.into()))
@@ -1982,7 +1982,7 @@ impl Mock {
                 ask: None,
             },
             Command::RevealPhrase { password, .. } => {
-                Event::PhraseRevealed(if password.expose().is_empty() {
+                Event::PhraseRevealed(if refused(&password) {
                     Err(CoreError::WrongPassword)
                 } else {
                     Err(CoreError::NotAvailable(NO_WALLET.into()))
@@ -2424,9 +2424,49 @@ impl Mock {
         Ok(document_id)
     }
 
+    /// Only direct Core recipients need a P2PKH or P2SH address. Contacts and
+    /// Platform payments keep the demo's unavailable response.
+    fn valid_core_recipient(&self, to: &str) -> bool {
+        use dashcore::address::{AddressType, NetworkUnchecked};
+        let to = to.trim();
+        if to.starts_with('@')
+            || address::looks_platform(to)
+            || self.snapshot.wallet.as_ref().is_some_and(|wallet| {
+                wallet.contacts.iter().any(|contact| {
+                    contact.state == ContactState::Established && contact.identity_id == to
+                })
+            })
+        {
+            return true;
+        }
+        let network = match self.snapshot.network {
+            Network::Testnet => dashcore::Network::Testnet,
+            Network::Mainnet => dashcore::Network::Mainnet,
+        };
+        to.parse::<dashcore::Address<NetworkUnchecked>>()
+            .and_then(|address| address.require_network(network))
+            .is_ok_and(|address| {
+                matches!(
+                    address.address_type(),
+                    Some(AddressType::P2pkh | AddressType::P2sh)
+                )
+            })
+    }
+
     #[allow(clippy::too_many_lines, reason = "one match over spend kinds")]
     fn spend(&mut self, op: Spend) -> Event {
         let bad_amount = match &op {
+            Spend::Send {
+                from: Source::Core,
+                to,
+                amount,
+                ..
+            } => {
+                if !self.valid_core_recipient(to) {
+                    return op.refused(CoreError::BadAddress);
+                }
+                *amount <= 0
+            }
             Spend::Shield { amount, .. }
             | Spend::Unshield { amount }
             | Spend::UnshieldToCore { amount }
@@ -3843,7 +3883,7 @@ mod tests {
         let send = |allowed: std::collections::BTreeSet<String>| Spend::Send {
             id: 1,
             from: Source::Core,
-            to: "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f2c".into(),
+            to: evolite_common::voting_key::address([1; 20], Network::Testnet),
             amount: 5_000_000,
             note: None,
             rate: None,
@@ -4629,6 +4669,74 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn demo_core_send_validation() {
+        let (mut model, _, _) = mock();
+        model.snapshot.wallet = None;
+        model.snapshot.network = Network::Testnet;
+        let valid = evolite_common::voting_key::address([2; 20], Network::Testnet);
+        let other = evolite_common::voting_key::address([2; 20], Network::Mainnet);
+        for (to, amount, expected) in [
+            (valid.as_str(), 0, CoreError::BadAmount),
+            (&valid, -1, CoreError::BadAmount),
+            ("not an address", 1_000, CoreError::BadAddress),
+            ("yInvalid", 1_000, CoreError::BadAddress),
+            ("", 0, CoreError::BadAddress),
+            (&other, 1_000, CoreError::BadAddress),
+            (&valid, 1_000, CoreError::NotAvailable(NO_WALLET.into())),
+        ] {
+            let event = model.spend(Spend::Send {
+                id: 42,
+                from: Source::Core,
+                to: to.into(),
+                amount,
+                note: None,
+                rate: None,
+                coins: None,
+                fee_rate: None,
+                fee_shown: None,
+            });
+            let Event::Sent { id: 42, result } = event else {
+                panic!("expected a reply to payment 42");
+            };
+            assert_eq!(result.unwrap_err(), expected, "to={to}, amount={amount}");
+        }
+    }
+
+    #[test]
+    fn demo_wrong_password() {
+        let (mut model, tx, rx) = mock();
+        model.snapshot.wallet = None;
+        for (input, expected) in [
+            ("", CoreError::WrongPassword),
+            (WRONG_PASSWORD, CoreError::WrongPassword),
+            ("demo password", CoreError::NotAvailable(NO_WALLET.into())),
+        ] {
+            model.handle(
+                Command::RevealPhrase {
+                    password: Password::new(input.into()),
+                    wallet: None,
+                },
+                &tx,
+            );
+            assert!(
+                matches!(rx.try_recv(), Ok(Event::PhraseRevealed(Err(error))) if error == expected)
+            );
+            model.handle(
+                Command::ChangePassword {
+                    old: Password::new(input.into()),
+                    new: Password::new("new demo password".into()),
+                },
+                &tx,
+            );
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(Event::Done { what: DoneWhat::Password, result: Err(error), ask: None })
+                    if error == expected
+            ));
+        }
     }
 
     #[test]
