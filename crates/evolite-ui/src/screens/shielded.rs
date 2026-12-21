@@ -74,6 +74,16 @@ fn action_line(icon: &str, sub: &'static str, advanced: bool) -> &'static str {
 const POOL_CONNECTING: &str =
     tr!("The pool connects after syncing with Platform — usually a minute");
 
+fn action_disabled_reason(icon: &str, connected: bool, balance: Duffs) -> Option<&'static str> {
+    if !connected {
+        Some(POOL_CONNECTING)
+    } else if icon == "unshield" && balance <= 0 {
+        Some(tr!("The pool is empty for now"))
+    } else {
+        None
+    }
+}
+
 const HOW: [(&str, &str); 3] = [
     (
         "shield",
@@ -265,25 +275,18 @@ pub fn shielded(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState
         {
             state.shielding = true;
         }
-        let can_unshield = connected && wallet.balances.shielded > 0;
-        if button_enabled(
+        let reason = action_disabled_reason("unshield", connected, wallet.balances.shielded);
+        let resp = button_enabled(
             ui,
             a,
             tr!("Unshield"),
             ButtonKind::Secondary,
             None,
-            can_unshield,
-        )
-        .on_disabled_hover_text(
-            crate::i18n::t(if connected {
-                tr!("The pool is empty for now")
-            } else {
-                POOL_CONNECTING
-            })
-            .into_owned(),
-        )
-        .clicked()
-        {
+            reason.is_none(),
+        );
+        if let Some(reason) = reason {
+            resp.on_disabled_hover_text(crate::i18n::t(reason).into_owned());
+        } else if resp.clicked() {
             state.unshielding = true;
         }
     });
@@ -327,9 +330,10 @@ pub fn shielded(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState
             grid(ui, ACTIONS.len(), spec, |ui, i, w, _| {
                 let (icon, title, sub) = ACTIONS[i];
                 let sub = action_line(icon, sub, advanced);
-                let resp = action(ui, a, icon, title, sub, vec2(w, h), connected);
-                if !connected {
-                    resp.on_hover_text(crate::i18n::t(POOL_CONNECTING).into_owned());
+                let reason = action_disabled_reason(icon, connected, wallet.balances.shielded);
+                let resp = action(ui, a, icon, title, sub, vec2(w, h), reason.is_none());
+                if let Some(reason) = reason {
+                    resp.on_hover_text(crate::i18n::t(reason).into_owned());
                     return;
                 }
                 if !resp.clicked() {
@@ -1506,8 +1510,28 @@ pub(crate) fn pool_fee(fees: &Fees, to: &str, network: evolite_api::Network) -> 
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{notes, pool_fee, shield_cost, shield_preview, unshield_fee};
+    use super::{
+        ACTIONS, POOL_CONNECTING, action_disabled_reason, notes, pool_fee, shield_cost,
+        shield_preview, unshield_fee,
+    };
     use evolite_api::{Fees, ShieldSource};
+
+    #[test]
+    fn only_unshield_needs_a_positive_pool_balance() {
+        for (icon, _, _) in ACTIONS {
+            assert_eq!(
+                action_disabled_reason(icon, false, 0),
+                Some(POOL_CONNECTING)
+            );
+            assert_eq!(
+                action_disabled_reason(icon, false, 1),
+                Some(POOL_CONNECTING)
+            );
+            assert_eq!(action_disabled_reason(icon, true, 1), None);
+            let empty = (icon == "unshield").then_some("The pool is empty for now");
+            assert_eq!(action_disabled_reason(icon, true, 0), empty);
+        }
+    }
 
     /// The pool's fees as the core gives them at protocol 15 (its own test checks the formulas).
     pub(crate) fn fees() -> Fees {
