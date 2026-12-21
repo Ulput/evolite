@@ -176,6 +176,96 @@ fn a_mint_over_the_limit_cannot_be_signed() {
     );
 }
 
+const ALICE_ID: &str = "3Ah7Kp2Qx9Lm4Vt8Rn5Wc1Jd6Yb2Fs7Ge4Hu3Mz9Lp1";
+
+fn issuer_form(kit: &mut Kit) -> &mut crate::screens::tokens::manage::IssuerForm {
+    kit.state_mut()
+        .tokens
+        .issuer
+        .as_mut()
+        .expect("the issuer window")
+}
+
+/// The page behind the issuer window has its own «Check» for frozen balances.
+fn check_recipient(kit: &mut Kit) {
+    kit.run_steps(2);
+    let checks = dialog_say_rects(kit, "Check");
+    kit.query_all_by_role_and_label(Role::Button, "Check")
+        .find(|b| checks.contains(&b.rect()) && !b.accesskit_node().is_disabled())
+        .expect("the issuer window's Check")
+        .click();
+}
+
+/// Minting to another identity needs a fresh check for each name, even after a good answer.
+#[test]
+fn a_mint_shows_only_the_identity_checked_for_the_current_name() {
+    let (_turn, mut kit) = demo_app("tokens-mint", "en");
+    wait_for(&mut kit, "the mint window", |kit| {
+        has_text(kit, "Mint Evo Coffee")
+    });
+    issuer_form(&mut kit).amount = "1".into();
+    kit.run_steps(3);
+    assert!(enabled(&kit, "Sign and mint"), "mint to yourself");
+    kit.get_by_role_and_label(Role::RadioButton, "Another identity")
+        .click();
+    kit.run_steps(3);
+    assert!(issuer_form(&mut kit).to_other);
+    issuer_form(&mut kit).who = "@alice".into();
+    kit.run_steps(3);
+    assert!(!enabled(&kit, "Sign and mint"), "unchecked name");
+    check_recipient(&mut kit);
+    wait_for(&mut kit, "Alice's identity", |kit| {
+        dialog_has_words(kit, &format!("@alice · {ALICE_ID}"))
+    });
+    assert!(enabled(&kit, "Sign and mint"));
+
+    issuer_form(&mut kit).who = "@bob".into();
+    kit.step();
+    assert!(!enabled(&kit, "Sign and mint"), "Bob is not checked yet");
+    assert!(!dialog_has_words(&kit, ALICE_ID));
+    assert!(!dialog_has_words(&kit, "@alice"));
+    check_recipient(&mut kit);
+    wait_for(&mut kit, "Bob's identity", |kit| {
+        dialog_has_words(kit, "@bob · 4Fq9Lm2Rt8Vx3Kc7Hn1Pw5Zs6Jd9Gb4Ya2pX2a")
+    });
+    assert!(!dialog_has_words(&kit, ALICE_ID));
+    assert!(!dialog_has_words(&kit, "@alice"));
+    assert!(enabled(&kit, "Sign and mint"));
+    assert_eq!(kit.state().core.spend_dispatches.get(), 0);
+}
+
+/// An unknown replacement must not leave the previous choice in the confirmation.
+#[test]
+fn an_unknown_name_cannot_inherit_a_checked_settings_change() {
+    let (_turn, mut kit) = demo_app("tokens-setting", "en");
+    wait_for(&mut kit, "the settings window", |kit| {
+        has_text(kit, "Who may mint")
+    });
+    let form = issuer_form(&mut kit);
+    form.choice = 2;
+    form.who = "@alice".into();
+    kit.run_steps(3);
+    assert!(!enabled(&kit, "Sign and save"), "unchecked identity");
+    check_recipient(&mut kit);
+    wait_for(&mut kit, "the checked change", |kit| {
+        dialog_has_words(kit, ALICE_ID) && enabled(kit, "Sign and save")
+    });
+    issuer_form(&mut kit).who = "@nobody".into();
+    kit.step();
+    assert!(!enabled(&kit, "Sign and save"));
+    assert!(!dialog_has_words(&kit, ALICE_ID));
+    assert!(!dialog_has_words(&kit, "@alice"));
+    check_recipient(&mut kit);
+    wait_for(&mut kit, "the refusal", |kit| {
+        dialog_has_words(kit, "The recipient is not found on the network.")
+    });
+    assert!(!dialog_has_words(&kit, ALICE_ID));
+    assert!(!dialog_has_words(&kit, "@alice"));
+    assert!(!dialog_has_words(&kit, "becomes"));
+    assert!(!enabled(&kit, "Sign and save"));
+    assert_eq!(kit.state().core.spend_dispatches.get(), 0);
+}
+
 /// No choice of where new tokens go and no destination in the rule — no «Mint», and the
 /// page says why.
 #[test]
