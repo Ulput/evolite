@@ -300,6 +300,65 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// An older copy already has the second gift. Catching up can overlap that line
+    /// and replay a whole page after a restart, even after later gifts were kept.
+    #[test]
+    fn gift_replay_keeps_old_and_new_transfers_once() {
+        use evolite_api::workshop::ReceivedNft;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("platform-history.json");
+        std::fs::write(
+            &path,
+            r#"[{
+                "at": 20, "what": {"Credits": {"to": "@alice"}}, "spent": 0,
+                "identity": "me", "key": "nftrecv:t2", "source": "Network", "line": 42,
+                "kind": {"NftReceived": {"model": "M", "serial": 2, "from": "@alice"}}
+            }]"#,
+        )
+        .unwrap();
+        let open = || journal::Journal::new(path.clone());
+        let old = open().entries();
+        assert_eq!(old.len(), 1);
+        assert_eq!(old[0].line, Some(42));
+
+        let gift = |serial: u32, at| ReceivedNft {
+            transfer: format!("t{serial}"),
+            contract: "c".into(),
+            model: Some("M".into()),
+            serial: Some(serial),
+            from: "@alice".into(),
+            at,
+        };
+        let import = |page: &[ReceivedNft]| {
+            open()
+                .merge_network(page.iter().map(|g| received_entry(g, "me")).collect())
+                .unwrap()
+        };
+        let first = [gift(1, 10), gift(2, 20)];
+        assert!(import(&first));
+        assert!(import(&[gift(2, 20), gift(3, 20)]));
+        let kept = open().entries();
+        assert!(kept.contains(&old[0]));
+        let mut gifts: Vec<_> = kept
+            .iter()
+            .map(|e| {
+                let Some(journal::Kind::NftReceived { serial, .. }) = &e.kind else {
+                    panic!("expected a received gift");
+                };
+                (e.key.as_deref().unwrap(), serial.unwrap())
+            })
+            .collect();
+        gifts.sort_unstable();
+        assert_eq!(
+            gifts,
+            [("nftrecv:t1", 1), ("nftrecv:t2", 2), ("nftrecv:t3", 3)]
+        );
+
+        assert!(!import(&first));
+        assert_eq!(open().entries(), kept);
+    }
+
     fn sale(purchase: &str, model: &str) -> Sale {
         Sale {
             purchase: purchase.into(),
