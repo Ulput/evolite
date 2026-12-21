@@ -10,6 +10,8 @@
 //!    so a rewound pass credited them again. Its spent coins (`core_utxos`, `spent = 1`) are
 //!    claimed at the load ([`ManagedWalletInfo::restore_spent_outpoints`]): a claimed coin is
 //!    never credited again.
+//! 3. **Private DashPay scan state.** With the pool enabled, the private scan cursor, payment
+//!    marker and contact addresses go to a separate file after SQLite accepts the same round.
 //!
 //! **What a record may never do is skip a contact's payment.** A record vouches that blocks
 //! from each contact's `covered_from` up to the store's cursor were tested with that contact
@@ -41,6 +43,8 @@
 //! the check at the load is for rows written before that, and for a spend from an earlier run
 //! that is not final yet, which the wallet credits again until its block comes.
 
+#[cfg(feature = "pool")]
+mod private_contacts;
 pub mod store_refusal;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -74,6 +78,11 @@ fn plain() -> bool {
 /// The backfill record's file, beside the store.
 pub fn backfill_file(store: &Path) -> PathBuf {
     store.with_file_name("backfill.json")
+}
+
+/// Private DashPay scan state, beside the wallet database.
+pub fn private_contacts_file(store: &Path) -> PathBuf {
+    store.with_file_name("private-contacts.json")
 }
 
 /// What the load did with a wallet's saved backfill record (the journal's `outcome`).
@@ -420,11 +429,17 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
     }
 
     fn persistence_capabilities(&self) -> PersistenceCapabilities {
-        self.inner
+        let caps = self
+            .inner
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
-            .map_or(PersistenceCapabilities::NONE, P::persistence_capabilities)
+            .map_or(PersistenceCapabilities::NONE, P::persistence_capabilities);
+        #[cfg(feature = "pool")]
+        if !plain() && caps.contains(PersistenceCapabilities::ATOMIC_CHANGESETS) {
+            return caps.union(PersistenceCapabilities::PRIVATE_CONTACT_REQUEST_SCAN_STATE);
+        }
+        caps
     }
 
     fn store_transient_is_reissuable(&self) -> bool {
@@ -456,10 +471,26 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
             self.merge_slices(wallet_id, core);
         }
         let round = Round::of(&changeset);
+        #[cfg(feature = "pool")]
+        let private = private_contacts::delta(changeset.contacts.as_ref());
         // SQLite first: the record vouches for the cursor of a committed round only.
-        self.with(|inner| inner.store(wallet_id, changeset))?;
-        self.committed(&wallet_id, round);
-        Ok(())
+        self.with(|inner| {
+            inner.store(wallet_id, changeset)?;
+            self.committed(&wallet_id, round);
+            #[cfg(feature = "pool")]
+            if !private.is_empty()
+                && !plain()
+                && inner
+                    .persistence_capabilities()
+                    .contains(PersistenceCapabilities::ATOMIC_CHANGESETS)
+            {
+                if !inner.store_commits_inline() {
+                    inner.flush(wallet_id)?;
+                }
+                private_contacts::commit(&self.db, wallet_id, private)?;
+            }
+            Ok(())
+        })
     }
 
     fn flush(&self, wallet_id: WalletId) -> Result<(), PersistenceError> {
@@ -482,6 +513,8 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
     }
 
     fn load(&self) -> Result<ClientStartState, PersistenceError> {
+        #[cfg(feature = "pool")]
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         if !plain() {
             // Before the wallets are read, so key-wallet loads these coins as its own.
             self.restore_record_coins();
@@ -517,6 +550,13 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
                 not_in_block: claims.not_in_block as u32,
                 still_held: held as u32,
             });
+        }
+        #[cfg(feature = "pool")]
+        if self
+            .persistence_capabilities()
+            .contains(PersistenceCapabilities::PRIVATE_CONTACT_SCAN_STATE_RESTART)
+        {
+            private_contacts::restore(&self.db, &mut state);
         }
         Ok(state)
     }

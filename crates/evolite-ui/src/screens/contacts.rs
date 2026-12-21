@@ -6,8 +6,8 @@
 use super::txt;
 use crate::components::{
     Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Part, Pressed, avatar, button,
-    button_enabled, button_row, card, danger_txt, field_label, info_notice, inner, kv_mono, kv_row,
-    muted_txt, notice, page_header, semibold_txt, text_field,
+    button_enabled, button_row, card, danger_txt, field_label, inner, kv_mono, kv_row, muted_txt,
+    notice, page_header, semibold_txt, text_field,
 };
 use crate::context::Ctx;
 use crate::format::{Precision, amount_as};
@@ -20,11 +20,11 @@ use evolite_api::{
     ResolvedName, Spend, Wallet,
 };
 
+mod private;
+use evolite_api::{ContactTerms, ContactsChannel, PrivateContactError};
+use private::Place;
 mod add;
-use add::{
-    AddFooter, add_footer, add_summary, ask_resolution, name_answer, name_field, suggest_names,
-    take_scan,
-};
+use add::{AddFooter, add_footer, add_summary, name_answer, name_field};
 
 mod profile;
 use profile::{profile_dates, profile_footer, profile_header, profile_notices, profile_payments};
@@ -78,12 +78,16 @@ pub struct ContactsState {
     pub result: Option<Result<(), CoreError>>,
     /// "Send" on a contact: the Send screen opens with this recipient.
     pub pay: Option<String>,
-    /// A request or an answer: "password for every payment" in it — both
-    /// cost credits — sent once, its own answer only.
-    pub flow: crate::components::spend_flow::SpendFlow<()>,
+    /// One correlated spend, using the wallet password policy for both payers.
+    pub flow: crate::components::spend_flow::SpendFlow<Option<ContactTerms>>,
+    refusals: private::Refusals,
+    reviewed: Option<ContactTerms>,
+    refreshing_terms: bool,
     /// "Accept" on a request: the identity whose request waits in "Accept the request" (what
     /// the answer makes public, and the password when asked).
     pub accepting: Option<String>,
+    already_answered: Option<ContactTerms>,
+    replies_blocked: bool,
     /// "Contact privacy" is open (PRIV-1).
     pub privacy: bool,
     /// "Contact privacy" closed: its link takes the focus back.
@@ -159,19 +163,101 @@ impl ContactsState {
         }
     }
 
-    /// The core's answer to a contact request, an answer or "Hide". Only one this screen
-    /// sent: "Add to contacts" on the Send screen is answered the same way.
+    pub(crate) fn track_public_request(&mut self, command: &Command) {
+        if let Command::Spend {
+            ask,
+            op: Spend::AddContact { terms, .. } | Spend::AcceptContact { terms },
+            ..
+        } = command
+        {
+            self.refusals.submitted(*ask, terms);
+        }
+    }
+
+    pub(crate) fn public_request_status(
+        &mut self,
+        ui: &Ui,
+        owner: &str,
+        peer: &str,
+    ) -> (bool, Option<PrivateContactError>) {
+        (
+            self.refusals.waiting(owner, peer),
+            self.refusals.for_pair(ui, owner, peer),
+        )
+    }
+
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) fn set_contact_time(&mut self, now: std::time::Instant) {
+        self.refusals.clock = Some(now);
+    }
+
+    pub fn on_already_answered(&mut self, ask: Option<u64>, result: &Result<(), CoreError>) {
+        let _ = self.refusals.finish(ask);
+        // The row may already have disappeared. Always settle the matching ask.
+        if self.flow.on_done(ask, result)
+            && let Some((Some(terms), Ok(()))) = self.flow.take_result()
+            && self.accepting.as_ref() == Some(&terms.peer)
+        {
+            self.already_answered = Some(terms);
+            self.accepting = None;
+            self.result = None;
+        }
+    }
+
+    /// Both screens share the pair's wait. Only the matching flow owns the
+    /// dialog result and its password.
     pub fn on_done(&mut self, ask: Option<u64>, result: &Result<(), CoreError>) {
+        // Settle shared state even when Send owns this ask or the form was closed.
+        let submitted = self.refusals.finish(ask);
+        // A public write can hold its payer regardless of which screen sent it.
+        // Only a registered credit spend with this exact number qualifies.
+        if let (Some(terms), Err(CoreError::Unclear)) = (&submitted, result) {
+            self.refusals.public_unclear(terms.clone());
+        }
         let result = if self.flow.on_done(ask, result) {
             // A wrong password is said under its field.
-            let Some(((), result)) = self.flow.take_result() else {
+            let Some((terms, result)) = self.flow.take_result() else {
                 return;
             };
+            if !self.flow.can_act() {
+                // An unclear answer belongs to its original confirmation. An
+                // incoming row can disappear before its numbered answer arrives.
+                let open = terms.as_ref().is_some_and(|t| {
+                    if t.incoming_private.is_some() {
+                        self.accepting.as_ref() == Some(&t.peer)
+                    } else {
+                        self.adding.is_some()
+                    }
+                });
+                if !open {
+                    self.close_confirmation();
+                }
+                return;
+            }
+            if let (Some(terms), Err(CoreError::PrivateContact(error))) = (terms, &result) {
+                self.refreshing_terms = *error == PrivateContactError::Changed;
+                if self.refreshing_terms
+                    && terms.incoming_private.is_none()
+                    && let Some(adding) = &mut self.adding
+                {
+                    adding.asked.clear();
+                    adding.resolution = None;
+                }
+                self.refusals.record(terms, *error);
+            }
             result
         } else if ask.is_none() && self.hiding {
             self.hiding = false;
             result.clone()
         } else {
+            if let (
+                Some(terms),
+                Err(CoreError::PrivateContact(PrivateContactError::PublicPending)),
+            ) = (submitted, result)
+            {
+                self.refusals
+                    .record(terms, PrivateContactError::PublicPending);
+            }
             return;
         };
         let result = &result;
@@ -182,6 +268,39 @@ impl ContactsState {
         self.result = Some(result.clone());
         // A new answer is measured from the balance it comes at.
         self.refused_with = None;
+    }
+
+    /// Only ambiguous answers remain in the open confirmation after take_result.
+    fn held_reason(&self) -> Option<String> {
+        self.flow.result()?.as_ref().err().map(text::error_text)
+    }
+
+    /// Closing a confirmation releases its answer, never an outstanding ask
+    /// or the shared wait for a public write that may still land.
+    fn close_confirmation(&mut self) {
+        self.reviewed = None;
+        if self.flow.waiting() {
+            self.flow.password.forget();
+        } else {
+            self.flow.forget();
+        }
+    }
+
+    pub fn on_snapshot(&mut self, snapshot: &evolite_api::Snapshot) {
+        let Some(wallet) = &snapshot.wallet else {
+            return;
+        };
+        self.refreshing_terms = false;
+        self.refusals.update(wallet, &snapshot.private_contacts);
+        if let Some(adding) = &mut self.adding
+            && let Some(Ok(found)) = &mut adding.resolution
+            && let Some(contact) = wallet
+                .contacts
+                .iter()
+                .find(|c| c.identity_id == found.identity_id)
+        {
+            found.contact = Some(contact.state);
+        }
     }
 
     /// A request, an answer or "Hide" went to the core, no answer yet.
@@ -198,6 +317,12 @@ impl ContactsState {
         self.resend = None;
         self.hiding = false;
         self.accepting = None;
+        self.already_answered = None;
+        self.reviewed = None;
+        self.refreshing_terms = false;
+        self.refusals = Default::default();
+        self.adding = None;
+        self.result = None;
         self.privacy = false;
         self.privacy_closed = false;
     }
@@ -600,6 +725,8 @@ pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsS
     state.ask = crate::components::password_asked(cx.snap);
     let wallet = cx.wallet();
     state.owed = wallet.resend.clone();
+    state.replies_blocked = cx.snap.private_contacts.channel == ContactsChannel::Private
+        && cx.snap.private_contacts.unresolved;
     let shown_identity = wallet.identity.as_ref().map(|i| i.id.clone());
     let now = cx.now;
     let mut asked: Vec<Command> = Vec::new();
@@ -684,7 +811,7 @@ pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsS
                 list(ui, a, lists, &known, state, &mut asked);
             }
 
-            how_it_works(ui, a);
+            how_it_works(ui, a, cx.snap.private_contacts.channel);
             privacy_link(ui, a, state);
         });
 
@@ -697,8 +824,7 @@ pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsS
     }
 }
 
-/// R-3, R-5: «Needs a new request» on an established contact whose request points to a
-/// disabled key; gone by itself once platform-wallet clears the mark.
+/// The SDK exposes one permanent refusal flag, without a cause.
 fn needs_request(c: &Contact) -> Option<&'static str> {
     (c.state == ContactState::Established && c.channel_broken).then_some(tr!("Needs a new request"))
 }
@@ -802,98 +928,149 @@ fn add_contact(
     state: &mut ContactsState,
     asked: &mut Vec<Command>,
 ) {
+    let held = state.held_reason();
     let Some(adding) = &mut state.adding else {
         return;
     };
-    take_scan(ui, adding);
-    suggest_names(ui, adding, wallet, asked);
-    let mut open_card: Option<String> = None;
-    let typed = ask_resolution(adding, asked);
-    let found = match &adding.resolution {
-        Some(Ok(found)) if adding.asked == typed => Some(found.clone()),
-        _ => None,
-    };
+    let snap = cx.snap;
+    let readiness = &snap.private_contacts;
+    let private = readiness.channel == ContactsChannel::Private;
+    let public = readiness.channel == ContactsChannel::Public;
+    let unsupported = private && !readiness.supported;
+    let waiting = state.flow.waiting() || state.hiding;
+    let owner = wallet.identity.as_ref().map_or("", |id| id.id.as_str());
+    let can_act = state.flow.can_act();
+    let frozen = unsupported || !can_act || waiting || readiness.unresolved;
+    let mut open_card = None;
+    let (typed, found) = add::resolved_peer(ui, adding, wallet, asked, frozen);
+    let peer = found.as_ref().map_or("", |n| n.identity_id.as_str());
+    let terms = ContactTerms::new(owner, peer, readiness.channel, None);
+    let waiting = waiting || state.refusals.waiting(owner, peer);
+    let issue = state.refusals.issue(ui, readiness, &terms);
+    let frozen = frozen
+        || matches!(
+            issue,
+            Some(PrivateContactError::PairHeld | PrivateContactError::Pending)
+        );
+    let reviewed = private::review(
+        &mut state.reviewed,
+        &mut state.flow.password,
+        &terms,
+        waiting,
+    );
     let me = wallet
         .identity
         .as_ref()
         .and_then(|i| i.name())
         .map_or_else(|| "identity".to_string(), |n| format!("@{n}"));
     let fee = wallet.fees.contact_request;
-    let waiting = state.flow.waiting() || state.hiding;
     let result = state.result.clone();
-    // The request costs credits: "password for every payment" asks for it here.
     let ask = crate::components::password_asked(cx.snap);
     // The credits as signed, read before the password borrows the flow.
     let credits = state.flow.credits(crate::components::Credits::of(wallet));
     let password = &mut state.flow.password;
     let mut send = false;
     let mut found_ready = false;
-    let shell =
-        crate::components::Dialog::titled("add-contact", "contacts", tr!("Add a contact"), 464.0)
-            .summary();
+    let shell = crate::components::Dialog::titled(
+        "add-contact",
+        if private && !unsupported {
+            "key"
+        } else {
+            "contacts"
+        },
+        tr!("Add a contact"),
+        if public {
+            464.0
+        } else {
+            private::width(ui, 500.0)
+        },
+    )
+    .close_disabled(private && waiting)
+    .summary();
     let close = shell.show(ui, a, |ui, a, part| {
-            let p = a.p;
-            // What is agreed to, pinned over the password: the write's fee and who
-            // pays it.
-            if part == Part::Summary {
+        let p = a.p;
+        // What is agreed to, pinned over the password: the write's fee and who
+        // pays it.
+        if part == Part::Summary {
+            if public {
                 add_summary(ui, a, password, fee, &me, credits);
-                return false;
+            } else if private && !unsupported {
+                private::summary(ui, a, readiness, wallet);
+                password.summary_tick(ui, &p);
             }
-            if part == Part::Footer {
-                // The footer: always in the window.
-                return add_footer(
-                    ui,
-                    a,
-                    password,
-                    AddFooter {
-                        result: &result,
-                        ask,
-                        found_ready,
-                        waiting,
-                    },
-                    &mut send,
-                );
-            }
-            ui.vertical(|ui| {
-                if let Some(id) = name_field(ui, a, adding, asked) {
-                    open_card = Some(id);
-                }
-            });
-            let ready = name_answer(ui, a, adding, &found, &typed, wallet, asked);
-            let who = found
-                .as_ref()
-                .and_then(|f| f.display.clone())
-                .unwrap_or_else(|| tr!("recipient").into());
-            info_notice(
+            return false;
+        }
+        if part == Part::Footer {
+            // The footer: always in the window.
+            return add_footer(
                 ui,
                 a,
-                &format!(
-                    tr!(
-                        "You can pay once {who} answers. The request carries a key for paying you, encrypted for the recipient; evolite notices the answer by itself while syncing."
-                    ),
-                    who = who
-                ),
+                password,
+                AddFooter {
+                    result: &result,
+                    ask,
+                    found_ready,
+                    waiting,
+                    public,
+                    unsupported,
+                    blocked: !can_act || issue.is_some(),
+                },
+                &mut send,
             );
-            reserve_notice(ui, &p, wallet);
-            // Whether the name found can be asked, for the footer's button.
-            found_ready = ready;
-            false
+        }
+        if private && !unsupported {
+            crate::components::word_chip(ui, &p, tr!("Private request"), p.text, false);
+            let explanation = tr!("Private request: nobody sees who you are or who you add. It is paid from your Private pool.");
+            notice(ui, a, "lock", p.muted, explanation);
+        }
+        ui.add_enabled_ui(!frozen, |ui| {
+            if let Some(id) = name_field(ui, a, adding, asked) {
+                open_card = Some(id);
+            }
         });
+        if unsupported {
+            return private::issue(ui, a, cx, PrivateContactError::Unsupported, Place::Add, None)
+                .close_dialog();
+        }
+        let ready = name_answer(ui, a, adding, &found, &typed, wallet, asked);
+        add::explain_request(ui, a, found.as_ref());
+        if public {
+            reserve_notice(ui, &p, wallet);
+        }
+        if private && waiting {
+            private::progress(ui, a, false);
+        } else if let Some(error) = issue {
+            let handle = found.as_ref().map(|n| format!("@{}", n.name));
+            return private::issue(ui, a, cx, error, Place::Add, handle.as_deref())
+                .close_dialog();
+        } else if let Some(reason) = &held {
+            crate::components::pending_notice(ui, a, reason);
+        }
+        // A change during this frame invalidates the previously resolved name.
+        found_ready = ready && reviewed && !state.refreshing_terms && !owner.is_empty()
+            && typed == adding.name.trim()
+            && !wallet.contacts.iter().any(|c| c.identity_id == peer);
+        false
+    });
     if let Some(id) = open_card {
         state.adding = None;
-        state.flow.password.forget();
+        state.close_confirmation();
         state.profile = Some(id);
-    } else if send {
-        if let Some(command) = state
-            .flow
-            .command(Spend::AddContact { name: typed }, ask, ())
-        {
+    } else if send && can_act && found_ready && issue.is_none() && !waiting {
+        if let Some(command) = state.flow.command(
+            Spend::AddContact {
+                name: typed,
+                terms: terms.clone(),
+            },
+            ask,
+            Some(terms),
+        ) {
             cx.send(command);
             state.result = None;
         }
     } else if close && !waiting {
         state.adding = None;
-        state.flow.password.forget();
+        state.close_confirmation();
     }
 }
 
@@ -987,12 +1164,11 @@ fn my_qr(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, open: &mut bool) {
     }
 }
 
-/// "Accept the request": what the answer makes public, before it goes (PRIV-1), and the password
-/// when the wallet asks for it for every payment: the answer costs credits. The request
-/// row has no room for either.
+/// Confirm the reply channel, its payer and the wallet password policy.
 fn accept_dialog(
     ui: &mut Ui,
     a: &mut Assets,
+    cx: &mut Ctx,
     wallet: &Wallet,
     state: &mut ContactsState,
     asked: &mut Vec<Command>,
@@ -1002,25 +1178,69 @@ fn accept_dialog(
     };
     let Some(contact) = wallet.contacts.iter().find(|c| c.identity_id == id) else {
         state.accepting = None;
+        state.close_confirmation();
         return;
     };
-    let p = a.p;
-    let who = shown_name(contact);
+    let snap = cx.snap;
+    let readiness = &snap.private_contacts;
+    let private = contact.received_privately;
+    let public = readiness.channel == ContactsChannel::Public;
+    let place = if private {
+        Place::Answer
+    } else {
+        Place::Legacy
+    };
     let waiting = state.flow.waiting() || state.hiding;
+    let answered = contact.state == ContactState::Established && !waiting;
+    if answered {
+        state.close_confirmation();
+        if private::already_answered(ui, a) {
+            state.accepting = None;
+            state.result = None;
+        }
+        return;
+    }
+    let owner = wallet.identity.as_ref().map_or("", |id| id.id.as_str());
+    let held = state.held_reason();
+    let terms = ContactTerms::new(owner, &id, readiness.channel, Some(private));
+    let waiting = waiting || state.refusals.waiting(owner, &id);
+    let issue = state.refusals.issue(ui, readiness, &terms);
+    let reviewed = private::review(
+        &mut state.reviewed,
+        &mut state.flow.password,
+        &terms,
+        waiting,
+    );
+    let short = !private && answer_short(known_credits(wallet), wallet.fees.contact_request);
+    let blocked = !state.flow.can_act()
+        || !reviewed
+        || state.refreshing_terms
+        || owner.is_empty()
+        || issue.is_some()
+        || short
+        || contact.state != ContactState::Incoming;
     let ask = state.ask;
     let mut accept = false;
-    let shell = crate::components::Dialog::titled(
+    let p = a.p;
+    let shell = Dialog::titled(
         "accept-contact",
         "contacts",
         tr!("Accept the request"),
-        440.0,
+        if public {
+            440.0
+        } else {
+            private::width(ui, 480.0)
+        },
     )
+    .close_disabled(private && waiting)
     .summary();
     let closed = shell.show(ui, a, |ui, a, part| {
-            // What is agreed to, pinned over the password: the answer's fee.
-            if part == Part::Summary {
-                kv_mono(ui, &p, tr!("A write to Platform"), &amount_as(wallet.fees.contact_request, Precision::About));
-                // П3: what the credits are now and after this answer.
+        if part == Part::Summary {
+            if private {
+                private::summary(ui, a, readiness, wallet);
+            } else {
+                let fee = amount_as(wallet.fees.contact_request, Precision::About);
+                kv_mono(ui, &p, tr!("A write to Platform"), &fee);
                 crate::components::credits_after(
                     ui,
                     a,
@@ -1028,81 +1248,75 @@ fn accept_dialog(
                     state.flow.credits(crate::components::Credits::of(wallet)),
                     crate::components::Charge::About(wallet.fees.contact_request),
                 );
-                // FR-7: the large-spend tick with what it agrees to.
-                state.flow.password.summary_tick(ui, &p);
-                return false;
             }
-            if part == Part::Footer {
-                // The footer: always in the window.
-                if let Some(Err(e)) = &state.result
-                    && !state.flow.password.is_wrong()
-                {
-                    crate::components::error_notice(
-                        ui,
-                        a,
-                        &contact_error(e),
-                        crate::text::error_details(e).as_deref(),
-                    );
-                }
-                let entered = state
-                    .flow
-                    .password
-                    .field(ui, &p, "accept-contact-password", ask);
-                public_line(
-                    ui,
-                    a,
-                    tr!(
-                        "Your answer makes you contacts: everyone can see it, and it can't be deleted. The addresses for payments between you are hidden."
-                    ),
+            state.flow.password.summary_tick(ui, &p);
+            return false;
+        }
+        if part == Part::Footer {
+            let password = &mut state.flow.password;
+            if let Some(Err(e)) = &state.result
+                && !matches!(e, CoreError::PrivateContact(reason) if *reason != PrivateContactError::Changed)
+                && !password.is_wrong()
+            {
+                let details = crate::text::error_details(e);
+                crate::components::error_notice(ui, a, &contact_error(e), details.as_deref());
+            }
+            let entered = !blocked && !waiting && password.field(ui, &p, "accept-contact-password", ask);
+            if !private {
+                let public_answer = tr!(
+                    "Your answer makes you contacts: everyone can see it, and it can't be deleted. The addresses for payments between you are hidden."
                 );
-                let short = answer_short(known_credits(wallet), wallet.fees.contact_request);
-                if short {
-                    crate::components::error_notice(
-                        ui,
-                        a,
-                        &contact_error(&CoreError::NotEnough),
-                        None,
-                    );
-                }
-                let ready = !waiting && !short && state.flow.password.ready(ask);
-                let mut close = false;
-                let pressed = DialogFooter::new(tr!("Cancel"), tr!("Accept"))
-                    .busy(waiting, tr!("Sending…"))
-                    .ready(ready)
-                    .entered(entered)
-                    .show(ui, a);
-                if pressed == Pressed::Cancel {
-                    close = true;
-                }
-                if pressed == Pressed::Action {
-                    accept = true;
-                }
-                return close;
+                public_line(ui, a, public_answer);
             }
-            ui.spacing_mut().item_spacing.y = 14.0;
-            ui.add(crate::components::text_para(
-                &p,
-                &format!(
-                    tr!("{who} becomes a contact: you can pay each other. The answer costs ≈ {fee} of the identity's credits."),
-                    who = crate::i18n::own(&who),
-                    fee = crate::format::amount(wallet.fees.contact_request)
-                ),
-                14.0,
-            ));
+            if short {
+                crate::components::error_notice(ui, a, &contact_error(&CoreError::NotEnough), None);
+            }
+            let ready = !waiting && !blocked && password.ready(ask);
+            let busy = if private {
+                tr!("Sending the answer…")
+            } else {
+                tr!("Sending…")
+            };
+            let pressed = DialogFooter::new(tr!("Cancel"), tr!("Accept"))
+                .busy(waiting, busy)
+                .ready(ready)
+                .cancel_enabled(!waiting)
+                .entered(entered)
+                .show(ui, a);
+            accept = pressed == Pressed::Action && ready;
+            return pressed == Pressed::Cancel;
+        }
+        ui.spacing_mut().item_spacing.y = 14.0;
+        let words = private::answer_terms(contact, wallet.fees.contact_request);
+        ui.add(crate::components::text_para(&p, &words, 14.0));
+        if !private {
             reserve_notice(ui, &p, wallet);
-            false
-        });
-    if accept {
-        if let Some(command) = state
-            .flow
-            .command(Spend::AcceptContact { identity_id: id }, ask, ())
-        {
+        }
+        if private && waiting {
+            private::progress(ui, a, true);
+        } else if let Some(error) = issue {
+            let handle = contact.name.as_ref().map(|name| format!("@{name}"));
+            return private::issue(ui, a, cx, error, place, handle.as_deref())
+                .close_dialog();
+        } else if let Some(reason) = &held {
+            crate::components::pending_notice(ui, a, reason);
+        }
+        false
+    });
+    if accept && !blocked && !waiting {
+        if let Some(command) = state.flow.command(
+            Spend::AcceptContact {
+                terms: terms.clone(),
+            },
+            ask,
+            Some(terms),
+        ) {
             asked.push(command);
             state.result = None;
         }
     } else if closed && !waiting {
         state.accepting = None;
-        state.flow.password.forget();
+        state.close_confirmation();
     }
 }
 
@@ -1117,15 +1331,22 @@ fn public_line(ui: &mut Ui, a: &mut Assets, text: &str) {
     });
 }
 
-/// What "Hide" does: a request is public and stays so; hiding is local (PRIV-1).
+/// The public visibility warning only applies to legacy requests.
 const HIDE_HINT: &str =
     tr!("Hides the request on this computer only. On the network it stays, visible to everyone.");
 
 /// "Hide" says what it does on hover and on keyboard focus, and the same words to a screen
 /// reader as its description.
-fn hide_hint(ui: &Ui, resp: egui::Response) -> egui::Response {
-    let words = crate::i18n::t(HIDE_HINT).into_owned();
-    let spoken = crate::i18n::spoken(HIDE_HINT);
+fn hide_hint(ui: &Ui, resp: egui::Response, private: bool) -> egui::Response {
+    let hint = if private {
+        tr!(
+            "Anyone can send you a request without your consent. “Hide” removes it from this computer only."
+        )
+    } else {
+        HIDE_HINT
+    };
+    let words = crate::i18n::t(hint).into_owned();
+    let spoken = crate::i18n::spoken(hint);
     ui.ctx()
         .accesskit_node_builder(resp.id, |node| node.set_description(spoken));
     if resp.has_focus() && !resp.hovered() {
@@ -1156,7 +1377,12 @@ fn privacy_link(ui: &mut Ui, a: &mut Assets, state: &mut ContactsState) {
 /// "Contact privacy": what DashPay makes public and what it keeps hidden, as verified in
 /// docs/analysis/dashpay-privacy-2026-11-07.md. «Got it», the cross or Escape close it, and the
 /// focus goes back to the link.
-fn privacy_dialog(ui: &mut Ui, a: &mut Assets, state: &mut ContactsState) {
+fn privacy_dialog(
+    ui: &mut Ui,
+    a: &mut Assets,
+    state: &mut ContactsState,
+    channel: ContactsChannel,
+) {
     if !state.privacy {
         return;
     }
@@ -1177,34 +1403,59 @@ fn privacy_dialog(ui: &mut Ui, a: &mut Assets, state: &mut ContactsState) {
             "The payment keys are encrypted, and each payment goes to a new address: the requests do not link the payments. Blockchain analysis may still link them."
         ),
     ];
-    let closed = Dialog::titled("contacts-privacy", "info", tr!("Contact privacy"), 520.0).show(
-        ui,
-        a,
-        |ui, a, part| {
-            let p = a.p;
-            if part == Part::Footer {
-                // The footer: always in the window.
-                let mut close = false;
-                button_row(ui, |ui| {
-                    if button(ui, a, tr!("Got it"), ButtonKind::Primary, None).clicked() {
-                        close = true;
-                    }
-                });
-                return close;
-            }
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 10.0;
-                for point in POINTS {
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.label(muted_txt(&p, "•", 14.0));
-                        ui.add(crate::components::text_para(&p, point, 14.0).line_height(20.0));
-                    });
+    let private = [
+        tr!(
+            "New requests on this network are private: only you and the person you add see who you are and that you exchanged requests. They are paid from your Private pool."
+        ),
+        tr!(
+            "Old public requests and contacts stay visible to everyone, forever: who, to whom and when. They can't be deleted or withdrawn."
+        ),
+        POINTS[2],
+        POINTS[3],
+        POINTS[4],
+        tr!(
+            "Backup does not include private contact sync data or pending private payments. After restoring, let private sync finish before sending a new request."
+        ),
+    ];
+    let points: &[&str] = match channel {
+        ContactsChannel::Private => &private,
+        ContactsChannel::Public => &POINTS,
+        ContactsChannel::Unknown => &POINTS[2..],
+    };
+    let closed = Dialog::titled(
+        "contacts-privacy",
+        "info",
+        tr!("Contact privacy"),
+        if channel == ContactsChannel::Public {
+            520.0
+        } else {
+            private::width(ui, 560.0)
+        },
+    )
+    .show(ui, a, |ui, a, part| {
+        let p = a.p;
+        if part == Part::Footer {
+            // The footer: always in the window.
+            let mut close = false;
+            button_row(ui, |ui| {
+                if button(ui, a, tr!("Got it"), ButtonKind::Primary, None).clicked() {
+                    close = true;
                 }
             });
-            false
-        },
-    );
+            return close;
+        }
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            for &point in points {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.label(muted_txt(&p, "•", 14.0));
+                    ui.add(crate::components::text_para(&p, point, 14.0).line_height(20.0));
+                });
+            }
+        });
+        false
+    });
     if closed {
         state.privacy = false;
         state.privacy_closed = true;
@@ -1310,9 +1561,18 @@ fn reserve_notice(ui: &mut Ui, p: &crate::theme::Palette, wallet: &Wallet) {
     }
 }
 
+pub(crate) fn payment_problem(c: &Contact) -> Option<String> {
+    private::channel_problem(c)
+}
+
+pub(crate) fn private_error(error: PrivateContactError) -> String {
+    private::issue_text(error, Place::List, None)
+}
+
 /// Why a contact action did not happen, in words.
 pub fn contact_error(e: &CoreError) -> String {
     match e {
+        CoreError::PrivateContact(error) => private_error(*error),
         CoreError::NotAvailable(why) => format!("{why}."),
         CoreError::NotSynced => {
             tr!("Wait for the sync: the masternode lists and the identity are needed.").into()
@@ -1342,7 +1602,12 @@ impl crate::screen_state::ScreenState for ContactsState {
     fn forget(&mut self, why: crate::screen_state::Why) {
         match why {
             crate::screen_state::Why::WalletSwitch => *self = Self::default(),
-            _ => self.on_lock(),
+            crate::screen_state::Why::IdentitySwitch => {
+                let refusals = std::mem::take(&mut self.refusals);
+                self.on_lock();
+                self.refusals = refusals;
+            }
+            crate::screen_state::Why::Lock => self.on_lock(),
         }
     }
 }

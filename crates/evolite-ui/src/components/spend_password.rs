@@ -453,9 +453,22 @@ mod tests {
             },
             Spend::Unshield { amount: 1 },
             Spend::TopUpFromPool { amount: 1 },
-            Spend::AddContact { name: "a".into() },
+            Spend::AddContact {
+                name: "a".into(),
+                terms: evolite_api::ContactTerms::new(
+                    "owner",
+                    "a",
+                    evolite_api::ContactsChannel::Public,
+                    None,
+                ),
+            },
             Spend::AcceptContact {
-                identity_id: "a".into(),
+                terms: evolite_api::ContactTerms::new(
+                    "owner",
+                    "a",
+                    evolite_api::ContactsChannel::Public,
+                    Some(false),
+                ),
             },
             Spend::SaveProfile {
                 display: "a".into(),

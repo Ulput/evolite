@@ -164,6 +164,7 @@ const DEMO_CHECK: [(usize, [&str; 3], usize); 4] = [
 
 mod answers;
 mod budget_demo;
+mod contacts;
 mod demo;
 pub mod scenario;
 /// (Г): the 300 coins of the many-coins presets.
@@ -435,9 +436,20 @@ impl Mock {
             // Hiding is a choice kept on this computer: the mock can do it.
             Command::HideRequest { identity_id } => {
                 if let Some(wallet) = &mut self.snapshot.wallet {
-                    wallet.contacts.retain(|c| {
-                        !(c.identity_id == identity_id && c.state == ContactState::Incoming)
-                    });
+                    if let Some(index) = wallet.contacts.iter().position(|c| {
+                        c.identity_id == identity_id && c.state == ContactState::Incoming
+                    }) {
+                        let handle = wallet.contacts.remove(index).handle();
+                        for line in &mut wallet.activity {
+                            if let ActivityKind::ContactRequestIn { from, state, .. } =
+                                &mut line.kind
+                                && *from == handle
+                                && *state == RequestState::Waiting
+                            {
+                                *state = RequestState::Hidden;
+                            }
+                        }
+                    }
                     changed = true;
                 }
                 Event::Done {
@@ -1073,6 +1085,10 @@ impl Mock {
             },
             // The demo identity is always found.
             Command::FindIdentities => return changed,
+            Command::RefreshContacts => {
+                contacts::refresh(&mut self.snapshot);
+                return true;
+            }
             // П1: the demo's credits are as Platform has them.
             Command::ReadAllCredits => return changed,
             // An id of 43–44 base58 characters is kept, as the real core keeps a
@@ -1471,6 +1487,8 @@ impl Mock {
                                 ..
                             } | Event::Done {
                                 what: DoneWhat::Identity
+                                    | DoneWhat::Contact
+                                    | DoneWhat::ContactAlreadyAnswered
                                     | DoneWhat::BudgetProposal
                                     | DoneWhat::App
                                     | DoneWhat::Disconnect
@@ -2490,6 +2508,9 @@ impl Mock {
             return op.refused(CoreError::Unclear);
         }
         let why = match op {
+            Spend::AddContact { .. } | Spend::AcceptContact { .. } => {
+                return self.contact_spend(op);
+            }
             Spend::CreateBudgetProposal { draft, ticket } => {
                 return self.create_budget_proposal(draft, &ticket);
             }
@@ -3862,6 +3883,7 @@ mod tests {
             reward_history: Default::default(),
             platform_finish: None,
             snapshot: Snapshot {
+                private_contacts: Default::default(),
                 network: evolite_common::network::current(),
                 core_budget: Default::default(),
                 sync: synced(),
@@ -4792,9 +4814,20 @@ mod tests {
             Spend::TopUpFromPool { amount: 1 },
             Spend::AddContact {
                 name: "alice".into(),
+                terms: evolite_api::ContactTerms::new(
+                    "owner",
+                    "alice",
+                    evolite_api::ContactsChannel::Public,
+                    None,
+                ),
             },
             Spend::AcceptContact {
-                identity_id: "x".into(),
+                terms: evolite_api::ContactTerms::new(
+                    "owner",
+                    "x",
+                    evolite_api::ContactsChannel::Public,
+                    Some(false),
+                ),
             },
             Spend::SaveProfile {
                 display: String::new(),
@@ -4975,6 +5008,154 @@ mod tests {
             &tx,
         );
         assert!(matches!(rx.recv().unwrap(), Event::Done { result: Ok(()), .. }) && !on(&m));
+    }
+
+    #[test]
+    fn private_contact_changed_terms_refuse_dispatch_without_any_write_or_charge() {
+        let (mut model, _tx, _rx) = mock();
+        model.scenario.state = &[scenario::State::Contacts(scenario::ContactFixture::Mixed)];
+        model.snapshot = model.scenario.snapshot(now());
+        let before = model.snapshot.wallet.clone().unwrap();
+        let owner = &before.identity.as_ref().unwrap().id;
+        let peer = answers::resolve("carol", &before.contacts)
+            .unwrap()
+            .identity_id;
+        let mut refused = |op| {
+            assert!(matches!(
+                model.spend(op),
+                Event::Done {
+                    what: DoneWhat::Contact,
+                    result: Err(CoreError::PrivateContact(PrivateContactError::Changed)),
+                    ..
+                }
+            ));
+            let after = model.snapshot.wallet.as_ref().unwrap();
+            assert_eq!(after.contacts, before.contacts);
+            assert_eq!(after.activity, before.activity);
+            assert_eq!(after.balances.shielded, before.balances.shielded);
+            assert_eq!(after.balances.credits, before.balances.credits);
+        };
+        use ContactsChannel::{Private, Public};
+        for terms in [
+            ContactTerms::new(owner, &peer, Public, None),
+            ContactTerms::new("other", &peer, Private, None),
+            ContactTerms::new(owner, "previous-DPNS-owner", Private, None),
+            ContactTerms {
+                payer: ContactPayer::IdentityCredits,
+                ..ContactTerms::new(owner, &peer, Private, None)
+            },
+        ] {
+            refused(Spend::AddContact {
+                name: "carol".into(),
+                terms,
+            });
+        }
+        for private in [true, false] {
+            let actual = before
+                .contacts
+                .iter()
+                .find(|c| c.state == ContactState::Incoming && c.received_privately == private)
+                .unwrap();
+            for terms in [
+                ContactTerms::new(owner, &actual.identity_id, Private, Some(!private)),
+                ContactTerms::new("other", &actual.identity_id, Private, Some(private)),
+                ContactTerms::new(owner, &actual.identity_id, Public, Some(private)),
+            ] {
+                refused(Spend::AcceptContact { terms });
+            }
+        }
+    }
+
+    #[test]
+    fn private_contact_answer_is_paid_once_and_hiding_preserves_history() {
+        let (mut model, tx, _rx) = mock();
+        model.scenario.state = &[scenario::State::Contacts(scenario::ContactFixture::Mixed)];
+        model.snapshot = model.scenario.snapshot(now());
+        let wallet = model.snapshot.wallet.as_ref().unwrap();
+        let incoming = |name| {
+            wallet
+                .contacts
+                .iter()
+                .find(|c| c.name.as_deref() == Some(name) && c.state == ContactState::Incoming)
+                .unwrap()
+                .identity_id
+                .clone()
+        };
+        let accept = Spend::AcceptContact {
+            terms: ContactTerms::new(
+                &wallet.identity.as_ref().unwrap().id,
+                &incoming("bob"),
+                ContactsChannel::Private,
+                Some(true),
+            ),
+        };
+        let hide = Command::HideRequest {
+            identity_id: incoming("alina"),
+        };
+        let before = wallet.balances.clone();
+        assert!(matches!(
+            model.spend(accept.clone()),
+            Event::Done {
+                what: DoneWhat::Contact,
+                result: Ok(()),
+                ..
+            }
+        ));
+        assert!(matches!(
+            model.spend(accept),
+            Event::Done {
+                what: DoneWhat::ContactAlreadyAnswered,
+                result: Ok(()),
+                ..
+            }
+        ));
+        model.handle(hide, &tx);
+        let wallet = model.snapshot.wallet.as_ref().unwrap();
+        assert_eq!(wallet.balances.shielded, before.shielded - 420);
+        assert_eq!(wallet.balances.credits, before.credits);
+        assert!(
+            !wallet
+                .contacts
+                .iter()
+                .any(|c| c.name.as_deref() == Some("alina"))
+        );
+        assert!(wallet.activity.iter().any(|line| matches!(&line.kind,
+            ActivityKind::ContactRequestIn { state: RequestState::Hidden, from, .. }
+                if from.contains("alina"))));
+    }
+
+    #[test]
+    fn private_contact_retry_only_refreshes_readiness() {
+        let (mut model, tx, _rx) = mock();
+        model.scenario.state = &[scenario::State::Contacts(
+            scenario::ContactFixture::Unresolved,
+        )];
+        model.snapshot = model.scenario.snapshot(now());
+        let before = model.snapshot.wallet.clone().unwrap();
+        assert!(matches!(
+            model.spend(Spend::AddContact {
+                name: "carol".into(),
+                terms: ContactTerms::new(
+                    &before.identity.as_ref().unwrap().id,
+                    &answers::resolve("carol", &before.contacts)
+                        .unwrap()
+                        .identity_id,
+                    ContactsChannel::Private,
+                    None
+                )
+            }),
+            Event::Done {
+                result: Err(CoreError::PrivateContact(PrivateContactError::Unresolved)),
+                ..
+            }
+        ));
+        model.handle(Command::RefreshContacts, &tx);
+        assert!(model.snapshot.private_contacts.check("", true).is_ok());
+        let wallet = model.snapshot.wallet.as_ref().unwrap();
+        assert_eq!(wallet.balances.shielded, before.balances.shielded);
+        assert_eq!(wallet.balances.credits, before.balances.credits);
+        assert_eq!(wallet.contacts, before.contacts);
+        assert_eq!(wallet.activity, before.activity);
     }
 
     #[test]

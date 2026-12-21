@@ -1013,12 +1013,25 @@ fn the_price_on_record_is_the_one_the_send_form_shows() {
     // The forms that read a field or a `Fees` method directly: `contacts`, `identity/mod`,
     // `identity/add_name`, and `identity/top_up`, whose fee of the lock is `core_payment`.
     assert_eq!(
-        price(&Spend::AddContact { name: "b".into() }),
+        price(&Spend::AddContact {
+            name: "b".into(),
+            terms: evolite_api::ContactTerms::new(
+                "owner",
+                "b",
+                evolite_api::ContactsChannel::Public,
+                None
+            )
+        }),
         fees.contact_request
     );
     assert_eq!(
         price(&Spend::AcceptContact {
-            identity_id: "i".into()
+            terms: evolite_api::ContactTerms::new(
+                "owner",
+                "i",
+                evolite_api::ContactsChannel::Public,
+                Some(false)
+            )
         }),
         fees.contact_request
     );

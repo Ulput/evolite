@@ -306,7 +306,10 @@ impl Real {
         // The background tasks holding the keys or the seed end now, not when their pass
         // does; what they marked as under way is set back for the next unlock.
         let cut = self.keyed_tasks.cut();
-        if cut.contains(&super::keyed::POOL) {
+        let pool_cut = cut.contains(&super::keyed::POOL);
+        self.private_sync = self.private_sync.after_lock(pool_cut);
+        self.contact_channel = ContactsChannel::Unknown;
+        if pool_cut {
             *self.pool_wallet.lock().unwrap_or_else(|e| e.into_inner()) = None;
         }
         if cut.contains(&super::keyed::CONTACT_ACCOUNTS) {

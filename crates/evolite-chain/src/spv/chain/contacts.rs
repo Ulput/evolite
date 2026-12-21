@@ -2,6 +2,9 @@
 
 use super::*;
 
+mod requests;
+pub use requests::*;
+
 /// What [`Chain::scan_dashpay`] found for a phrase.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DashPayFound {
@@ -212,19 +215,19 @@ impl Chain {
         Ok(names.into_iter().next().map(|n| n.label))
     }
 
-    /// Where `to` stands among the contacts of the identity a request goes from (the shown one,
-    /// as [`Self::add_contact`] signs), read from platform-wallet now: the last snapshot may
-    /// still be of the identity shown before "Act as". With the identity it goes from.
+    /// Recheck the pinned identity after resolving a name. A choice change
+    /// must never switch the signer or the contact list used for deduplication.
     pub async fn contact_standing(
         wallet: &PlatformWallet,
+        me: &Identifier,
         to: &Identifier,
-    ) -> Result<(Identifier, Option<evolite_api::ContactState>), String> {
+    ) -> Result<Option<evolite_api::ContactState>, ContactError> {
         let state = wallet.state().await;
-        let mine = of_wallet(&state.identity_manager, wallet.wallet_id())
-            .filter_map(|m| Some((m.identity_index?, m)));
-        let (_, managed) =
-            shown_of(wallet.wallet_id(), mine).ok_or(tr!("The wallet has no identity"))?;
-        Ok((managed.identity.id(), dashpay::standing(managed, to)))
+        let owner = state
+            .identity_manager
+            .managed_identity(me)
+            .ok_or(evolite_api::PrivateContactError::KeysMissing)?;
+        Ok(dashpay::standing(owner, to))
     }
 
     /// When platform-wallet's DashPay sync last finished a pass (unix seconds); `None` before
@@ -237,20 +240,24 @@ impl Chain {
             .last_sync_unix_seconds()
     }
 
-    /// Sends our DashPay contact request to `to`: an encrypted key to pay us with, signed by
-    /// the keys of `from` — the identity [`Self::contact_standing`] checked it as, not whichever
-    /// is shown by now.
-    pub async fn add_contact(
+    /// Credit-paid key rotation only. The SDK claims the pair and rejects both
+    /// reserved payments and existing private relationships before publishing.
+    pub async fn resend_contact(
         &self,
         wallet: &PlatformWallet,
         keys: &key_wallet::Wallet,
         from: &Identifier,
         to: Identifier,
-    ) -> Result<(), String> {
-        let (from, signer) = Self::signing(wallet, keys, from).await?;
+    ) -> Result<(), ContactError> {
+        let (from, signer) = Self::signing(wallet, keys, from)
+            .await
+            .map_err(ContactError::Public)?;
         #[cfg(feature = "credit-demo")]
         if let Some(demo) = &self.demo {
-            return demo.add_contact(wallet, &from.id(), to).await;
+            return demo
+                .add_contact(wallet, &from.id(), to)
+                .await
+                .map_err(ContactError::Public);
         }
         let crypto = dashpay::SeedCrypto(keys.clone());
         wallet
@@ -266,38 +273,7 @@ impl Chain {
             )
             .await
             .map(|_| ())
-            .map_err(|e| e.to_string())
-    }
-
-    /// Answers `from`'s request with ours: the contact is made.
-    pub async fn accept_contact(
-        &self,
-        wallet: &PlatformWallet,
-        keys: &key_wallet::Wallet,
-        me: &Identifier,
-        from: Identifier,
-    ) -> Result<(), String> {
-        let (me, signer) = Self::signing(wallet, keys, me).await?;
-        #[cfg(feature = "credit-demo")]
-        if let Some(demo) = &self.demo {
-            return demo.accept_contact(wallet, &me.id(), from).await;
-        }
-        let request = {
-            let state = wallet.state().await;
-            state
-                .identity_manager
-                .managed_identity(&me.id())
-                .and_then(|m| m.dashpay().incoming_contact_requests().get(&from).cloned())
-                .ok_or(tr!("There is no request from this identity"))?
-        };
-        let crypto = dashpay::SeedCrypto(keys.clone());
-        wallet
-            .identity()
-            .dashpay()
-            .accept_contact_request_with_external_signer(&request, &signer, &crypto)
-            .await
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(requests::resend_error)
     }
 
     /// Stops showing `from`'s requests (kept in the store on this computer, nothing is written

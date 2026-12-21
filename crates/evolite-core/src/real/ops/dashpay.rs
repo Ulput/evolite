@@ -22,156 +22,142 @@ impl Real {
         Ok((open.id, keys))
     }
 
-    /// Sends our contact request to the owner of `name`, in the background; the answer is
-    /// `Done { what: DoneWhat::Contact }`. Not again to someone we already asked or who is a contact:
-    /// platform-wallet would write a new request (a key rotation), paid in credits, for nothing.
-    pub(in crate::real) fn add_contact(&self, name: &str) -> Result<(), CoreError> {
-        let label = dpns::label(name)?;
-        let (id, keys) = self.dashpay_ready()?;
-        // Condition 5: a request sent again by this identity may
-        // still land; another one now would race it for the identity's nonce.
-        if let Some(shown) = self.shown_now(id)
-            && self
-                .unclear
-                .requests_on_their_way(&shown.to_string(Encoding::Base58))
-        {
-            return Err(super::resend::request_on_its_way());
+    pub(in crate::real) fn add_contact(
+        &self,
+        name: &str,
+        terms: ContactTerms,
+    ) -> Result<(), CoreError> {
+        self.request(ContactAction::Add(dpns::label(name)?), terms)
+    }
+
+    pub(in crate::real) fn contact_job(&self, job: ContactJob) -> Result<(), CoreError> {
+        let identity_id = match &job {
+            ContactJob::Accept(terms) => &terms.peer,
+            ContactJob::Hide(id) => id,
+        };
+        let peer = Identifier::from_string(identity_id, Encoding::Base58)
+            .map_err(|_| CoreError::NameNotFound)?;
+        if let ContactJob::Accept(terms) = job {
+            let contact = self
+                .contacts
+                .iter()
+                .find(|c| c.identity_id == terms.peer)
+                .filter(|c| c.state != ContactState::Outgoing)
+                .ok_or(CoreError::PrivateContact(PrivateContactError::Changed))?;
+            return self.request(
+                ContactAction::Accept {
+                    peer,
+                    handle: contact.handle(),
+                    private: contact.received_privately,
+                },
+                terms,
+            );
         }
+        let (id, _) = self.dashpay_ready()?;
         let chain = self.chain.clone();
+        let hidden = self.hidden.clone();
         let refresh = self.refresher();
-        let journal = self.journal.clone();
-        let unclear = self.unclear.clone();
-        self.answer_later("task:add_contact", async move {
-            let result =
-                async {
-                    let wallet = loaded(&chain, &id).await?;
-                    let asked = label.clone();
-                    let to = match super::names::within(&chain, |c| async move {
-                        c.resolve_name(&asked).await
-                    })
+        self.answer_later("task:contact_job", async move {
+            let result = async {
+                let wallet = loaded(&chain, &id).await?;
+                // Kept outside the store too: a resync removes the store.
+                hidden
+                    .add(&b58(&peer))
+                    .map_err(|e| CoreError::Failed(e.to_string()))?;
+                chain
+                    .hide_request(&wallet, peer)
                     .await
-                    {
-                        Ok(Some(to)) => to,
-                        Ok(None) => return Err(CoreError::NameNotFound),
-                        Err(e) => return Err(read_failure(e)),
-                    };
-                    let to = Identifier::from_string(&to, Encoding::Base58)
-                        .map_err(|e| CoreError::Failed(e.to_string()))?;
-                    // By platform-wallet's state of the identity the request goes from, now: the
-                    // snapshot may be of the one shown before "Act as", and a repeat is paid.
-                    let (from, standing) = Chain::contact_standing(&wallet, &to)
-                        .await
-                        .map_err(CoreError::Failed)?;
-                    if let Some(why) = repeat_request(standing, &label) {
-                        return Err(CoreError::NotAvailable(why));
-                    }
-                    // «not asked yet» is the store, filled from reads: a request not
-                    // known to have gone through may still land, and a repeat is a paid key
-                    // rotation.
-                    // As the resend's guard: any request of this identity.
-                    let me = b58(&from);
-                    if unclear.requests_on_their_way(&me) {
-                        return Err(super::resend::request_on_its_way());
-                    }
-                    // Checked, signed, paid and keyed as that one identity, whatever "Act as"
-                    // shows meanwhile.
-                    let before = chain.identity_credits(&wallet, &from, false).await;
-                    if let Err(e) = chain.add_contact(&wallet, &keys, &from, to).await {
-                        return Err(contact_not_seen(&unclear, e, me, before));
-                    }
-                    // Keyed as the read of Platform keys it: one line, not two.
-                    let after = chain.identity_credits(&wallet, &from, true).await;
-                    let (spent, known) = write_cost(before, after);
-                    journal.add(costed(
-                        platform_history::sent_request(&from, &to, &label, now(), spent),
-                        known,
-                    ));
-                    Ok(())
-                }
-                .await;
-            refresh();
-            Event::Done {
-                what: DoneWhat::Contact,
-                result,
-                ask: None,
+                    .map_err(dashpay_failure)
             }
+            .await;
+            refresh();
+            contact_answer(result.map(|()| DoneWhat::Contact))
         });
         Ok(())
     }
 
-    /// Accepts or hides the request from `identity_id`, in the background.
-    pub(in crate::real) fn contact_job(
-        &self,
-        identity_id: &str,
-        job: ContactJob,
-    ) -> Result<(), CoreError> {
-        let from = Identifier::from_string(identity_id, Encoding::Base58)
-            .map_err(|e| CoreError::Failed(e.to_string()))?;
-        let (id, keys) = self.dashpay_ready()?;
-        let chain = self.chain.clone();
-        let refresh = self.refresher();
-        let journal = self.journal.clone();
-        let hidden = self.hidden.clone();
-        let unclear = self.unclear.clone();
-        let sender = identity_id.to_owned();
-        // Accepting writes our request back: the history names whom.
-        let who = self
-            .contacts
-            .iter()
-            .find(|c| c.identity_id == identity_id)
-            .map(Contact::handle)
-            .unwrap_or_else(|| identity_id.to_owned());
-        // The identity the screen shows when the command comes: the task checks, pays
-        // and signs as it even if the choice moves while it runs, and refuses if it is gone.
-        let pinned = self.shown_now(id);
-        self.answer_later("task:contact_job", async move {
-            let result =
-                async {
-                    let wallet = loaded(&chain, &id).await?;
-                    match job {
-                        ContactJob::Accept => {
-                            let (_, me) = pinned_acting(&wallet, pinned).await.ok_or(
-                                CoreError::NotAvailable(tr!("The wallet has no identity").into()),
-                            )?;
-                            // Accepting writes our request back — as a request.
-                            let mine = b58(&me);
-                            if unclear.requests_on_their_way(&mine) {
-                                return Err(super::resend::request_on_its_way());
-                            }
-                            let before = chain.identity_credits(&wallet, &me, false).await;
-                            if let Err(e) = chain.accept_contact(&wallet, &keys, &me, from).await {
-                                return Err(contact_not_seen(&unclear, e, mine, before));
-                            }
-                            let after = chain.identity_credits(&wallet, &me, true).await;
-                            let (spent, known) = write_cost(before, after);
-                            // Keyed as the read of Platform keys our request back, so the
-                            // two are one line.
-                            journal.add(costed(
-                                platform_history::accepted_request(&me, &from, &who, now(), spent),
-                                known,
-                            ));
-                            Ok(())
-                        }
-                        ContactJob::Hide => {
-                            // Kept outside the store too: a resync removes the store.
-                            hidden
-                                .add(&sender)
-                                .map_err(|e| CoreError::Failed(e.to_string()))?;
-                            chain
-                                .hide_request(&wallet, from)
-                                .await
-                                .map_err(dashpay_failure)
-                        }
-                    }
-                }
-                .await;
-            refresh();
-            Event::Done {
-                what: DoneWhat::Contact,
-                result,
-                ask: None,
+    /// The credit fee table cannot estimate an Orchard payment. Even a refused
+    /// write must not create a diagnostic identity-credit quote for it.
+    pub(in crate::real) fn has_price_quote(&self, op: &Spend) -> bool {
+        match op {
+            Spend::AddContact { terms, .. } => {
+                self.contact_channel == ContactsChannel::Public
+                    && terms.channel == self.contact_channel
+                    && terms.payer == ContactPayer::IdentityCredits
             }
-        });
+            Spend::AcceptContact { terms } => {
+                self.contact_channel != ContactsChannel::Unknown
+                    && terms.channel == self.contact_channel
+                    && terms.payer == ContactPayer::IdentityCredits
+                    && self
+                        .contacts
+                        .iter()
+                        .any(|c| c.identity_id == terms.peer && !c.received_privately)
+            }
+            _ => true,
+        }
+    }
+
+    /// The reviewed payment source and acting identity are fixed before name resolution.
+    fn request(&self, action: ContactAction, terms: ContactTerms) -> Result<(), CoreError> {
+        let (id, keys) = self.dashpay_ready()?;
+        let pinned = self.shown_now(id).ok_or(CoreError::NotSynced)?;
+        let channel = self.contact_channel;
+        let private = action
+            .reviewed_payment(&terms, &b58(&pinned), channel)
+            .map_err(CoreError::PrivateContact)?;
+        if self.unclear.requests_on_their_way(&b58(&pinned)) {
+            return Err(super::resend::request_on_its_way());
+        }
+        let seed = if private {
+            if !cfg!(feature = "pool") {
+                return Err(CoreError::PrivateContact(PrivateContactError::Unsupported));
+            }
+            let seed = self
+                .unlocked
+                .as_ref()
+                .and_then(|open| open.seed.as_ref())
+                .ok_or(CoreError::PrivateContact(PrivateContactError::KeysMissing))?;
+            self.claim_pool_operation()?;
+            Some(Arc::downgrade(seed))
+        } else {
+            None
+        };
+        let request = Request {
+            terms,
+            chain: self.chain.clone(),
+            id,
+            keys,
+            pinned,
+            channel,
+            seed,
+            locked: self.vote_lock.subscribe(),
+            sync: self.private_sync.clone(),
+            unclear: self.unclear.clone(),
+            journal: self.journal.clone(),
+        };
+        let refresh = self.refresher();
+        let job = async move {
+            let sync = request.sync.clone();
+            let peer = request.terms.peer.clone();
+            let result = request.send(action).await;
+            if matches!(
+                result,
+                Err(CoreError::PrivateContact(
+                    PrivateContactError::Pending | PrivateContactError::PairHeld
+                ))
+            ) && let Ok(peer) = Identifier::from_string(&peer, Encoding::Base58)
+            {
+                sync.recheck(pinned, peer);
+            }
+            refresh();
+            result
+        };
+        if private {
+            self.pool_job("private_contact", job, contact_answer);
+        } else {
+            self.answer_later("task:contact_job", async move { contact_answer(job.await) });
+        }
         Ok(())
     }
 
@@ -325,10 +311,18 @@ impl Real {
         let busy = self.contact_accounts_busy.clone();
         let dirty = self.dirty.clone();
         let wake = self.wake.clone();
-        // Contacts: the build, not the pause before a retry.
+        // Claim the due private pass before the public sweep and account drain.
+        // A pool that cannot be read must not stop legacy accounts being built.
+        let scan = self.private_sync.start(id, self.contact_channel);
         let working = self.work(PlatformWork::Contacts);
         let task = tokio::spawn(async move {
-            let accounts = match chain.wallet(&id).await {
+            let wallet = chain.wallet(&id).await;
+            if let Some(scan) = scan {
+                scan.run(&chain, wallet.as_deref(), &keys).await;
+                dirty.store(true, Ordering::Relaxed);
+                wake();
+            }
+            let accounts = match wallet {
                 Some(wallet) => chain.build_contact_accounts(&wallet, &keys).await.ok(),
                 None => None,
             };
@@ -474,9 +468,226 @@ impl NameBatch {
     }
 }
 
-/// Why a contact request to `@label` would only repeat one already made, by where its owner
-/// stands among our contacts; `None`: send it. A request from them is answered with ours, so it
-/// is no reason to hold back.
+enum ContactAction {
+    Add(String),
+    Accept {
+        peer: Identifier,
+        handle: String,
+        private: bool,
+    },
+}
+
+impl ContactAction {
+    fn reviewed_payment(
+        &self,
+        terms: &ContactTerms,
+        owner: &str,
+        channel: ContactsChannel,
+    ) -> Result<bool, PrivateContactError> {
+        match self {
+            // DPNS must still resolve to this peer before any write.
+            Self::Add(_) => terms.verify(owner, &terms.peer, channel, None)?,
+            Self::Accept { peer, private, .. } => {
+                terms.verify(owner, &b58(peer), channel, Some(*private))?
+            }
+        }
+        let private = self.private_payment(channel)?;
+        if private != (terms.payer == ContactPayer::PrivatePool) {
+            return Err(PrivateContactError::Changed);
+        }
+        Ok(private)
+    }
+
+    fn private_payment(&self, channel: ContactsChannel) -> Result<bool, PrivateContactError> {
+        match (channel, self) {
+            (ContactsChannel::Unknown, _) => Err(PrivateContactError::Network),
+            (ContactsChannel::Public, Self::Accept { private: true, .. }) => {
+                Err(PrivateContactError::NeedsPrivateReply)
+            }
+            (ContactsChannel::Public, _) => Ok(false),
+            (ContactsChannel::Private, Self::Add(_)) => Ok(true),
+            (ContactsChannel::Private, Self::Accept { private, .. }) => Ok(*private),
+        }
+    }
+
+    async fn resolve(&self, chain: &Arc<Chain>) -> Result<Identifier, CoreError> {
+        let label = match self {
+            Self::Accept { peer, .. } => return Ok(*peer),
+            Self::Add(label) => label.clone(),
+        };
+        let to = super::names::within(chain, |c| async move { c.resolve_name(&label).await })
+            .await
+            .map_err(read_failure)?
+            .ok_or(CoreError::NameNotFound)?;
+        Identifier::from_string(&to, Encoding::Base58).map_err(|_| CoreError::NameNotFound)
+    }
+}
+
+fn contact_answer(result: Result<DoneWhat, CoreError>) -> Event {
+    Event::Done {
+        what: result.as_ref().copied().unwrap_or(DoneWhat::Contact),
+        result: result.map(|_| ()),
+        ask: None,
+    }
+}
+
+struct Request {
+    terms: ContactTerms,
+    chain: Arc<Chain>,
+    id: WalletId,
+    keys: key_wallet::Wallet,
+    pinned: Identifier,
+    channel: ContactsChannel,
+    // A name lookup must not keep the seed alive after a lock.
+    seed: Option<std::sync::Weak<Seed>>,
+    locked: watch::Receiver<()>,
+    sync: super::private_contacts::ContactSync,
+    unclear: sent::Unclear,
+    journal: Arc<journal::Journal>,
+}
+
+impl Request {
+    async fn send(self, action: ContactAction) -> Result<DoneWhat, CoreError> {
+        let wallet = loaded(&self.chain, &self.id).await?;
+        let other = action.resolve(&self.chain).await?;
+        if b58(&other) != self.terms.peer {
+            return Err(CoreError::PrivateContact(PrivateContactError::Changed));
+        }
+        let (me, from) = pinned_acting(&wallet, Some(self.pinned))
+            .await
+            .ok_or(CoreError::NotSynced)?;
+        if let ContactAction::Add(label) = &action {
+            let standing = Chain::contact_standing(&wallet, &from, &other)
+                .await
+                .map_err(private_failure)?;
+            if let Some(why) = repeat_request(standing, label) {
+                return Err(CoreError::NotAvailable(why));
+            }
+        }
+        if self.unclear.requests_on_their_way(&me) {
+            return Err(super::resend::request_on_its_way());
+        }
+        let private = self.seed.is_some();
+        if self.channel == ContactsChannel::Private {
+            let mut ready = self.chain.private_contact_readiness(&wallet, &from).await;
+            self.sync.apply(&from, &mut ready);
+            if ready.channel != self.channel {
+                return Err(CoreError::PrivateContact(PrivateContactError::Network));
+            }
+            self.chain
+                .check_contact_pair(&wallet, &from, &other, &ready, private)
+                .await
+                .map_err(CoreError::PrivateContact)?;
+        }
+        let before = if private {
+            None
+        } else {
+            self.chain.identity_credits(&wallet, &from, false).await
+        };
+        let result = {
+            // Another task can still have a strong seed reference after lock.
+            // A lookup that outlived its session must not start a payment.
+            if !matches!(self.locked.has_changed(), Ok(false)) {
+                return Err(CoreError::NotSynced);
+            }
+            let provide = || {
+                if !matches!(self.locked.has_changed(), Ok(false)) {
+                    return None;
+                }
+                Some(chain::ContactSeed(self.seed.as_ref()?.upgrade()?))
+            };
+            let approval = chain::ContactApproval {
+                expected: self.channel,
+                locked: &self.locked,
+                seed: private.then_some(&provide as chain::ContactSeedProvider<'_>),
+            };
+            match &action {
+                ContactAction::Add(_) => {
+                    self.chain
+                        .add_contact(&wallet, &self.keys, approval, &from, other)
+                        .await
+                }
+                ContactAction::Accept { .. } => {
+                    self.chain
+                        .accept_contact(&wallet, &self.keys, approval, &from, other)
+                        .await
+                }
+            }
+        };
+        let write = contact_outcome(result, private, |error| {
+            contact_not_seen(&self.unclear, error, me, before)
+        })?;
+        let entry = match write {
+            chain::ContactWrite::Private => {
+                let handle = match &action {
+                    ContactAction::Add(label) => format!("@{label}"),
+                    ContactAction::Accept { handle, .. } => handle.clone(),
+                };
+                platform_history::private_request(
+                    &from,
+                    &other,
+                    &handle,
+                    now(),
+                    matches!(action, ContactAction::Accept { .. }),
+                )
+            }
+            chain::ContactWrite::Adopted => {
+                self.sync.reread_history();
+                return Ok(if matches!(action, ContactAction::Accept { .. }) {
+                    DoneWhat::ContactAlreadyAnswered
+                } else {
+                    DoneWhat::Contact
+                });
+            }
+            chain::ContactWrite::Public => {
+                let after = self.chain.identity_credits(&wallet, &from, true).await;
+                let (spent, known) = write_cost(before, after);
+                let entry = match action {
+                    ContactAction::Add(label) => {
+                        platform_history::sent_request(&from, &other, &label, now(), spent)
+                    }
+                    ContactAction::Accept { handle, .. } => {
+                        platform_history::accepted_request(&from, &other, &handle, now(), spent)
+                    }
+                };
+                costed(entry, known)
+            }
+            chain::ContactWrite::Pending => {
+                return Err(CoreError::PrivateContact(PrivateContactError::Pending));
+            }
+        };
+        // A background pass may have recorded the same direction first.
+        if self.journal.record_contact_request(entry).is_err() {
+            crate::diag::platform_failed("contact_history", "Persistence");
+            self.sync.reread_history();
+        }
+        Ok(DoneWhat::Contact)
+    }
+}
+
+fn private_failure(error: chain::ContactError) -> CoreError {
+    CoreError::PrivateContact(match error {
+        chain::ContactError::Private(reason) => reason,
+        chain::ContactError::Public(_) => PrivateContactError::Network,
+    })
+}
+
+/// A private uncertainty can only be settled by a store read. Never install a
+/// credit resend watch or treat an unconfirmed payment as a delivered request.
+fn contact_outcome(
+    result: Result<chain::ContactWrite, chain::ContactError>,
+    private: bool,
+    public_error: impl FnOnce(String) -> CoreError,
+) -> Result<chain::ContactWrite, CoreError> {
+    use chain::{ContactError, ContactWrite};
+    match result {
+        Ok(ContactWrite::Pending) => Err(CoreError::PrivateContact(PrivateContactError::Pending)),
+        Err(ContactError::Public(error)) if !private => Err(public_error(error)),
+        Err(error) => Err(private_failure(error)),
+        Ok(write) => Ok(write),
+    }
+}
+
 /// An identity in base58, as `Unclear` keys its writes.
 fn b58(id: &Identifier) -> String {
     id.to_string(Encoding::Base58)
@@ -571,6 +782,101 @@ pub(in crate::real) fn dashpay_failure(text: String) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn private_contact_sends_do_not_quote_the_legacy_credit_fee() {
+        let mut core = crate::real::tests::core_with_vault("private-contact-price", "pw");
+        let add = Spend::AddContact {
+            name: "peer".into(),
+            terms: evolite_api::ContactTerms::new(
+                "owner",
+                "peer",
+                evolite_api::ContactsChannel::Public,
+                None,
+            ),
+        };
+        assert!(!core.has_price_quote(&add));
+        core.contact_channel = ContactsChannel::Public;
+        assert!(core.has_price_quote(&add));
+        core.contact_channel = ContactsChannel::Private;
+        assert!(!core.has_price_quote(&add));
+    }
+
+    #[test]
+    fn private_contact_pending_never_installs_a_credit_watch() {
+        use chain::{ContactError, ContactWrite};
+        for result in [
+            Ok(ContactWrite::Pending),
+            Err(ContactError::Private(PrivateContactError::Pending)),
+        ] {
+            assert_eq!(
+                contact_outcome(result, true, |_| panic!("credit watch")),
+                Err(CoreError::PrivateContact(PrivateContactError::Pending))
+            );
+        }
+        assert_eq!(
+            contact_outcome(Err(ContactError::Public(String::new())), false, |_| {
+                CoreError::Unclear
+            }),
+            Err(CoreError::Unclear)
+        );
+        assert_eq!(
+            contact_outcome(Ok(ContactWrite::Adopted), false, |_| panic!("credit watch")),
+            Ok(ContactWrite::Adopted)
+        );
+    }
+
+    #[test]
+    fn private_contact_dispatch_rejects_both_route_changes_before_payment() {
+        use ContactsChannel::{Private, Public};
+        let peer = Identifier::from([1; 32]);
+        let id = b58(&peer);
+        let mut sends = 0;
+        for (shown, current) in [(Private, Public), (Public, Private)] {
+            let add = ContactAction::Add("carol".into());
+            let terms = ContactTerms::new("me", &id, shown, None);
+            let answer = ContactAction::Accept {
+                peer,
+                handle: "@carol".into(),
+                private: current == Private,
+            };
+            let reply = ContactTerms::new("me", &id, Private, Some(shown == Private));
+            for check in [
+                add.reviewed_payment(&terms, "me", current),
+                add.reviewed_payment(&terms, "other", shown),
+                answer.reviewed_payment(&reply, "me", Private),
+                answer.reviewed_payment(&reply, "other", Private),
+            ] {
+                assert_eq!(check.map(|_| sends += 1), Err(PrivateContactError::Changed));
+            }
+            assert_eq!(
+                add.reviewed_payment(&terms, "me", shown),
+                Ok(shown == Private)
+            );
+        }
+        assert_eq!(sends, 0);
+    }
+
+    #[test]
+    fn private_contact_payment_is_selected_by_protocol_and_incoming_direction() {
+        use ContactsChannel::{Private, Public, Unknown};
+        let add = ContactAction::Add(String::new());
+        assert_eq!(
+            add.private_payment(Unknown),
+            Err(PrivateContactError::Network)
+        );
+        assert_eq!(add.private_payment(Public), Ok(false));
+        assert_eq!(add.private_payment(Private), Ok(true));
+        for private in [true, false] {
+            let accept = ContactAction::Accept {
+                peer: Identifier::from([1; 32]),
+                handle: String::new(),
+                private,
+            };
+            assert_eq!(accept.private_payment(Private), Ok(private));
+            assert_ne!(accept.private_payment(Public), Ok(true));
+        }
+    }
 
     /// A read of the balance that failed is not a lack of credits; Platform's two
     /// refusals for them are.

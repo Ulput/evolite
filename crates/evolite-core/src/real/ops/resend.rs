@@ -64,6 +64,8 @@ enum Step {
     Sent,
     /// A request of ours with the key now was there already: nothing sent.
     Already,
+    /// A private pair cannot be retried through credit rotation.
+    Private(PrivateContactError),
     /// Not sent: owed, for the button.
     Due,
     /// Refused by the unique index at the last version of the reference: no new request can go
@@ -92,6 +94,7 @@ impl Tally {
                 self.failed += 1;
                 self.left += 1;
             }
+            Step::Private(_) => self.left += 1,
             Step::Blocked => self.version_full += 1,
         }
     }
@@ -148,7 +151,7 @@ pub(in crate::real) trait Side: Clone + Send + Sync + 'static {
         &self,
         from: Identifier,
         to: Identifier,
-    ) -> impl Future<Output = Result<(), String>> + Send + 'static;
+    ) -> impl Future<Output = Result<(), chain::ContactError>> + Send + 'static;
     /// Our requests from `from` to `to`, proved.
     fn read(
         &self,
@@ -178,9 +181,9 @@ impl Side for OnChain {
         &self,
         from: Identifier,
         to: Identifier,
-    ) -> impl Future<Output = Result<(), String>> + Send + 'static {
+    ) -> impl Future<Output = Result<(), chain::ContactError>> + Send + 'static {
         let (chain, wallet, keys) = (self.chain.clone(), self.wallet.clone(), self.keys.clone());
-        async move { chain.add_contact(&wallet, &keys, &from, to).await }
+        async move { chain.resend_contact(&wallet, &keys, &from, to).await }
     }
 
     /// Within a limit.
@@ -227,6 +230,7 @@ impl<S: Side> Batch<S> {
         let of = self.pairs.len() as u32;
         let mut payers: BTreeMap<Identifier, Payer> = BTreeMap::new();
         let mut stopped: Option<CoreError> = None;
+        let mut private = None;
         let mut done = 0u32;
         for (from, to) in self.pairs.iter().copied() {
             self.run.set(
@@ -274,6 +278,7 @@ impl<S: Side> Batch<S> {
             match step {
                 Step::Sent | Step::Already => self.settle(&from58, &to58),
                 Step::Due => self.owe(&from58, &to58, key, Owed::Due),
+                Step::Private(reason) => private = Some(CoreError::PrivateContact(reason)),
                 Step::Blocked => self.owe(&from58, &to58, key, Owed::Blocked),
             }
             done += 1;
@@ -322,7 +327,7 @@ impl<S: Side> Batch<S> {
             },
         );
         refresh();
-        stopped.map_or(Ok(()), Err)
+        stopped.or(private).map_or(Ok(()), Err)
     }
 
     /// One request, `from` to `to`, to be signed with our encryption key `key`.
@@ -356,9 +361,12 @@ impl<S: Side> Batch<S> {
         let outcome = sent::run(
             self.side.send(from, to),
             sent::SEND_WAIT,
-            |e: &String| {
-                crate::diag::platform_failed("contact_resend", e);
-                sent::refused_before(e) || duplicate(e)
+            |error| match error {
+                chain::ContactError::Private(_) => true,
+                chain::ContactError::Public(e) => {
+                    crate::diag::platform_failed("contact_resend", e);
+                    sent::refused_before(e) || duplicate(e)
+                }
             },
             || async { self.side.read(from, to).await.ok() },
             |sent: &Vec<SentRequest>| sent_with(sent, key),
@@ -366,11 +374,16 @@ impl<S: Side> Batch<S> {
         .await;
         match outcome {
             sent::Outcome::Done(()) | sent::Outcome::Shown(_) => Step::Sent,
-            sent::Outcome::Refused(e) if duplicate(&e) => {
+            sent::Outcome::Refused(chain::ContactError::Private(reason)) => {
+                // Never turn a private hold into an unclear credit write or new debt.
+                // The SDK also checks the pair under its claim before broadcasting.
+                Step::Private(reason)
+            }
+            sent::Outcome::Refused(chain::ContactError::Public(e)) if duplicate(&e) => {
                 let sent = self.side.read(from, to).await.ok();
                 after_duplicate(sent.as_deref(), key)
             }
-            sent::Outcome::Refused(e) => {
+            sent::Outcome::Refused(chain::ContactError::Public(e)) => {
                 if super::super::platform_failure(e) == CoreError::NotEnough {
                     *stopped = Some(CoreError::NotEnough);
                 }
@@ -671,6 +684,7 @@ mod tests {
         Ok,
         /// Refused with these words.
         Refuse(&'static str),
+        PrivatePending,
         /// No answer in time; it lands when `gate` is notified.
         Late,
         /// The wallet is locked while it is sent; it goes through.
@@ -736,7 +750,7 @@ mod tests {
             &self,
             from: Identifier,
             to: Identifier,
-        ) -> impl Future<Output = Result<(), String>> + Send + 'static {
+        ) -> impl Future<Output = Result<(), chain::ContactError>> + Send + 'static {
             let (world, gate, run) = (self.world.clone(), self.gate.clone(), self.run.clone());
             async move {
                 let answer = {
@@ -749,7 +763,8 @@ mod tests {
                         landed(&world, from, to);
                         Ok(())
                     }
-                    Answer::Refuse(why) => Err(why.into()),
+                    Answer::Refuse(why) => Err(chain::ContactError::Public(why.into())),
+                    Answer::PrivatePending => Err(PrivateContactError::Pending.into()),
                     Answer::Late => {
                         gate.notified().await;
                         landed(&world, from, to);
@@ -855,6 +870,36 @@ mod tests {
         fn sends(&self) -> usize {
             self.fake.world().sends.len()
         }
+    }
+
+    #[tokio::test]
+    async fn private_contact_hold_never_creates_a_credit_watch_or_resend_debt() {
+        let b = bench("private-hold", &[(2, Answer::PrivatePending)]);
+        let result = b.batch(vec![(id(1), id(2))]).send(|| {}).await;
+        assert_eq!(
+            result,
+            Err(CoreError::PrivateContact(PrivateContactError::Pending))
+        );
+        assert!(b.lines().is_empty() && b.owed().is_empty());
+        assert!(!b.unclear.requests_on_their_way(&base58(&id(1))));
+        let state = b.fake.world();
+        assert_eq!(state.reads, 0);
+        assert!(state.docs.is_empty());
+        assert_eq!(state.credits[&id(1)], 1_000_000_000);
+    }
+
+    #[tokio::test]
+    async fn private_contact_hold_does_not_change_other_public_key_rotations() {
+        let b = bench("private-mixed", &[(3, Answer::PrivatePending)]);
+        assert_eq!(
+            b.all_three().send(|| {}).await,
+            Err(CoreError::PrivateContact(PrivateContactError::Pending))
+        );
+        assert!(b.owed().is_empty());
+        assert_eq!(b.lines(), vec![(2, 3, 1, 140_000)]);
+        let state = b.fake.world();
+        assert_eq!(state.docs.len(), 2);
+        assert!(!state.docs.contains_key(&(id(1), id(3))));
     }
 
     /// The 2nd of 3 refused — the 1st and the 3rd go, the 2nd is owed on disk (a new
@@ -1185,11 +1230,19 @@ mod tests {
             ],
         );
         order(
-            body(dashpay, "fn add_contact("),
+            body(dashpay, "fn request(&self, action:"),
             &[
                 ".requests_on_their_way(",
+                "self.pool_job(",
                 "self.answer_later(",
+            ],
+        );
+        order(
+            body(dashpay, "async fn send(self, action:"),
+            &[
                 "repeat_request(",
+                ".requests_on_their_way(",
+                ".add_contact(",
             ],
         );
         let code = &resend[..resend.find("#[cfg(test)]").unwrap()];

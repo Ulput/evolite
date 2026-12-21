@@ -225,6 +225,9 @@ async fn a_contact_is_paid_only_to_the_address_shown() {
         payments: 0,
         last_payment: None,
         channel_broken: false,
+        channel_preparing: false,
+        sent_privately: false,
+        received_privately: false,
         record: Default::default(),
     }];
     assert!(matches!(
@@ -361,6 +364,9 @@ async fn a_name_from_the_file_selects_no_payee_until_the_network_confirms_it() {
         payments: 0,
         last_payment: None,
         channel_broken: false,
+        channel_preparing: false,
+        sent_privately: false,
+        received_privately: false,
         record: Default::default(),
     }];
     core.names_cached.lock().unwrap().insert(id.into());

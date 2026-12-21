@@ -133,6 +133,9 @@ async fn a_contact_paid_from_mixed_coins_reserves_nothing_before_the_payment() {
         payments: 0,
         last_payment: None,
         channel_broken: false,
+        channel_preparing: false,
+        sent_privately: false,
+        received_privately: false,
     }];
     assert!(
         matches!(

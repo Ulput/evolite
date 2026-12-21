@@ -852,7 +852,7 @@ fn contact_lines_in_arabic_are_drawn_as_their_words() {
 #[test]
 fn contacts_explanation_in_arabic_reads_down_from_its_first_row() {
     const KEY: &str = "DashPay contacts: you exchanged requests. The requests themselves are public; the payment keys inside them are encrypted. Each payment goes to a new address from the contact's keys. A request is a write to Platform paid for by the identity's credits.";
-    let (_turn, mut kit) = demo_app("contacts", "ar");
+    let (_turn, mut kit) = demo_app("contacts-legacy", "ar");
     kit.run_steps(4);
     let said = crate::i18n::t_in(crate::i18n::Lang::Ar, KEY).into_owned();
     let words: Vec<&str> = said.split(' ').collect();

@@ -97,6 +97,7 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::ForgetIssuer { .. } => "forget_issuer",
         Command::ReadIdentityKeys { .. } => "read_identity_keys",
         Command::ReadAllCredits => "read_all_credits",
+        Command::RefreshContacts => "refresh_contacts",
         Command::ChooseIdentity { .. } => "choose_identity",
         Command::CheckContract { .. } => "check_contract",
         Command::PlanSeries { .. } => "plan_series",
@@ -194,6 +195,10 @@ fn spend(op: &Spend) -> &'static str {
 /// The kind of an error, without its text.
 pub fn error_kind(error: &CoreError) -> &'static str {
     match error {
+        CoreError::PrivateContact(evolite_api::PrivateContactError::Pending) => {
+            "payment_on_its_way"
+        }
+        CoreError::PrivateContact(_) => "private_contact",
         CoreError::NotAvailable(_) => "not_available",
         CoreError::WrongPassword => "wrong_password",
         CoreError::BadPhrase => "bad_phrase",

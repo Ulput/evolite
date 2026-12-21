@@ -308,9 +308,20 @@ fn every_spend() -> Vec<Spend> {
         Spend::TopUpFromPool { amount: 10_000 },
         Spend::AddContact {
             name: "alice".into(),
+            terms: evolite_api::ContactTerms::new(
+                "owner",
+                "alice",
+                evolite_api::ContactsChannel::Public,
+                None,
+            ),
         },
         Spend::AcceptContact {
-            identity_id: "F5teLR3Vq4JjzQA7jgdGjZQvJbKpMubbu5dsC4MJd1Eh".into(),
+            terms: evolite_api::ContactTerms::new(
+                "owner",
+                "F5teLR3Vq4JjzQA7jgdGjZQvJbKpMubbu5dsC4MJd1Eh",
+                evolite_api::ContactsChannel::Public,
+                Some(false),
+            ),
         },
         Spend::SaveProfile {
             display: "A".into(),

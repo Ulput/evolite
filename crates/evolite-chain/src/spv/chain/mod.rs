@@ -19,6 +19,8 @@ mod funding_keys;
 pub(crate) mod governance;
 mod governance_fee;
 mod held_spends;
+#[cfg(test)]
+mod legacy_tests;
 pub mod shared_reserve;
 pub use held_spends::unconfirmed_txids;
 mod identities;
@@ -473,6 +475,40 @@ struct WorkshopPicture {
 /// answers the UI says [`evolite_api::CoreError::NotSynced`] for it.
 pub const NOT_READY: &str =
     "the masternode lists are not in yet: Platform's proofs cannot be checked";
+
+const KEY_REFUSAL: &str = "identity key or signature refused";
+
+/// Whether Platform refused a transition for a key or its signature: a key disabled or
+/// missing there, a purpose or level it does not allow, a revision behind, a signature that does
+/// not check — what a key set changed in another app looks like. By the consensus errors' names
+/// and their words (rs-dpp 575d961).
+pub fn about_keys(text: &str) -> bool {
+    const NAMES: [&str; 9] = [
+        "PublicKeyIsDisabled",
+        "IdentityPublicKeyIsDisabled",
+        "InvalidSignaturePublicKeyPurpose",
+        "InvalidSignaturePublicKeySecurityLevel",
+        "InvalidStateTransitionSignature",
+        "MissingPublicKey",
+        "InvalidIdentityRevision",
+        "WrongPublicKeyPurpose",
+        "PublicKeySecurityLevelNotMet",
+    ];
+    const WORDS: [&str; 7] = [
+        " is disabled",
+        "invalid state transition signature",
+        "doesn't exist",
+        "has invalid revision",
+        "invalid public key purpose",
+        "invalid identity key purpose",
+        "invalid public key security level",
+    ];
+    let lower = text.to_lowercase();
+    text == KEY_REFUSAL
+        || NAMES.iter().any(|n| text.contains(n))
+        || (lower.contains("key") || lower.contains("signature") || lower.contains("revision"))
+            && WORDS.iter().any(|w| lower.contains(w))
+}
 
 /// 5.1: the network runs a Platform protocol newer than this build knows, as the SDK says it —
 /// a node's answer it could not read ([`dash_sdk::error::StaleNodeError::NewerProtocolVersion`]),

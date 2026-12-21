@@ -68,6 +68,29 @@ pub(super) fn ask_resolution(adding: &mut AddContact, asked: &mut Vec<Command>) 
     typed
 }
 
+pub(super) fn resolved_peer(
+    ui: &Ui,
+    adding: &mut AddContact,
+    wallet: &Wallet,
+    asked: &mut Vec<Command>,
+    frozen: bool,
+) -> (String, Option<ResolvedName>) {
+    if !frozen {
+        take_scan(ui, adding);
+        suggest_names(ui, adding, wallet, asked);
+    }
+    let typed = if frozen {
+        adding.name.trim().to_owned()
+    } else {
+        ask_resolution(adding, asked)
+    };
+    let found = match &adding.resolution {
+        Some(Ok(found)) if adding.asked == typed => Some(found.clone()),
+        _ => None,
+    };
+    (typed, found)
+}
+
 /// «Add a contact»'s summary over the password: the write's fee, who pays it, the credits now
 /// and after, and the large-spend tick.
 pub(super) fn add_summary(
@@ -111,6 +134,9 @@ pub(super) struct AddFooter<'a> {
     pub(super) found_ready: bool,
     /// The request is on its way.
     pub(super) waiting: bool,
+    pub(super) public: bool,
+    pub(super) unsupported: bool,
+    pub(super) blocked: bool,
 }
 
 /// «Add a contact»'s footer: the request's error, the password, what becomes public, «Cancel»
@@ -127,9 +153,13 @@ pub(super) fn add_footer(
         ask,
         found_ready,
         waiting,
+        public,
+        unsupported,
+        blocked,
     } = footer;
     let p = a.p;
     if let Some(Err(e)) = result
+        && !matches!(e, CoreError::PrivateContact(reason) if *reason != PrivateContactError::Changed)
         && !password.is_wrong()
     {
         crate::components::error_notice(
@@ -139,25 +169,38 @@ pub(super) fn add_footer(
             crate::text::error_details(e).as_deref(),
         );
     }
-    let entered = password.field(ui, &p, "add-contact-password", ask);
-    public_line(
-        ui,
-        a,
-        tr!(
-            "The request, and the fact that you are contacts, are visible to everyone and can't be deleted. The addresses for payments between you are hidden."
-        ),
-    );
-    let ready = found_ready && !waiting && password.ready(ask);
+    let entered = !blocked && !waiting && password.field(ui, &p, "add-contact-password", ask);
+    if public {
+        public_line(
+            ui,
+            a,
+            tr!(
+                "The request, and the fact that you are contacts, are visible to everyone and can't be deleted. The addresses for payments between you are hidden."
+            ),
+        );
+    }
+    let ready = found_ready && !blocked && !waiting && password.ready(ask);
     let mut close = false;
-    let pressed = DialogFooter::new(tr!("Cancel"), tr!("Send the request"))
-        .busy(waiting, tr!("Sending…"))
+    let cancel = if unsupported {
+        tr!("Close")
+    } else {
+        tr!("Cancel")
+    };
+    let busy = if public {
+        tr!("Sending…")
+    } else {
+        tr!("Sending the request…")
+    };
+    let pressed = DialogFooter::new(cancel, tr!("Send the request"))
+        .busy(waiting, busy)
+        .cancel_enabled(!waiting)
         .ready(ready)
         .entered(entered)
         .show(ui, a);
     if pressed == Pressed::Cancel {
         close = true;
     }
-    if pressed == Pressed::Action {
+    if pressed == Pressed::Action && ready {
         *send = true;
     }
     // A picture dragged over the dialog: the overlay covers it (Figma 10).
@@ -288,4 +331,20 @@ pub(super) fn name_answer(
         _ => {}
     }
     ready
+}
+
+pub(super) fn explain_request(ui: &mut Ui, a: &mut Assets, found: Option<&ResolvedName>) {
+    let who = found
+        .and_then(|f| f.display.clone())
+        .unwrap_or_else(|| tr!("recipient").into());
+    info_notice(
+        ui,
+        a,
+        &format!(
+            tr!(
+                "You can pay once {who} answers. The request carries a key for paying you, encrypted for the recipient; evolite notices the answer by itself while syncing."
+            ),
+            who = crate::i18n::own(&who)
+        ),
+    );
 }

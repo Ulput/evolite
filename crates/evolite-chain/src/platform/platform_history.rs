@@ -202,21 +202,21 @@ pub async fn read(
                     .sent_contact_requests()
                     .iter()
                     .filter(|(them, _)| !established.contains_key(them))
-                    .map(|(them, r)| (*them, r.created_at))
+                    .map(|(them, r)| (*them, RequestStamp::of(r)))
                     .collect(),
                 incoming: dashpay
                     .incoming_contact_requests()
                     .iter()
                     .filter(|(them, _)| !established.contains_key(them))
-                    .map(|(them, r)| (*them, r.created_at, m.is_sender_ignored(them)))
+                    .map(|(them, r)| (*them, RequestStamp::of(r), m.is_sender_ignored(them)))
                     .collect(),
                 both: established
                     .iter()
                     .map(|(them, c)| {
                         (
                             *them,
-                            c.outgoing_request.created_at,
-                            c.incoming_request.created_at,
+                            RequestStamp::of(&c.outgoing_request),
+                            RequestStamp::of(&c.incoming_request),
                         )
                     })
                     .collect(),
@@ -511,13 +511,28 @@ fn withdrawal(doc: &Document, identity: &str) -> Option<Entry> {
     Some(entry)
 }
 
-/// The contact requests of one identity of ours, as platform-wallet holds them: ours only
-/// (`sent`: them, ms), theirs only (`incoming`: them, ms, hidden by us) and both ways (`both`:
-/// them, ours ms, theirs ms).
+/// Only the date and channel of each direction belong in History. In particular a private
+/// reply does not turn the original public request into a private one.
+#[derive(Clone, Copy)]
+struct RequestStamp {
+    at: u64,
+    private: bool,
+}
+
+impl RequestStamp {
+    fn of(request: &platform_wallet::ContactRequest) -> Self {
+        Self {
+            at: request.created_at,
+            private: request.came_privately(),
+        }
+    }
+}
+
+/// Requests of one identity, with the hidden flag for unanswered incoming requests.
 struct Requests {
-    sent: Vec<(Identifier, u64)>,
-    incoming: Vec<(Identifier, u64, bool)>,
-    both: Vec<(Identifier, u64, u64)>,
+    sent: Vec<(Identifier, RequestStamp)>,
+    incoming: Vec<(Identifier, RequestStamp, bool)>,
+    both: Vec<(Identifier, RequestStamp, RequestStamp)>,
 }
 
 impl Requests {
@@ -542,7 +557,7 @@ impl Requests {
             out.push(entry);
         }
         for (them, ours, theirs) in &self.both {
-            let we_answered = ours > theirs;
+            let we_answered = ours.at > theirs.at;
             let mut entry = contact_request(me, them, *ours, names);
             entry.reply = Some(if we_answered {
                 Reply::Accepted
@@ -639,13 +654,13 @@ pub fn link_payouts(
 fn request_to_us(
     me: &Identifier,
     from: &Identifier,
-    created_at: u64,
+    stamp: RequestStamp,
     names: &std::collections::HashMap<String, Option<String>>,
 ) -> Entry {
     let from_b58 = from.to_string(Encoding::Base58);
     let me_b58 = me.to_string(Encoding::Base58);
     let mut entry = network(
-        created_at,
+        stamp.at,
         What::ContactRequest {
             to: shown_name(&from_b58, names),
         },
@@ -653,6 +668,7 @@ fn request_to_us(
         format!("cri:{from_b58}:{me_b58}"),
     );
     entry.theirs = true;
+    entry.kind = stamp.private.then_some(Kind::PrivateContactRequest);
     entry
 }
 
@@ -735,16 +751,7 @@ pub fn sent_request(
     at: Timestamp,
     spent: evolite_api::Duffs,
 ) -> Entry {
-    Entry {
-        at,
-        what: What::ContactRequest {
-            to: format!("@{label}"),
-        },
-        spent,
-        identity: Some(me.to_string(Encoding::Base58)),
-        key: Some(request_key(me, to)),
-        ..Default::default()
-    }
+    outgoing_request(me, to, format!("@{label}"), at, spent)
 }
 
 /// The entry for our answer to the request from `from` (`who`, as the screen names them), sent
@@ -758,13 +765,40 @@ pub fn accepted_request(
     at: Timestamp,
     spent: evolite_api::Duffs,
 ) -> Entry {
+    outgoing_request(me, from, who.to_owned(), at, spent)
+}
+
+fn outgoing_request(
+    me: &Identifier,
+    other: &Identifier,
+    who: String,
+    at: Timestamp,
+    spent: evolite_api::Duffs,
+) -> Entry {
     Entry {
         at,
-        what: What::ContactRequest { to: who.to_owned() },
+        what: What::ContactRequest { to: who },
         spent,
         identity: Some(me.to_string(Encoding::Base58)),
-        key: Some(request_key(me, from)),
+        key: Some(request_key(me, other)),
         ..Default::default()
+    }
+}
+
+/// A private request read back after a successful write. The sender's identity credits
+/// are unrelated to the pool spend, and neither the request nor its reply proves the fee.
+pub fn private_request(
+    me: &Identifier,
+    other: &Identifier,
+    who: &str,
+    at: Timestamp,
+    accepting: bool,
+) -> Entry {
+    Entry {
+        kind: Some(Kind::PrivateContactRequest),
+        cost_known: false,
+        reply: accepting.then_some(Reply::Accepted),
+        ..outgoing_request(me, other, who.to_owned(), at, 0)
     }
 }
 
@@ -776,7 +810,7 @@ pub fn accepted_request(
 fn contact_request(
     me: &Identifier,
     to: &Identifier,
-    created_at: u64,
+    stamp: RequestStamp,
     names: &std::collections::HashMap<String, Option<String>>,
 ) -> Entry {
     let to_b58 = to.to_string(Encoding::Base58);
@@ -784,12 +818,13 @@ fn contact_request(
     // Named as the request written here names it.
     let shown = shown_name(&to_b58, names);
     let mut entry = network(
-        created_at,
+        stamp.at,
         What::ContactRequest { to: shown },
         &me.to_string(Encoding::Base58),
         key,
     );
     // Ours, its fee unknown here; one sent from this computer comes with its entry.
+    entry.kind = stamp.private.then_some(Kind::PrivateContactRequest);
     entry.cost_known = false;
     entry
 }
@@ -797,6 +832,168 @@ fn contact_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stamp(height: u32, at: u64) -> RequestStamp {
+        RequestStamp::of(&platform_wallet::ContactRequest::new(
+            Identifier::from([1; 32]),
+            Identifier::from([2; 32]),
+            0,
+            0,
+            0,
+            Vec::new(),
+            height,
+            at,
+        ))
+    }
+
+    fn public(at: u64) -> RequestStamp {
+        stamp(1, at)
+    }
+
+    #[test]
+    fn private_contact_history_keeps_one_line_per_direction_across_restarts() {
+        use crate::journal::{activity, merge};
+        use evolite_api::{ActivityKind, layer};
+
+        let me = Identifier::from([1; 32]);
+        let peer = Identifier::from([2; 32]);
+        let old = Identifier::from([3; 32]);
+        let names = std::collections::HashMap::new();
+        let read = || {
+            Requests {
+                sent: vec![],
+                incoming: vec![],
+                both: vec![
+                    (peer, stamp(0, 4_000), stamp(0, 3_000)),
+                    (old, public(1_000), stamp(0, 2_000)),
+                ],
+            }
+            .entries(&me, &names)
+        };
+        for network_first in [true, false] {
+            let mut rows = vec![sent_request(&me, &old, "old", 1, 21)];
+            let local = vec![private_request(&me, &peer, "@peer", 5, true)];
+            if network_first {
+                merge(&mut rows, read());
+            }
+            merge(&mut rows, local);
+            merge(&mut rows, read());
+            let bytes = serde_json::to_vec(&rows).expect("serializable journal");
+            let mut restored: Vec<Entry> = serde_json::from_slice(&bytes).expect("journal read");
+            assert!(!merge(&mut restored, read()));
+            assert_eq!(restored.len(), 4);
+            let lines: Vec<_> = restored.iter().map(activity).collect();
+            let original = lines
+                .iter()
+                .find(|line| line.layers == layer::IDENTITY)
+                .expect("legacy");
+            assert_eq!(
+                (original.at, original.amount, original.fee),
+                (1, -21, Some(21))
+            );
+            let pool: Vec<_> = lines
+                .iter()
+                .filter(|line| line.layers == layer::POOL)
+                .collect();
+            assert_eq!(pool.len(), 3);
+            assert!(
+                pool.iter()
+                    .all(|line| line.amount == 0 && line.fee.is_none() && line.address.is_none())
+            );
+            let answer = pool
+                .iter()
+                .find(|line| {
+                    matches!(
+                        line.kind,
+                        ActivityKind::ContactRequest {
+                            accepting: true,
+                            ..
+                        }
+                    )
+                })
+                .expect("private answer");
+            assert_eq!(answer.at, 4);
+            assert!(
+                answer
+                    .detail
+                    .as_ref()
+                    .is_some_and(|detail| detail.cost_unknown)
+            );
+            assert_eq!(
+                pool.iter()
+                    .filter(|line| matches!(line.kind, ActivityKind::ContactRequestIn { .. }))
+                    .count(),
+                2
+            );
+            assert!(
+                lines
+                    .iter()
+                    .zip(&rows)
+                    .all(|(line, original)| line.key == activity(original).key)
+            );
+        }
+    }
+
+    #[test]
+    fn private_contact_history_marks_unanswered_requests_without_charging_credits() {
+        use crate::journal::{activity, merge};
+        use evolite_api::{ActivityKind, RequestState, layer};
+
+        let me = Identifier::from([1; 32]);
+        let peer = Identifier::from([2; 32]);
+        let local = private_request(&me, &peer, "@peer", 1, false);
+        let read = Requests {
+            sent: vec![(peer, stamp(0, 1_000))],
+            incoming: vec![(Identifier::from([3; 32]), stamp(0, 2_000), true)],
+            both: vec![],
+        }
+        .entries(&me, &Default::default());
+        for entry in [&local, &read[0]] {
+            let line = activity(entry);
+            assert_eq!(line.layers, layer::POOL);
+            assert!(matches!(
+                line.kind,
+                ActivityKind::ContactRequest {
+                    accepting: false,
+                    ..
+                }
+            ));
+            assert!(line.detail.is_some_and(|detail| detail.cost_unknown));
+            assert_eq!((line.amount, line.fee), (0, None));
+        }
+        let mut rows = vec![local];
+        merge(&mut rows, read);
+        assert_eq!(rows.len(), 2);
+        let hidden = activity(&rows[1]);
+        assert_eq!(hidden.layers, layer::POOL);
+        assert!(matches!(
+            hidden.kind,
+            ActivityKind::ContactRequestIn {
+                state: RequestState::Hidden,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn private_contact_rotation_keeps_the_original_public_request_and_its_cost() {
+        use crate::journal::{activity, merge};
+
+        let me = Identifier::from([1; 32]);
+        let peer = Identifier::from([2; 32]);
+        let mut rows = vec![sent_request(&me, &peer, "peer", 7, 42)];
+        merge(&mut rows, vec![]);
+        let original = activity(&rows[0]);
+        let newer = contact_request(&me, &peer, stamp(0, 9_000), &Default::default());
+        assert!(!merge(&mut rows, vec![newer]));
+        assert_eq!(rows.len(), 1);
+        let kept = activity(&rows[0]);
+        assert_eq!(
+            (kept.at, kept.fee, kept.layers),
+            (7, Some(42), evolite_api::layer::IDENTITY)
+        );
+        assert!(kept.key == original.key);
+    }
 
     fn keys(pairs: &[(u32, bool)]) -> BTreeMap<u32, bool> {
         pairs.iter().copied().collect()
@@ -1167,7 +1364,7 @@ mod tests {
         let to = Identifier::from([2u8; 32]);
         let to_b58 = to.to_string(Encoding::Base58);
         let mut names = std::collections::HashMap::new();
-        let entry = contact_request(&me, &to, 1_700_000_000_123, &names);
+        let entry = contact_request(&me, &to, public(1_700_000_000_123), &names);
         assert_eq!(entry.at, 1_700_000_000);
         assert_eq!(entry.source, Source::Network);
         // The pair only, no account reference.
@@ -1178,7 +1375,7 @@ mod tests {
         };
         assert!(shown.contains('…'), "{shown}");
         names.insert(to_b58, Some("bob".into()));
-        let entry = contact_request(&me, &to, 0, &names);
+        let entry = contact_request(&me, &to, public(0), &names);
         assert_eq!(entry.what, What::ContactRequest { to: "@bob".into() });
     }
 
@@ -1225,10 +1422,16 @@ mod tests {
         let b58 = |id: &Identifier| id.to_string(Encoding::Base58);
         let names = std::collections::HashMap::from([(b58(&we), Some("we".to_owned()))]);
         let requests = Requests {
-            sent: vec![(mine, 1_000_000)],
-            incoming: vec![(waiting, 2_000_000, false), (hidden, 3_000_000, true)],
+            sent: vec![(mine, public(1_000_000))],
+            incoming: vec![
+                (waiting, public(2_000_000), false),
+                (hidden, public(3_000_000), true),
+            ],
             // We answered @we's request; @they answered ours.
-            both: vec![(we, 9_000_000, 8_000_000), (they, 4_000_000, 5_000_000)],
+            both: vec![
+                (we, public(9_000_000), public(8_000_000)),
+                (they, public(4_000_000), public(5_000_000)),
+            ],
         };
         let entries = requests.entries(&me, &names);
         let find = |key: String| {
@@ -1302,7 +1505,7 @@ mod tests {
         };
         // Ours to our other identity, read when neither was named.
         let read = Requests {
-            sent: vec![(b, 1_000_000)],
+            sent: vec![(b, public(1_000_000))],
             incoming: vec![],
             both: vec![],
         }
@@ -1331,7 +1534,7 @@ mod tests {
         // Theirs to us from someone not named: as it was.
         let theirs = Requests {
             sent: vec![],
-            incoming: vec![(c, 2_000_000, false)],
+            incoming: vec![(c, public(2_000_000), false)],
             both: vec![],
         }
         .entries(&b, &none);
@@ -1361,13 +1564,13 @@ mod tests {
         let sent = || {
             read(
                 Requests {
-                    sent: vec![(b, 1_000_400)],
+                    sent: vec![(b, public(1_000_400))],
                     incoming: vec![],
                     both: vec![],
                 },
                 Requests {
                     sent: vec![],
-                    incoming: vec![(a, 1_000_400, false)],
+                    incoming: vec![(a, public(1_000_400), false)],
                     both: vec![],
                 },
             )
@@ -1400,12 +1603,12 @@ mod tests {
             Requests {
                 sent: vec![],
                 incoming: vec![],
-                both: vec![(b, 1_000_400, 2_000_000)],
+                both: vec![(b, public(1_000_400), public(2_000_000))],
             },
             Requests {
                 sent: vec![],
                 incoming: vec![],
-                both: vec![(a, 2_000_000, 1_000_400)],
+                both: vec![(a, public(2_000_000), public(1_000_400))],
             },
         );
         assert!(merge(&mut local, answered));
@@ -1423,7 +1626,7 @@ mod tests {
     fn an_answer_and_its_document_are_one_line() {
         let me = Identifier::new([1; 32]);
         let them = Identifier::new([2; 32]);
-        let read = || contact_request(&me, &them, 1_700_000_003_000, &Default::default());
+        let read = || contact_request(&me, &them, public(1_700_000_003_000), &Default::default());
         // Before: the answer written without a key, as the document names them otherwise — two
         // lines, «Contact accepted» and «Contact request sent», for one answer.
         let mut before = vec![Entry {

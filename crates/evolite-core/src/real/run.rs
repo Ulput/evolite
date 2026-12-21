@@ -125,6 +125,7 @@ pub fn run(
                     advanced_features: false,
                     advanced_allowed: false,
                     wallets: Vec::new(),
+                    private_contacts: PrivateContacts::default(),
                     adding_wallet: false,
                 }));
                 wake();
@@ -144,6 +145,8 @@ pub fn run(
         let first = opening_wallet(&data_dir);
         clear_other_leftovers(&data_dir, &first);
         let mut core = Real::new(data_dir.clone(), first, out.clone(), wake.clone());
+        #[cfg(all(test, feature = "pool"))]
+        crate::tests::private_contacts::observe(&core.chain);
         if said {
             // The first window has closed: this one starts as usual.
             core.dirty.store(true, Ordering::Relaxed);
@@ -204,6 +207,7 @@ pub fn run(
                 turn::timed("start_platform_sync", core.chain.start_platform_sync()).await;
                 core.connect_pool();
                 core.build_contact_accounts();
+                core.sync_private_contacts();
                 core.read_platform_history();
                 core.read_lock_status();
                 // A DashPay pass brings requests and contacts without any other event: the

@@ -244,10 +244,12 @@ impl Default for Entry {
     }
 }
 
-/// The kinds of entry written under [`Entry::kind`]: spends of the identity's credits
-/// that are no transfer, kept apart so an older build can still read the file.
+/// Extra information kept apart from [`What`] so an older build can still read the file.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
+    /// The request named by `what` came through the private store. Its sender paid from
+    /// the pool. History needs neither its contents nor any payment address.
+    PrivateContactRequest,
     /// App Connect v2: an app's keys put on the identity, or renewed; `app` as it calls itself.
     AppConnect {
         app: String,
@@ -421,7 +423,7 @@ impl Kind {
             | Kind::TokenBought { token, .. }
             | Kind::TokenIssuer { token, .. }
             | Kind::NotDone { token } => token.clone(),
-            Kind::ContactsResent { .. } => "contacts".into(),
+            Kind::ContactsResent { .. } | Kind::PrivateContactRequest => "contacts".into(),
             Kind::CollectionCreated { name, .. } | Kind::ModelCreated { name } => name.clone(),
             Kind::NftSeries { model, .. } => model.clone().unwrap_or_else(|| "series".into()),
             Kind::Unsettled { .. } => "payment".into(),
@@ -820,6 +822,42 @@ fn prepare(entries: &mut Entries<Entry>) {
     give_lines(&mut entries.known);
 }
 
+fn local_request(entry: &Entry) -> bool {
+    entry.source == Source::Here
+        && !entry.theirs
+        && matches!(entry.what, What::ContactRequest { .. })
+        && entry
+            .key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("cr:"))
+}
+
+/// A read can win the race with a confirmed write. Keep its line, time and reply,
+/// but make the cost local so subsequent network reads cannot erase it. A rotation
+/// through a different channel must not change the original request's cost or layer.
+fn merge_local_request(entries: &mut Vec<Entry>, request: &Entry) -> bool {
+    let Some(found) = entries.iter_mut().find(|e| e.key == request.key) else {
+        entries.push(request.clone());
+        give_lines(entries);
+        return true;
+    };
+    if found.source != Source::Network
+        || found.theirs
+        || !matches!(found.what, What::ContactRequest { .. })
+        || found.kind != request.kind
+    {
+        return false;
+    }
+    found.source = Source::Here;
+    found.spent = request.spent;
+    found.cost_known = request.cost_known;
+    found.reply = found.reply.or(request.reply);
+    if found.at == 0 {
+        found.at = request.at;
+    }
+    true
+}
+
 impl Journal {
     pub fn new(path: PathBuf) -> Self {
         Self {
@@ -853,7 +891,13 @@ impl Journal {
             return;
         }
         let kept = self.store.update_kept(|e| {
-            e.known.extend(pending.iter().cloned());
+            for entry in &pending {
+                if local_request(entry) {
+                    merge_local_request(&mut e.known, entry);
+                } else {
+                    e.known.push(entry.clone());
+                }
+            }
             give_lines(&mut e.known);
             ((), true)
         });
@@ -944,6 +988,26 @@ impl Journal {
                 pending.last().and_then(|e| e.line)
             }
         }
+    }
+
+    /// Record our confirmed request or reply once, even if a sync already found it.
+    /// As with `add`, keep it in memory while the file is set aside.
+    pub fn record_contact_request(&self, entry: Entry) -> Result<bool, String> {
+        if !local_request(&entry) {
+            return Err("expected a local outgoing contact request".into());
+        }
+        let (changed, written) = self
+            .store
+            .update_kept(|e| {
+                let changed = merge_local_request(&mut e.known, &entry);
+                (changed, changed)
+            })
+            .map_err(|error| {
+                merge_local_request(&mut self.pending(), &entry);
+                error.to_string()
+            })?;
+        written.map_err(|error| error.to_string())?;
+        Ok(changed)
     }
 
     /// Write a confirmed payment before the caller releases its recovery record.
@@ -1201,202 +1265,185 @@ fn line_id(entry: &Entry) -> u64 {
     })
 }
 
-/// An entry as a line of the history: on Platform, proved (it was written only once Platform
-/// accepted it, or read from a proved document).
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in; split it when it next changes"
-)]
-pub fn activity(entry: &Entry) -> Activity {
-    let kind = match (entry.kind.as_ref(), &entry.what) {
-        (Some(Kind::AppConnect { app, renewal }), _) if *renewal => {
+fn activity_kind(entry: &Entry) -> ActivityKind {
+    match entry.kind.as_ref() {
+        Some(Kind::AppConnect { app, renewal }) if *renewal => {
             ActivityKind::AppRenewed { app: app.clone() }
         }
-        (Some(Kind::AppConnect { app, .. }), _) => ActivityKind::AppSignIn { app: app.clone() },
-        (Some(Kind::AppDisconnect { app }), _) => {
-            ActivityKind::AppDisconnected { app: app.clone() }
-        }
-        (
-            Some(Kind::KeysChanged {
-                added, disabled, ..
-            }),
-            _,
-        ) => ActivityKind::KeysChanged {
+        Some(Kind::AppConnect { app, .. }) => ActivityKind::AppSignIn { app: app.clone() },
+        Some(Kind::AppDisconnect { app }) => ActivityKind::AppDisconnected { app: app.clone() },
+        Some(Kind::KeysChanged {
+            added, disabled, ..
+        }) => ActivityKind::KeysChanged {
             added: added.clone(),
             disabled: disabled.clone(),
             // Read from Platform with no line of this copy's to pair with.
             elsewhere: entry.source == Source::Network,
         },
-        (
-            Some(Kind::TokenSent {
-                token, to, amount, ..
-            }),
-            _,
-        ) => ActivityKind::TokenSent {
+        Some(Kind::TokenSent {
+            token, to, amount, ..
+        }) => ActivityKind::TokenSent {
             token: token.clone(),
             to: to.clone(),
             amount: amount.clone(),
         },
-        (Some(Kind::CollectionCreated { name, .. }), _) => {
+        Some(Kind::CollectionCreated { name, .. }) => {
             ActivityKind::CollectionCreated { name: name.clone() }
         }
-        (Some(Kind::ModelCreated { name }), _) => ActivityKind::ModelCreated { name: name.clone() },
-        (
-            Some(Kind::NftSeries {
-                series,
-                model,
-                done,
-                refused,
-                total,
-            }),
-            _,
-        ) => ActivityKind::NftSeries {
+        Some(Kind::ModelCreated { name }) => ActivityKind::ModelCreated { name: name.clone() },
+        Some(Kind::NftSeries {
+            series,
+            model,
+            done,
+            refused,
+            total,
+        }) => ActivityKind::NftSeries {
             act: series_act(series),
             model: model.clone(),
             done: *done,
             refused: *refused,
             total: *total,
         },
-        (
-            Some(Kind::NftSold {
-                model,
-                serial,
-                buyer,
-            }),
-            _,
-        ) => ActivityKind::NftSold {
+        Some(Kind::NftSold {
+            model,
+            serial,
+            buyer,
+        }) => ActivityKind::NftSold {
             model: model.clone(),
             serial: *serial,
             buyer: buyer.clone(),
         },
-        (
-            Some(Kind::NftReceived {
-                model,
-                serial,
-                from,
-            }),
-            _,
-        ) => ActivityKind::NftReceived {
+        Some(Kind::NftReceived {
+            model,
+            serial,
+            from,
+        }) => ActivityKind::NftReceived {
             model: model.clone(),
             serial: *serial,
             from: from.clone(),
         },
-        (
-            Some(Kind::TokenReceived {
-                token,
-                from,
-                amount,
-                ..
-            }),
-            _,
-        ) => ActivityKind::TokenReceived {
+        Some(Kind::TokenReceived {
+            token,
+            from,
+            amount,
+            ..
+        }) => ActivityKind::TokenReceived {
             token: token.clone(),
             from: from.clone(),
             amount: amount.clone(),
         },
-        (
-            Some(Kind::TokenBalance {
-                token, amount, up, ..
-            }),
-            _,
-        ) => ActivityKind::TokenBalance {
+        Some(Kind::TokenBalance {
+            token, amount, up, ..
+        }) => ActivityKind::TokenBalance {
             token: token.clone(),
             amount: amount.clone(),
             up: *up,
         },
-        (Some(Kind::AppSpent { app }), _) => ActivityKind::AppSpent { app: app.clone() },
-        (Some(Kind::TokenClaimed { token, amount, .. }), _) => ActivityKind::TokenClaimed {
+        Some(Kind::AppSpent { app }) => ActivityKind::AppSpent { app: app.clone() },
+        Some(Kind::TokenClaimed { token, amount, .. }) => ActivityKind::TokenClaimed {
             token: token.clone(),
             amount: amount.clone(),
         },
-        (Some(Kind::TokenBought { token, amount, .. }), _) => ActivityKind::TokenBought {
+        Some(Kind::TokenBought { token, amount, .. }) => ActivityKind::TokenBought {
             token: token.clone(),
             amount: amount.clone(),
         },
-        (
-            Some(Kind::TokenIssuer {
-                token,
-                act,
-                amount,
-                who,
-                ..
-            }),
-            _,
-        ) => ActivityKind::TokenIssuer {
+        Some(Kind::TokenIssuer {
+            token,
+            act,
+            amount,
+            who,
+            ..
+        }) => ActivityKind::TokenIssuer {
             token: token.clone(),
             act: token_act(*act, amount.as_deref(), who.as_deref()),
         },
-        (Some(Kind::NotDone { token }), _) => ActivityKind::NotDone {
+        Some(Kind::NotDone { token }) => ActivityKind::NotDone {
             token: token.clone(),
         },
-        (Some(Kind::ContactsResent { sent, of, left }), _) => ActivityKind::ContactsResent {
+        Some(Kind::ContactsResent { sent, of, left }) => ActivityKind::ContactsResent {
             sent: *sent,
             of: *of,
             left: *left,
         },
-        // A payment being checked is shown as the payment its `what` says.
-        (None | Some(Kind::Unsettled { .. }), what) => match what {
-            What::Credits { to } => ActivityKind::CreditTransfer { to: to.clone() },
-            What::Withdrawal { to } => ActivityKind::Withdrawal {
-                to: to.clone(),
-                status: entry.status.map(WithdrawalStatus::shown),
-            },
-            What::ContactRequest { to } if entry.theirs => ActivityKind::ContactRequestIn {
-                from: to.clone(),
-                ours: None,
-                state: entry.reply.unwrap_or(Reply::Waiting).shown(),
-            },
-            What::ContactRequest { to } => ActivityKind::ContactRequest {
-                to: to.clone(),
-                accepting: entry.reply == Some(Reply::Accepted),
-                ours: None,
-            },
-            What::Profile => ActivityKind::ProfileSaved,
-            // A contested name read back from Platform (a fresh copy, its claim not in
-            // this journal) was won in the vote, not «registered»: its domain is written when
-            // the vote is won. With the claim or result here it is hidden (`won_by_contest`).
-            What::Name { label }
-                if entry.source == Source::Network && evolite_common::dpns::is_contested(label) =>
-            {
-                ActivityKind::NameContestEnded {
-                    label: label.clone(),
-                    outcome: evolite_api::NameOutcome::Won,
-                }
+        // The channel and the settlement state do not change the direction or the recipient.
+        None | Some(Kind::Unsettled { .. } | Kind::PrivateContactRequest) => base_kind(entry),
+    }
+}
+
+fn base_kind(entry: &Entry) -> ActivityKind {
+    match &entry.what {
+        What::Credits { to } => ActivityKind::CreditTransfer { to: to.clone() },
+        What::Withdrawal { to } => ActivityKind::Withdrawal {
+            to: to.clone(),
+            status: entry.status.map(WithdrawalStatus::shown),
+        },
+        What::ContactRequest { to } if entry.theirs => ActivityKind::ContactRequestIn {
+            from: to.clone(),
+            ours: None,
+            state: entry.reply.unwrap_or(Reply::Waiting).shown(),
+        },
+        What::ContactRequest { to } => ActivityKind::ContactRequest {
+            to: to.clone(),
+            accepting: entry.reply == Some(Reply::Accepted),
+            ours: None,
+        },
+        What::Profile => ActivityKind::ProfileSaved,
+        // A contested name read back from Platform (a fresh copy, its claim not in
+        // this journal) was won in the vote, not «registered»: its domain is written when
+        // the vote is won. With the claim or result here it is hidden (`won_by_contest`).
+        What::Name { label }
+            if entry.source == Source::Network && evolite_common::dpns::is_contested(label) =>
+        {
+            ActivityKind::NameContestEnded {
+                label: label.clone(),
+                outcome: evolite_api::NameOutcome::Won,
             }
-            What::Name { label } => ActivityKind::NameRegistered {
-                label: label.clone(),
-            },
-            What::NameClaim { label } => ActivityKind::NameClaimed {
-                label: label.clone(),
-            },
-            What::NameLink { label, removed } => ActivityKind::NameLinkWritten {
-                label: label.clone(),
-                removed: *removed,
-            },
-            What::NameResult { label, outcome } => ActivityKind::NameContestEnded {
-                label: label.clone(),
-                outcome: match outcome.as_str() {
-                    "won" => evolite_api::NameOutcome::Won,
-                    "locked" => evolite_api::NameOutcome::Locked,
-                    _ => evolite_api::NameOutcome::Lost,
-                },
-            },
-            What::Shield { from } => ActivityKind::Shielded {
-                from: Some(from.clone()),
-            },
-            What::AddressSent { to } => ActivityKind::AddressSent { to: to.clone() },
-            What::AddressWithdrawal { to } => ActivityKind::AddressWithdrawal {
-                to: to.clone(),
-                status: entry.status.map(WithdrawalStatus::shown),
-            },
-            What::AddressTopUp { identity } => ActivityKind::TopUp {
-                identity: identity.clone(),
-                creates: false,
-                credits: evolite_api::Credits::Added,
+        }
+        What::Name { label } => ActivityKind::NameRegistered {
+            label: label.clone(),
+        },
+        What::NameClaim { label } => ActivityKind::NameClaimed {
+            label: label.clone(),
+        },
+        What::NameLink { label, removed } => ActivityKind::NameLinkWritten {
+            label: label.clone(),
+            removed: *removed,
+        },
+        What::NameResult { label, outcome } => ActivityKind::NameContestEnded {
+            label: label.clone(),
+            outcome: match outcome.as_str() {
+                "won" => evolite_api::NameOutcome::Won,
+                "locked" => evolite_api::NameOutcome::Locked,
+                _ => evolite_api::NameOutcome::Lost,
             },
         },
-    };
-    let (layers, flow) = evolite_common::layers::of(&kind, Chain::Platform);
+        What::Shield { from } => ActivityKind::Shielded {
+            from: Some(from.clone()),
+        },
+        What::AddressSent { to } => ActivityKind::AddressSent { to: to.clone() },
+        What::AddressWithdrawal { to } => ActivityKind::AddressWithdrawal {
+            to: to.clone(),
+            status: entry.status.map(WithdrawalStatus::shown),
+        },
+        What::AddressTopUp { identity } => ActivityKind::TopUp {
+            identity: identity.clone(),
+            creates: false,
+            credits: evolite_api::Credits::Added,
+        },
+    }
+}
+
+/// An entry as a line of the history: on Platform, proved (it was written only once Platform
+/// accepted it, or read from a proved document).
+pub fn activity(entry: &Entry) -> Activity {
+    let kind = activity_kind(entry);
+    let (mut layers, flow) = evolite_common::layers::of(&kind, Chain::Platform);
+    if matches!(entry.kind, Some(Kind::PrivateContactRequest))
+        && matches!(entry.what, What::ContactRequest { .. })
+    {
+        layers = evolite_api::layer::POOL;
+    }
     Activity {
         id: line_id(entry),
         kind,
@@ -2332,6 +2379,100 @@ mod tests {
         merge(&mut local, vec![read(9_000, to(), "cr:me:bob")]);
         assert_eq!(local.len(), 1);
         assert_eq!((local[0].at, local[0].line), (1_000, id));
+    }
+
+    #[test]
+    fn a_contact_request_read_before_confirmation_keeps_its_line_and_local_cost() {
+        use evolite_api::layer;
+
+        for private in [false, true] {
+            let dir = journal_dir(if private {
+                "private-reply"
+            } else {
+                "public-reply"
+            });
+            let path = dir.join("platform-history.json");
+            let journal = Journal::new(path.clone());
+            let request = Entry {
+                kind: private.then_some(Kind::PrivateContactRequest),
+                cost_known: false,
+                reply: Some(Reply::Accepted),
+                ..read(
+                    100,
+                    What::ContactRequest { to: "@peer".into() },
+                    "cr:me:peer",
+                )
+            };
+            let confirmed = Entry {
+                source: Source::Here,
+                at: 120,
+                spent: if private { 0 } else { 42 },
+                cost_known: !private,
+                reply: None,
+                ..request.clone()
+            };
+            journal.merge_network(vec![request.clone()]).unwrap();
+            let line = journal.entries()[0].line;
+            assert!(line.is_some());
+            assert!(journal.record_contact_request(confirmed.clone()).unwrap());
+            assert!(!journal.record_contact_request(confirmed).unwrap());
+            assert!(!journal.merge_network(vec![request]).unwrap());
+            let restored = Journal::new(path).entries();
+            assert_eq!(restored.len(), 1);
+            let kept = &restored[0];
+            assert_eq!(
+                (kept.line, kept.at, kept.reply),
+                (line, 100, Some(Reply::Accepted))
+            );
+            assert_eq!(kept.source, Source::Here);
+            let shown = activity(kept);
+            let expected = if private {
+                (layer::POOL, None)
+            } else {
+                (layer::IDENTITY, Some(42))
+            };
+            assert_eq!((shown.layers, shown.fee), expected);
+            assert_eq!(shown.detail.unwrap().cost_unknown, private);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn a_contact_confirmation_waiting_for_the_file_merges_on_recovery() {
+        let dir = journal_dir("held-contact");
+        let path = dir.join("platform-history.json");
+        let request = Entry {
+            cost_known: false,
+            ..read(
+                100,
+                What::ContactRequest { to: "@peer".into() },
+                "cr:me:peer",
+            )
+        };
+        let journal = Journal::new(path.clone());
+        journal.merge_network(vec![request.clone()]).unwrap();
+        let line = journal.entries()[0].line;
+        let kept = std::fs::read(&path).unwrap();
+        std::fs::write(&path, b"[{").unwrap();
+        let held = Journal::new(path.clone());
+        let confirmed = Entry {
+            source: Source::Here,
+            spent: 42,
+            cost_known: true,
+            ..request
+        };
+        assert!(held.record_contact_request(confirmed).is_err());
+        assert_eq!(held.count(), 1);
+        let State::SetAside { path: aside, .. } = held.state() else {
+            panic!("set aside");
+        };
+        std::fs::write(aside, kept).unwrap();
+        assert_eq!(held.stores().0.try_again(), State::Readable);
+        held.keep_pending();
+        let restored = Journal::new(path).entries();
+        assert_eq!(restored.len(), 1);
+        assert_eq!((restored[0].line, restored[0].spent), (line, 42));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A request to us never takes over a request of ours written here (the

@@ -38,6 +38,7 @@ mod credit_demo;
 mod credits_after;
 mod dialog_keys;
 mod dialog_scroll;
+mod private_contacts;
 #[cfg(feature = "real")]
 mod qa_login;
 pub(super) use dialog_scroll::observe_dialog_checkpoint;
@@ -148,6 +149,9 @@ pub(crate) struct TestCore {
     started_operation: std::cell::Cell<bool>,
     unlock_dispatches: std::cell::Cell<u64>,
     spend_dispatches: std::cell::Cell<u64>,
+    // Hold only credit-paid contact writes in tests that supply numbered answers.
+    hold_credit_contact: std::cell::Cell<bool>,
+    public_contact_error: std::cell::Cell<Option<(u64, evolite_api::CoreError)>>,
     proof_retry_dispatches: std::cell::Cell<u64>,
     #[cfg(feature = "credit-test-transport")]
     credit_transport: std::cell::RefCell<Option<evolite_core::OfflineCreditTransport>>,
@@ -161,6 +165,8 @@ impl TestCore {
             started_operation: Default::default(),
             unlock_dispatches: Default::default(),
             spend_dispatches: Default::default(),
+            hold_credit_contact: Default::default(),
+            public_contact_error: Default::default(),
             proof_retry_dispatches: Default::default(),
             #[cfg(feature = "credit-test-transport")]
             credit_transport: Default::default(),
@@ -179,7 +185,15 @@ impl TestCore {
             events.extend(transport.events());
             return events;
         }
-        self.inner.events()
+        let mut events = self.inner.events();
+        if let Some((ask, error)) = self.public_contact_error.take() {
+            events.push(evolite_api::Event::Done {
+                what: evolite_api::DoneWhat::Contact,
+                result: Err(error),
+                ask: Some(ask),
+            });
+        }
+        events
     }
 
     pub(crate) fn send(&self, command: evolite_api::Command) {
@@ -205,6 +219,14 @@ impl TestCore {
             Command::CreateWallet { .. } | Command::Spend { .. }
         ) {
             self.started_operation.set(true);
+        }
+        if self.hold_credit_contact.get()
+            && matches!(&command, Command::Spend {
+                op: evolite_api::Spend::AddContact { terms, .. } | evolite_api::Spend::AcceptContact { terms },
+                ..
+            } if terms.payer == evolite_api::ContactPayer::IdentityCredits)
+        {
+            return;
         }
         #[cfg(feature = "credit-test-transport")]
         if let Command::Spend {

@@ -17,7 +17,7 @@ const POINTS: [&str; 5] = [
 
 /// Contacts with a request in the list: the demo's.
 fn contacts_with_request() -> (MutexGuard<'static, ()>, Kit) {
-    let (turn, mut kit) = demo_app("contacts", "en");
+    let (turn, mut kit) = demo_app("contacts-legacy", "en");
     wait_for(&mut kit, "a request", |kit| {
         kit.query_all_by_role_and_label(Role::Button, "Hide")
             .next()
@@ -110,11 +110,24 @@ fn accept_says_what_the_answer_makes_public_before_it_goes() {
         .last()
         .expect("the dialog's «Accept»")
         .click();
-    // The demo core refuses every spend: its answer coming back is the answer having gone.
+    // The offline demo accepts the public reply and closes the dialog.
     wait_for(&mut kit, "the core's answer", |kit| {
         kit.state().contacts.result.is_some() && !kit.state().contacts.waiting()
     });
-    assert_eq!(kit.state().contacts.accepting.as_deref(), Some(id.as_str()));
+    assert!(kit.state().contacts.accepting.is_none());
+    wait_for(&mut kit, "the established contact", |kit| {
+        kit.state()
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .is_some_and(|w| {
+                w.contacts.iter().any(|c| {
+                    c.identity_id == id
+                        && c.state == evolite_api::ContactState::Established
+                        && !c.sent_privately
+                })
+            })
+    });
 }
 
 /// AC PRIV-1.4: the link opens «Contact privacy» with its five points; Escape and «Got it»
@@ -246,7 +259,7 @@ fn arabic_mirrors_the_public_line_and_shows_the_privacy_dialog() {
         "the Arabic line does not start where the English one ends mirrored: en {en:?}, ar {ar:?}"
     );
 
-    let (_turn, mut kit) = demo_app("contacts", "ar");
+    let (_turn, mut kit) = demo_app("contacts-legacy", "ar");
     wait_for(&mut kit, "a request", |kit| {
         kit.query_all_by_role(Role::Button)
             .any(|b| b.accesskit_node().label().as_deref() == Some(&crate::i18n::spoken("Hide")))

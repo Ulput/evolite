@@ -1358,6 +1358,14 @@ fn training_identity_writes_are_paid_and_kept() {
     assert_eq!(open_training_wallet(&kit).balances.credits, 4_873_000);
 
     // A request to someone who is nobody's contact yet.
+    let owner = open_training_wallet(&kit)
+        .identity
+        .as_ref()
+        .unwrap()
+        .id
+        .clone();
+    // Base58 of the training transport's newcomer ([0x53; 32]).
+    let newcomer = "6cGXszer5keoaWm8Co5G9f4KGBThuGz4NsKTqYij1emg";
     let (done, ok) = training_write(
         &mut kit,
         &password,
@@ -1365,6 +1373,12 @@ fn training_identity_writes_are_paid_and_kept() {
         32,
         Spend::AddContact {
             name: "newcomer".into(),
+            terms: evolite_api::ContactTerms::new(
+                &owner,
+                newcomer,
+                evolite_api::ContactsChannel::Public,
+                None,
+            ),
         },
     );
     assert!(ok, "the contact write failed: {done}");
@@ -1390,7 +1404,12 @@ fn training_identity_writes_are_paid_and_kept() {
         "Contact",
         33,
         Spend::AcceptContact {
-            identity_id: stranger,
+            terms: evolite_api::ContactTerms::new(
+                &owner,
+                &stranger,
+                evolite_api::ContactsChannel::Public,
+                Some(false),
+            ),
         },
     );
     assert!(ok, "accepting the request failed: {done}");

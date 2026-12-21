@@ -55,20 +55,9 @@ impl Real {
         if PlatformAddress::from_bech32m_string(to.trim()).is_ok() {
             return Err(CoreError::NotAvailable(NOT_TO_PLATFORM.into()));
         }
-        // The names still loading, or the contact's key disabled, say so as for a Core payment.
-        let loading = tr!("Contacts' names are still loading — try again in a few seconds");
-        match self.core_payee(to) {
+        match self.core_payee_or(to, not_a_contact) {
             Ok(CorePayee::Address(address)) => Ok(MixedPayee::Address(address)),
             Ok(CorePayee::Contact(contact)) => Ok(MixedPayee::Contact(contact)),
-            Err(CoreError::NotAvailable(why))
-                if to.trim().starts_with('@')
-                    && why != loading
-                    && !why.contains("disabled key") =>
-            {
-                Err(not_a_contact(&dpns::label(to).unwrap_or_else(|_| {
-                    to.trim().trim_start_matches('@').to_owned()
-                })))
-            }
             Err(CoreError::BadAddress) => Err(not_an_address(to).unwrap_or(CoreError::BadAddress)),
             Err(e) => Err(e),
         }
@@ -314,5 +303,47 @@ pub(in crate::real) fn excess_agreed(quote: &MixedQuote, accepted: Duffs) -> Res
         MixedExcess::Confirm if accepted != quote.excess => Err(changed),
         MixedExcess::Free if accepted != 0 && accepted != quote.excess => Err(changed),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn mixed_keeps_the_contact_channel_refusal_only_for_the_matching_contact() {
+        let mut core = crate::real::tests::core_with_vault("mixed-contact-channel", "pw");
+        let id = Identifier::from([3; 32]).to_string(Encoding::Base58);
+        core.contacts.push(Contact {
+            identity_id: id.clone(),
+            name: Some("alice".into()),
+            profile: Profile::default(),
+            state: ContactState::Established,
+            payments: 0,
+            last_payment: None,
+            channel_broken: true,
+            channel_preparing: false,
+            sent_privately: false,
+            received_privately: false,
+            record: Default::default(),
+        });
+        for payee in ["@Alice", id.as_str()] {
+            let refusal = core.core_payee(payee).err();
+            assert!(matches!(refusal, Some(CoreError::NotAvailable(_))));
+            assert_ne!(refusal, Some(not_a_contact("alice")));
+            assert_eq!(core.mixed_payee(payee).err(), refusal);
+        }
+        assert_eq!(core.mixed_payee("@bob").err(), Some(not_a_contact("bob")));
+
+        core.names_cached.lock().unwrap().insert(id.clone());
+        let loading = core.mixed_payee("@alice").err();
+        assert_eq!(loading, core.core_payee("@alice").err());
+        assert_ne!(loading, Some(not_a_contact("alice")));
+        core.names_cached.lock().unwrap().remove(&id);
+        core.contacts[0].channel_broken = false;
+        assert!(matches!(
+            core.mixed_payee("@alice"),
+            Ok(MixedPayee::Contact(_))
+        ));
     }
 }

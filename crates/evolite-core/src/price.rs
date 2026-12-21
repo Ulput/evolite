@@ -421,9 +421,12 @@ pub fn reason(error: &CoreError) -> &'static str {
         CoreError::Failed(text) if about_the_network(text) => "network",
         CoreError::Failed(_) => "refused",
         // Not known to have gone through: not a refusal, and not counted as one.
-        CoreError::Unclear | CoreError::UnclearWhich => "unclear",
+        CoreError::Unclear
+        | CoreError::UnclearWhich
+        | CoreError::PrivateContact(evolite_api::PrivateContactError::Pending) => "unclear",
         CoreError::NotAvailable(_)
         | CoreError::PaymentOnItsWay
+        | CoreError::PrivateContact(_)
         | CoreError::CollateralResolving => "not_available",
         CoreError::WrongPassword => "wrong_password",
         CoreError::BadAddress
@@ -650,9 +653,22 @@ pub(crate) mod tests {
             },
             Spend::Unshield { amount: 100 },
             Spend::TopUpFromPool { amount: 100 },
-            Spend::AddContact { name: "bob".into() },
+            Spend::AddContact {
+                name: "bob".into(),
+                terms: evolite_api::ContactTerms::new(
+                    "owner",
+                    "bob",
+                    evolite_api::ContactsChannel::Public,
+                    None,
+                ),
+            },
             Spend::AcceptContact {
-                identity_id: "id".into(),
+                terms: evolite_api::ContactTerms::new(
+                    "owner",
+                    "id",
+                    evolite_api::ContactsChannel::Public,
+                    Some(false),
+                ),
             },
             Spend::SaveProfile {
                 display: "Bob".into(),

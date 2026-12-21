@@ -46,6 +46,10 @@ pub(super) struct FormView<'a> {
     pub(super) name_problem: Option<(String, bool)>,
     pub(super) checking: bool,
     pub(super) contact_fee: Duffs,
+    public_requests: bool,
+    contact_owner: Option<String>,
+    contact_waiting: bool,
+    contact_issue: Option<evolite_api::PrivateContactError>,
     /// The warning before "Add to contacts": what the network wants on the identity.
     pub(super) contact_reserve: Option<String>,
     pub(super) not_contact: bool,
@@ -137,6 +141,7 @@ impl AddressCard {
 pub(super) struct Asked {
     pub(super) commands: Vec<Command>,
     pub(super) open_contacts: bool,
+    pub(super) add_contact: Option<String>,
     /// «Check and top up» (stage 2, frame 14): the funding's review for this amount.
     pub(super) fund: Option<Duffs>,
     /// «Cancel»: back to where Send was entered from; the form is cleared.
@@ -145,7 +150,39 @@ pub(super) struct Asked {
     pub(super) fee: Option<evolite_api::fee_choice::FeeChoice>,
 }
 
+/// A snapshot can confirm the write before DPNS is asked again. Keep the
+/// projection local to this wallet and frame, without changing the name cache.
+fn resolved_contact(to: &Recipient<'_>, wallet: &Wallet) -> Option<ResolvedName> {
+    let Recipient::Name(found) = to else {
+        return None;
+    };
+    let mut name = (**found).clone();
+    if let Some(row) = wallet
+        .contacts
+        .iter()
+        .find(|c| c.identity_id == name.identity_id)
+    {
+        name.contact = Some(row.state);
+    }
+    Some(name)
+}
+
 impl<'a> FormView<'a> {
+    pub(super) fn check_contact_request(
+        &mut self,
+        ui: &Ui,
+        contacts: &mut super::super::contacts::ContactsState,
+    ) {
+        if self.public_requests
+            && let Some(name) = &self.resolved_name
+            && name.contact.is_none()
+            && let Some(owner) = self.contact_owner.as_deref()
+        {
+            (self.contact_waiting, self.contact_issue) =
+                contacts.public_request_status(ui, owner, &name.identity_id);
+        }
+    }
+
     pub(super) fn of(
         cx: &mut Ctx,
         form: &mut SendForm,
@@ -221,10 +258,7 @@ impl<'a> FormView<'a> {
         let pool_to_name = source.source == Source::Pool
             && pool_route(&typed, cx.network()) == Some(PoolRoute::Name);
         let to = recipient(form);
-        let resolved_name = match &to {
-            Recipient::Name(n) => Some((*n).clone()),
-            _ => None,
-        };
+        let resolved_name = resolved_contact(&to, cx.wallet());
         let unavailable = unavailable.or_else(|| {
             platform_address_refusal(cx, source, &typed, resolved_name.as_ref(), amount)
         });
@@ -293,6 +327,11 @@ impl<'a> FormView<'a> {
             name_problem: r.name_problem,
             checking: r.checking,
             contact_fee: r.contact_fee,
+            contact_owner: cx.wallet().identity.as_ref().map(|id| id.id.clone()),
+            contact_waiting: false,
+            contact_issue: None,
+            public_requests: cx.snap.private_contacts.channel
+                == evolite_api::ContactsChannel::Public,
             contact_reserve: r.contact_reserve,
             not_contact: r.not_contact,
             recipient_label: r.recipient_label,
@@ -629,6 +668,18 @@ fn contact_first(
     asked: &mut Asked,
 ) {
     let p = a.p;
+    if name.contact.is_none() && !v.public_requests {
+        form.reviewed_contact = None;
+        form.contact_flow.password.forget();
+        if button(ui, a, tr!("Add a contact"), ButtonKind::Primary, None).clicked() {
+            asked.add_contact = Some(format!("@{}", name.name));
+        }
+        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+            form.replace(SendForm::empty());
+            asked.back = true;
+        }
+        return;
+    }
     let contact_fee = v.contact_fee;
     let who = name
         .display
@@ -672,7 +723,27 @@ fn contact_first(
     {
         super::super::contacts::reserve_line(ui, &p, warning);
     }
-    if let Some(Err(e)) = &form.contact_result
+    let terms = v.contact_owner.as_deref().map(|owner| {
+        evolite_api::ContactTerms::new(
+            owner,
+            &name.identity_id,
+            evolite_api::ContactsChannel::Public,
+            None,
+        )
+    });
+    let reviewed = terms.is_some() && terms == form.reviewed_contact;
+    if !reviewed && !form.contact_flow.waiting() {
+        // A different resolved pair starts a new confirmation. The shared wait
+        // for the original identity survives changes to this field.
+        form.contact_flow.forget();
+        form.contact_result = None;
+        form.reviewed_contact.clone_from(&terms);
+    }
+    if let Some(error) = v.contact_issue {
+        pending_notice(ui, a, &super::super::contacts::private_error(error));
+    } else if let Some(Err(CoreError::Unclear)) = &form.contact_result {
+        pending_notice(ui, a, &crate::text::error_text(&CoreError::Unclear));
+    } else if let Some(Err(e)) = &form.contact_result
         && !form.contact_flow.password.is_wrong()
     {
         crate::components::error_notice(
@@ -684,27 +755,34 @@ fn contact_first(
     }
     // The request costs credits: "password for every payment" asks here too.
     let ask = action.is_some() && name.contact != Some(ContactState::Incoming) && v.ask_password;
-    let entered = form
-        .contact_flow
-        .password
-        .field(ui, &p, "send-contact-password", ask);
+    let waiting = form.contact_flow.waiting() || v.contact_waiting;
+    let blocked = !form.contact_flow.can_act() || v.contact_waiting || v.contact_issue.is_some();
+    let entered = !blocked
+        && form
+            .contact_flow
+            .password
+            .field(ui, &p, "send-contact-password", ask);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         if let Some(action) = action {
-            let label = if form.contact_flow.waiting() {
+            let label = if waiting {
                 tr!("Sending…").to_string()
             } else {
                 action
             };
-            let ready = !form.contact_flow.waiting() && form.contact_flow.password.ready(ask);
-            if primary_if(ui, a, &label, ready).clicked() || (entered && ready) {
+            let ready = !blocked
+                && form.contact_flow.password.ready(ask)
+                && (name.contact.is_some() || reviewed);
+            let clicked = primary_if(ui, a, &label, ready).clicked();
+            if ready && (clicked || entered) {
                 if name.contact == Some(ContactState::Incoming) {
                     asked.open_contacts = true;
-                } else {
+                } else if let Some(terms) = terms {
                     let op = Spend::AddContact {
                         name: format!("@{}", name.name),
+                        terms: terms.clone(),
                     };
-                    if let Some(command) = form.contact_flow.command(op, ask, ()) {
+                    if let Some(command) = form.contact_flow.command(op, ask, Some(terms)) {
                         asked.commands.push(command);
                         form.contact_result = None;
                     }
@@ -1447,24 +1525,17 @@ pub(super) fn small_right(ui: &mut Ui, p: &crate::theme::Palette, line: &str) {
     });
 }
 
-/// R-1: why @name cannot be paid by DashPay now — its channel is broken, so no address
-/// of it can be derived until it sends a new request. `None` for anyone else.
+/// Check both the permanent refusal and the temporary account build before payment.
 fn broken_channel(cx: &Ctx, typed: &str) -> Option<String> {
-    let label = typed.strip_prefix('@')?.trim().to_lowercase();
-    cx.wallet()
-        .contacts
-        .iter()
-        .find(|c| {
-            c.channel_broken
-                && c.state == evolite_api::ContactState::Established
-                && c.name.as_deref().is_some_and(|n| n.to_lowercase() == label)
-        })
-        .map(|c| {
-            // The core never hears of it (the form refuses first): the journal does (R-6).
-            crate::diagnostics::channel_broken_shown(&c.identity_id);
-            format!(
-                tr!("You cannot pay @{} by DashPay yet: their contact request points to a disabled key. Payments will work again once they send you a new contact request."),
-                c.name.as_deref().unwrap_or_default()
-            )
-        })
+    let label = typed.strip_prefix('@')?.trim();
+    let contact = cx.wallet().contacts.iter().find(|c| {
+        c.name
+            .as_deref()
+            .is_some_and(|n| n.eq_ignore_ascii_case(label))
+    })?;
+    let problem = super::super::contacts::payment_problem(contact)?;
+    if contact.channel_broken {
+        crate::diagnostics::channel_broken_shown(&contact.identity_id);
+    }
+    Some(problem)
 }

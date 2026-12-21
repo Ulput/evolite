@@ -309,10 +309,26 @@ mod tests {
             ),
             (Spend::Unshield { amount: 10 }, Some(10)),
             (Spend::TopUpFromPool { amount: 11 }, Some(11)),
-            (Spend::AddContact { name: "a".into() }, None),
+            (
+                Spend::AddContact {
+                    name: "a".into(),
+                    terms: crate::ContactTerms::new(
+                        "owner",
+                        "a",
+                        crate::ContactsChannel::Public,
+                        None,
+                    ),
+                },
+                None,
+            ),
             (
                 Spend::AcceptContact {
-                    identity_id: "a".into(),
+                    terms: crate::ContactTerms::new(
+                        "owner",
+                        "a",
+                        crate::ContactsChannel::Public,
+                        Some(false),
+                    ),
                 },
                 None,
             ),

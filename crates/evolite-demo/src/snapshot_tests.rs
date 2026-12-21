@@ -11,6 +11,7 @@ use evolite_api::{
 /// The demo's first snapshot, as the demo core sends it.
 fn snapshot() -> Snapshot {
     Snapshot {
+        private_contacts: Default::default(),
         network: evolite_common::network::current(),
         core_budget: Default::default(),
         sync: synced(),

@@ -18,6 +18,9 @@ pub mod address;
 pub mod address_fund;
 pub mod address_plan;
 pub mod backup;
+mod private_contacts;
+pub use private_contacts::*;
+
 pub mod budget;
 pub use budget::*;
 pub mod coin_plan;
@@ -1197,10 +1200,13 @@ pub struct Contact {
     pub state: ContactState,
     pub payments: u32,
     pub last_payment: Option<Timestamp>,
-    /// An established contact whose request points to a disabled key
-    /// (platform-wallet's `payment_channel_broken`): no address of theirs can be derived, so
-    /// it cannot be paid by DashPay until it sends a new request. Receiving still works.
+    /// The wallet needs a replacement request to derive a payment address.
     pub channel_broken: bool,
+    /// The external account has not been built yet. Receiving still works.
+    pub channel_preparing: bool,
+    /// The two requests can use different channels.
+    pub sent_privately: bool,
+    pub received_privately: bool,
     /// П5: the two dates and the payments each way.
     pub record: ContactRecord,
 }
@@ -2553,6 +2559,7 @@ pub struct SavedAddress {
 /// Everything the screens show. Sent whole whenever something changes.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Snapshot {
+    pub private_contacts: PrivateContacts,
     pub network: Network,
     pub core_budget: CoreBudget,
     pub sync: SyncInfo,
@@ -3625,6 +3632,8 @@ pub enum Command {
     /// Platform at the next round, not more often than once a minute. No answer: the snapshot
     /// has them.
     ReadAllCredits,
+    /// Request a normal contact scan without resetting any wallet data.
+    RefreshContacts,
     /// «Check» of a «Workshop» series (R-7, R-10): the serials it takes, its fee and
     /// why it cannot go, read fresh. `Event::SeriesPlanned`.
     PlanSeries {
@@ -4011,9 +4020,9 @@ pub enum Spend {
     TopUpFromPool { amount: Duffs },
     /// Send a DashPay contact request to `name` (a DPNS name). Answered with
     /// `Done { what: DoneWhat::Contact }`.
-    AddContact { name: String },
+    AddContact { name: String, terms: ContactTerms },
     /// Answer an incoming request with ours: the contact is made. `Done { what: DoneWhat::Contact }`.
-    AcceptContact { identity_id: String },
+    AcceptContact { terms: ContactTerms },
     /// Write the identity's DashPay profile. `avatar_url`: https, the core downloads the
     /// picture to put its hash in the profile. `Done { what: DoneWhat::Profile }`.
     SaveProfile {
@@ -4268,6 +4277,7 @@ impl Spend {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum CoreError {
+    PrivateContact(PrivateContactError),
     Budget(BudgetError),
     BudgetProposal(BudgetProposalError),
     /// The core cannot do this yet (the prototype has no wallet behind it).
@@ -4381,6 +4391,8 @@ pub enum DoneWhat {
     /// `ForgetApp`: a disconnected app left the list.
     ForgetApp,
     Contact,
+    /// An existing reply was found. No new request was signed or paid for.
+    ContactAlreadyAnswered,
     /// `Spend::RegisterContract`: a contract registered (or not).
     Contract,
     /// `Spend::NftBatch` or `ContinueSeries`: a series finished or stopped. The reading core
@@ -4445,6 +4457,7 @@ impl DoneWhat {
             Self::AppBudgets => "app-budgets",
             Self::ForgetApp => "forget-app",
             Self::Contact => "contact",
+            Self::ContactAlreadyAnswered => "contact-already-answered",
             Self::Contract => "contract",
             Self::Collection => "collection",
             Self::Series => "series",

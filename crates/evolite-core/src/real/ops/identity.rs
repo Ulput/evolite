@@ -1234,6 +1234,11 @@ impl Real {
                 // The contacts, NFTs and names of the other identity come next, and
                 // its credits as Platform has them now.
                 self.contacts.clear();
+                // A build still finishing for the previous identity only updates
+                // its old count. An equal number of contacts here needs its own drain.
+                self.contact_accounts_for = Default::default();
+                self.contact_channel = ContactsChannel::Unknown;
+                self.shown_now = None;
                 // П3: the other identity's credits' failure is not this one's.
                 super::super::snapshot::forget_credits_failure(&self.credits_failed);
                 self.balances_stale.notify_one();

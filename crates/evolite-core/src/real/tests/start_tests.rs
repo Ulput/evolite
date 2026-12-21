@@ -183,6 +183,7 @@ async fn going_back_from_adding_keeps_the_identity_taken() {
     seal_wallet(&dir, "bbbb0002");
     let mut from = core_at(&dir, "bbbb0002");
     let running = from.identity_busy.take().expect("free");
+    from.pool_busy.store(true, Ordering::Release);
     let mut adding = core_at(&dir, "cccc0003");
     hand_on_chain(&mut from, &mut adding, true);
     let mut back = core_at(&dir, "bbbb0002");
@@ -191,6 +192,10 @@ async fn going_back_from_adding_keeps_the_identity_taken() {
         "a core of its own starts free"
     );
     hand_on_chain(&mut adding, &mut back, false);
+    assert!(Arc::ptr_eq(&from.pool_busy, &back.pool_busy));
+    assert!(back.pool_busy.load(Ordering::Acquire));
+    from.pool_busy.store(false, Ordering::Release);
+    assert!(!back.pool_busy.load(Ordering::Acquire));
     assert!(
         back.identity_busy.same_as(&from.identity_busy),
         "the same flag"

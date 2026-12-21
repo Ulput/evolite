@@ -75,9 +75,9 @@ fn the_search_is_there_only_from_nine() {
 /// the headings say «N of M».
 #[test]
 fn the_search_finds_by_name_display_name_and_id() {
-    let (_turn, mut kit) = contacts_grown(14);
+    let (_turn, mut kit) = contacts_grown(16);
     let (requests, known) = counts(&kit);
-    search(&mut kit, 14, "@extra0");
+    search(&mut kit, 16, "@extra0");
     assert!(
         has_words(&kit, &format!("Contacts · 10 of {known}")),
         "@name: 10 of the extras"
@@ -86,22 +86,22 @@ fn the_search_finds_by_name_display_name_and_id() {
     assert!(!has_words(&kit, "Alice Chen"), "alice is not shown");
     assert!(!has_words(&kit, "Requests ·"), "no request matches");
 
-    search(&mut kit, 14, "chen");
+    search(&mut kit, 16, "chen");
     assert!(
         has_words(&kit, &format!("Contacts · 1 of {known}")),
         "a word of the display name"
     );
     assert!(has_words(&kit, "Alice Chen"));
 
-    search(&mut kit, 14, "3Ah7");
+    search(&mut kit, 16, "3Ah7");
     assert!(
         has_words(&kit, &format!("Contacts · 1 of {known}")),
         "the id's start"
     );
-    search(&mut kit, 14, "h7Kp");
+    search(&mut kit, 16, "h7Kp");
     assert!(!has_words(&kit, "Alice Chen"), "not the id's middle");
 
-    search(&mut kit, 14, "");
+    search(&mut kit, 16, "");
     assert!(
         has_words(&kit, &format!("Contacts · {known}")),
         "all, no «of»"

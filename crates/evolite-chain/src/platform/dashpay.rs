@@ -8,15 +8,43 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+#[cfg(feature = "pool")]
+use dash_sdk::platform::{
+    dashpay::{PrivateContactRequest, PrivateContactRequestSender, seal_private_contact_request},
+    private_document_entries::PrivateDocumentEntries,
+    private_document_scan::PrivateDocumentScan,
+};
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
+use dpp::secp256k1::SecretKey;
+#[cfg(feature = "pool")]
+use dpp::{
+    identity::{Identity, KeyID},
+    platform_value::BinaryData,
+    prelude::DataContract,
+    version::PlatformVersion,
+};
 use evolite_api::{Activity, ActivityKind, Contact, ContactState, Profile, Timestamp};
 use key_wallet::bip32::{ChildNumber, DerivationPath, ExtendedPubKey};
+#[cfg(feature = "pool")]
+use platform_wallet::PrivateDocumentKeyPaths;
 use platform_wallet::{
     ContactCryptoProvider, ContactInfoOpened, ContactInfoSealed, DashPayProfile, ManagedIdentity,
     PlatformWalletError,
 };
 use zeroize::Zeroizing;
+
+#[cfg(all(test, feature = "pool"))]
+pub(crate) mod private_tests;
+
+/// Wipe the derived scalar in place even if the SDK refuses the request.
+struct ContactSecret<'a>(&'a mut SecretKey);
+
+impl Drop for ContactSecret<'_> {
+    fn drop(&mut self) {
+        self.0.non_secure_erase();
+    }
+}
 
 /// DashPay crypto from the open wallet's keys.
 pub struct SeedCrypto(pub key_wallet::Wallet);
@@ -27,19 +55,15 @@ pub struct SeedCrypto(pub key_wallet::Wallet);
 )]
 impl SeedCrypto {
     fn xprv(&self, path: &DerivationPath) -> Result<Zeroizing<[u8; 32]>, PlatformWalletError> {
-        let x = self
-            .0
-            .derive_extended_private_key(path)
-            .map_err(|e| PlatformWalletError::InvalidIdentityData(e.to_string()))?;
-        Ok(Zeroizing::new(*x.private_key.to_bytes()))
+        let x = self.0.derive_extended_private_key(path).map_err(|_| {
+            PlatformWalletError::InvalidIdentityData("contact key derivation failed".into())
+        })?;
+        Ok(x.private_key.to_bytes())
     }
 
-    fn secret(
-        &self,
-        path: &DerivationPath,
-    ) -> Result<dpp::secp256k1::SecretKey, PlatformWalletError> {
-        dpp::secp256k1::SecretKey::from_secret_bytes(*self.xprv(path)?)
-            .map_err(|e| PlatformWalletError::KeyDerivation(e.to_string()))
+    fn secret(&self, path: &DerivationPath) -> Result<SecretKey, PlatformWalletError> {
+        SecretKey::from_secret_bytes(*self.xprv(path)?)
+            .map_err(|_| PlatformWalletError::KeyDerivation("invalid contact key".into()))
     }
 
     fn contact_info_child(
@@ -82,10 +106,87 @@ impl ContactCryptoProvider for SeedCrypto {
         path: &DerivationPath,
         peer: &dpp::secp256k1::PublicKey,
     ) -> Result<Zeroizing<[u8; 32]>, PlatformWalletError> {
+        let mut secret = self.secret(path)?;
+        let key = ContactSecret(&mut secret);
         Ok(Zeroizing::new(platform_encryption::derive_shared_key_ecdh(
-            &self.secret(path)?,
-            peer,
+            key.0, peer,
         )))
+    }
+
+    #[cfg(feature = "pool")]
+    async fn scan_private_document_page(
+        &self,
+        keys: &PrivateDocumentKeyPaths,
+        data_contract_id: Identifier,
+        document_type_name: &str,
+        start_position: u64,
+        page: &PrivateDocumentEntries,
+    ) -> Result<PrivateDocumentScan, PlatformWalletError> {
+        self.scan_private_document_pages(
+            keys,
+            data_contract_id,
+            document_type_name,
+            &[(start_position, page)],
+        )
+        .await?
+        .pop()
+        .ok_or_else(|| PlatformWalletError::InvalidIdentityData("missing contact scan".into()))
+    }
+
+    #[cfg(feature = "pool")]
+    async fn scan_private_document_pages(
+        &self,
+        keys: &PrivateDocumentKeyPaths,
+        data_contract_id: Identifier,
+        document_type_name: &str,
+        pages: &[(u64, &PrivateDocumentEntries)],
+    ) -> Result<Vec<PrivateDocumentScan>, PlatformWalletError> {
+        // The SDK wipes each scalar, including a partially derived batch on error.
+        let keys = keys.scan_keys(|path| self.secret(path))?;
+        let target = platform_encryption::PrivateDocumentTarget {
+            contract_id: data_contract_id.to_buffer(),
+            document_type_name,
+        };
+        Ok(pages
+            .iter()
+            .map(|(start, page)| keys.scan_page(&target, *start, page))
+            .collect())
+    }
+
+    #[cfg(feature = "pool")]
+    async fn seal_private_contact_request(
+        &self,
+        sender_encryption_key_path: &DerivationPath,
+        dashpay_contract: &DataContract,
+        sender: &Identity,
+        sender_encryption_key_id: KeyID,
+        signing_key_id: KeyID,
+        signature: &[u8; 65],
+        recipient: &Identity,
+        recipient_key_id: KeyID,
+        request: &PrivateContactRequest,
+        esk_seed: &[u8; 32],
+        platform_version: &PlatformVersion,
+    ) -> Result<BinaryData, PlatformWalletError> {
+        let mut secret = self.secret(sender_encryption_key_path)?;
+        let key = ContactSecret(&mut secret);
+        seal_private_contact_request(
+            dashpay_contract,
+            &PrivateContactRequestSender {
+                identity: sender,
+                encryption_key_id: sender_encryption_key_id,
+                encryption_secret_key: key.0,
+                signing_key_id,
+                signature,
+            },
+            recipient,
+            recipient_key_id,
+            request,
+            esk_seed,
+            platform_version,
+        )
+        // The SDK's validation errors can name an identity.
+        .map_err(|_| PlatformWalletError::InvalidIdentityData("contact sealing failed".into()))
     }
 
     async fn export_auto_accept_private_key(
@@ -188,6 +289,9 @@ pub fn name_payments(
                 payments: 0,
                 last_payment: None,
                 channel_broken: false,
+                channel_preparing: false,
+                sent_privately: false,
+                received_privately: false,
                 record: Default::default(),
             }
             .handle();
@@ -283,6 +387,7 @@ pub fn contacts_of(
     names: &HashMap<String, Option<String>>,
     avatar: impl Fn(&Identifier, &DashPayProfile) -> Option<String>,
     paid_at: impl Fn(&str) -> Option<Timestamp>,
+    has_account: impl Fn(&Identifier) -> bool,
 ) -> Vec<Contact> {
     let dashpay = managed.dashpay();
     let ms = |ms: u64| (ms / 1000) as i64;
@@ -313,6 +418,7 @@ pub fn contacts_of(
     let mut add =
         |id: &Identifier, state, channel_broken: bool, (you, they): (Option<u64>, Option<u64>)| {
             let key = base58(id);
+            let privacy = dashpay.private_contact(id);
             let (payments, last_payment) = if state == ContactState::Established {
                 payments(id)
             } else {
@@ -326,6 +432,13 @@ pub fn contacts_of(
                 payments,
                 last_payment,
                 channel_broken,
+                // Only an established channel can be awaiting the wallet's
+                // account drain. A permanent refusal needs a new request.
+                channel_preparing: state == ContactState::Established
+                    && !channel_broken
+                    && !has_account(id),
+                sent_privately: privacy.as_ref().is_some_and(|p| p.sent_privately),
+                received_privately: privacy.as_ref().is_some_and(|p| p.received_privately),
                 record: evolite_api::ContactRecord {
                     you_added: you.map(ms),
                     they_added: they.map(ms),
@@ -345,7 +458,10 @@ pub fn contacts_of(
         );
     }
     for (id, request) in dashpay.sent_contact_requests() {
-        if !dashpay.established_contacts().contains_key(id) {
+        if !dashpay.established_contacts().contains_key(id)
+            && (!dashpay.incoming_contact_requests().contains_key(id)
+                || managed.is_sender_ignored(id))
+        {
             add(
                 id,
                 ContactState::Outgoing,
@@ -360,7 +476,13 @@ pub fn contacts_of(
                 id,
                 ContactState::Incoming,
                 false,
-                (None, Some(request.created_at)),
+                (
+                    dashpay
+                        .sent_contact_requests()
+                        .get(id)
+                        .map(|sent| sent.created_at),
+                    Some(request.created_at),
+                ),
             );
         }
     }
@@ -427,6 +549,69 @@ pub fn profile_from_document(doc: &dpp::document::Document) -> DashPayProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_contacts_preserve_legacy_dates_and_merge_replayed_requests_by_peer() {
+        use dpp::identity::{Identity, v0::IdentityV0};
+        use platform_wallet::{ContactRequest, EstablishedContact};
+
+        let [me, legacy, mixed, waiting, ignored, sent] =
+            [1, 2, 3, 4, 5, 6].map(|n| Identifier::from([n; 32]));
+        let mut owner = ManagedIdentity::new(
+            Identity::V0(IdentityV0 {
+                id: me,
+                public_keys: Default::default(),
+                balance: 0,
+                revision: 1,
+            }),
+            0,
+        );
+        let request =
+            |from, to, height, ms| ContactRequest::new(from, to, 0, 0, 0, Vec::new(), height, ms);
+        for (peer, height) in [(legacy, 1), (mixed, 0)] {
+            owner.apply_established_contact(EstablishedContact::new(
+                peer,
+                request(me, peer, 1, 1000),
+                request(peer, me, height, 2000),
+            ));
+        }
+        owner.apply_sent_contact_request(request(me, waiting, 0, 3000));
+        owner.apply_sent_contact_request(request(me, sent, 0, 4000));
+        for _ in 0..2 {
+            owner.apply_incoming_contact_request(request(waiting, me, 0, 5000));
+            owner.apply_incoming_contact_request(request(ignored, me, 0, 6000));
+        }
+        owner.apply_ignored_sender(ignored);
+        let rows = contacts_of(
+            &owner,
+            &HashMap::new(),
+            |_, _| None,
+            |_| None,
+            |id| *id == legacy,
+        );
+        assert_eq!(rows.len(), 4);
+        let row = |peer| {
+            rows.iter()
+                .find(|c| c.identity_id == base58(&peer))
+                .unwrap()
+        };
+        for (peer, incoming, outgoing, state) in [
+            (legacy, false, false, ContactState::Established),
+            (mixed, true, false, ContactState::Established),
+            (waiting, true, true, ContactState::Incoming),
+            (sent, false, true, ContactState::Outgoing),
+        ] {
+            let contact = row(peer);
+            assert_eq!(contact.received_privately, incoming);
+            assert_eq!(contact.sent_privately, outgoing);
+            assert_eq!(contact.channel_preparing, peer == mixed);
+            assert_eq!(contact.state, state);
+        }
+        for (peer, ours, theirs) in [(legacy, 1, 2), (mixed, 1, 2), (waiting, 3, 5)] {
+            assert_eq!(row(peer).record.you_added, Some(ours));
+            assert_eq!(row(peer).record.they_added, Some(theirs));
+        }
+    }
 
     /// The payment addresses another wallet published come back from the
     /// profile document byte for byte (evolite shows none of them, and keeps them all).

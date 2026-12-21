@@ -102,13 +102,17 @@ fn spv_network_subscriber_with_targets(
     )
 }
 
-/// Never let a custom SPV trace capture HTTP client targets or authentication metadata.
+/// Even a blanket trace must exclude transport credentials and wallet events.
+/// The SDK logs peer identities on contact scans, replies and recovery paths.
 #[cfg(feature = "dev-tools")]
 fn safe_network_target(target: &str) -> bool {
-    !matches!(
-        target.split("::").next(),
-        Some("ureq" | "ureq_proto" | "ureq-proto")
-    )
+    // The SDK also logs the identity on a stale proof, outside platform-wallet.
+    !target.starts_with("dash_sdk::platform::dashpay")
+        && !target.starts_with("dash_sdk::platform::private_document")
+        && !matches!(
+            target.split("::").next(),
+            Some("ureq" | "ureq_proto" | "ureq-proto" | "platform_wallet" | "platform-wallet")
+        )
 }
 
 /// (Dev-tools): counts the SDK's «retrying request» lines whose error is a node
@@ -496,7 +500,7 @@ impl FrameWatch {
 /// The contacts whose «cannot pay by DashPay yet» was told to the journal in this run.
 static CHANNEL_BROKEN_TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-/// R-6: Send refuses a contact whose request points to a disabled key before anything
+/// R-6: Send refuses a contact with a broken payment channel before anything
 /// reaches the core, so the journal hears it from here — `contact_channel_broken`, no name, no
 /// id — once per contact in a run, not every frame it is shown. Whether it was written now.
 pub fn channel_broken_shown(identity_id: &str) -> bool {
@@ -529,7 +533,7 @@ mod tests {
         clippy::cognitive_complexity,
         reason = "tracing's macros expand into branches (over 30 on Linux and macOS); a test"
     )]
-    fn verbose_spv_trace_does_not_write_rpc_fields() {
+    fn verbose_spv_trace_does_not_write_rpc_fields_or_private_contacts() {
         let logs = std::env::temp_dir().join(format!(
             "evolite-rpc-trace-{}-{}",
             std::process::id(),
@@ -548,6 +552,11 @@ mod tests {
             tracing::info!(target: "ureq::run", "private-marker");
             tracing::debug!(target: "ureq_proto::client", "private-marker");
             tracing::trace!(target: "ureq-proto", "private-marker");
+            tracing::warn!(target: "platform_wallet::wallet::identity::network::private_contact_requests", sender = "private-marker");
+            tracing::trace!(target: "platform_wallet::wallet::shielded", "private-marker");
+            tracing::error!(target: "platform-wallet", "private-marker");
+            tracing::debug!(target: "dash_sdk::platform::dashpay::private_contact_request", identity = "private-marker");
+            tracing::warn!(target: "dash_sdk::platform::private_document_scan", "private-marker");
         });
         let file = logs.join(SPV_NETWORK_LOG);
         let report = std::fs::read_to_string(&file).unwrap();

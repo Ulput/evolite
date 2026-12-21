@@ -354,6 +354,7 @@ impl App {
         self.name_unnamed(snapshot);
         self.notify_changes(ctx, snapshot);
         self.history.new_snapshot();
+        self.contacts.on_snapshot(snapshot);
         self.receive.new_snapshot();
         self.snapshot = Some(snapshot.clone());
         // Shown with its default name until the rename lands — and always under
@@ -386,9 +387,13 @@ impl App {
 
     fn on_done(&mut self, ctx: &egui::Context, what: DoneWhat, result: &Answer, ask: Option<u64>) {
         match what {
+            DoneWhat::ContactAlreadyAnswered => self.contacts.on_already_answered(ask, result),
             DoneWhat::Contact => {
                 self.contacts.on_done(ask, result);
                 self.send.on_contact_done(ask, result);
+                if matches!(result, Err(CoreError::PrivateContact(evolite_api::PrivateContactError::Changed))) {
+                    self.core.send(evolite_api::Command::RefreshContacts);
+                }
             }
             DoneWhat::AddressBook => self.send.on_book_done(result),
             DoneWhat::Profile => self.identity.on_profile_saved(ask, result),

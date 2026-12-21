@@ -48,7 +48,15 @@ pub(super) fn profile_footer(ui: &mut Ui, a: &mut Assets, c: &Contact, pay: &mut
             close = true;
         }
         if c.state == ContactState::Established
-            && button(ui, a, tr!("Send"), ButtonKind::Primary, None).clicked()
+            && button_enabled(
+                ui,
+                a,
+                tr!("Send"),
+                ButtonKind::Primary,
+                None,
+                !c.channel_broken && !c.channel_preparing,
+            )
+            .clicked()
         {
             *pay = true;
             // Left open: «Cancel» on Send comes back to it (R-1).
@@ -228,13 +236,19 @@ pub(super) fn profile_notices(
             resend = true;
         }
     }
-    // R-3: over «Send», which stays: the payment is refused before the password.
+    if c.channel_preparing
+        && !c.channel_broken
+        && let Some(problem) = payment_problem(c)
+    {
+        crate::components::pending_notice(ui, a, &problem);
+    }
+    // R-3: keep the reason visible above the disabled action.
     if needs_request(c).is_some() {
         error_notice(
             ui,
             a,
             tr!(
-                "You cannot pay this contact by DashPay yet: their contact request points to a disabled key. Payments will work again once they send you a new contact request."
+                "You cannot pay this contact by DashPay yet: their contact request cannot be used for payments. Payments will work again once they send you a new contact request."
             ),
             None,
         );

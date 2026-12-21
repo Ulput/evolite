@@ -73,9 +73,12 @@ pub mod kind {
     ];
 }
 
-/// The type of a line, one bit of [`kind`].
+/// Matching types. A private request belongs to both Contacts and Private pool.
 pub fn kind_of(a: &Activity) -> u8 {
     use ActivityKind::*;
+    if crate::text::private_contact(a) {
+        return kind::CONTACTS | kind::POOL;
+    }
     match a.kind {
         Received { .. }
         | MasternodeReward { .. }

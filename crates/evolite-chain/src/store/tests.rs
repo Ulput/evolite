@@ -5,6 +5,27 @@ use platform_wallet::changeset::{
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(feature = "pool")]
+mod private_contacts;
+
+#[test]
+fn private_contacts_require_the_pool_and_an_atomic_store() {
+    let db = folder("private-capabilities");
+    let store = open(&db);
+    let caps = store.persistence_capabilities();
+    assert!(caps.contains(PersistenceCapabilities::ACCOUNT_ADDRESS_POOLS));
+    assert_eq!(
+        caps.contains(PersistenceCapabilities::PRIVATE_CONTACT_SCAN_STATE_RESTART),
+        cfg!(feature = "pool")
+    );
+    let _ = store.close();
+    assert_eq!(
+        store.persistence_capabilities(),
+        PersistenceCapabilities::NONE
+    );
+    let _ = std::fs::remove_dir_all(db.parent().unwrap());
+}
+
 const ID: WalletId = [7; 32];
 const OTHER: WalletId = [8; 32];
 

@@ -435,7 +435,10 @@ impl Real {
             .iter()
             .filter(|n| n.banned_until.is_none())
             .count() as u32;
+        let private_contacts = self.contact_readiness().await;
+        self.contact_channel = private_contacts.channel;
         Snapshot {
+            private_contacts,
             core_budget: self.budget.view(),
             network: crate::network::current(),
             core_v24: if self.core_v24 {
@@ -1168,7 +1171,18 @@ impl Real {
         let first = mine.iter().copied().find(|m| m.identity_index == slot);
         // What the next command acts as is what this snapshot shows.
         self.shown_now = first.map(|m| (id, m.identity.id()));
-        let shown = first.map(|m| self.shown_identity(m, &names, &paid_at));
+        let shown = first.map(|m| {
+            let accounts = &state.core_wallet.accounts.dashpay_external_accounts;
+            self.shown_identity(m, &names, &paid_at, |peer| {
+                accounts.contains_key(
+                    &key_wallet::account::account_collection::DashpayAccountKey {
+                        index: 0,
+                        user_identity_id: m.identity.id().to_buffer(),
+                        friend_identity_id: peer.to_buffer(),
+                    },
+                )
+            })
+        });
         // Payments to and from contacts say who; this run's payments too, and they
         // show until the history has them.
         let records = match first {
@@ -1382,6 +1396,7 @@ impl Real {
         m: &ManagedIdentity,
         names: &HashMap<String, Option<String>>,
         paid_at: &HashMap<String, Timestamp>,
+        has_account: impl Fn(&Identifier) -> bool,
     ) -> ShownIdentity {
         let avatars = self.avatars.clone();
         let refresh = self.refresher();
@@ -1404,13 +1419,17 @@ impl Real {
         (
             api,
             identity::credits_as_duffs(m.identity.balance()),
-            dashpay::contacts_of(m, names, avatar, |txid| paid_at.get(txid).copied())
-                .into_iter()
-                // Hidden before a resync: the new store does not know it.
-                .filter(|c| {
-                    c.state != ContactState::Incoming || !self.hidden.contains(&c.identity_id)
-                })
-                .collect::<Vec<_>>(),
+            dashpay::contacts_of(
+                m,
+                names,
+                avatar,
+                |txid| paid_at.get(txid).copied(),
+                has_account,
+            )
+            .into_iter()
+            // Hidden before a resync: the new store does not know it.
+            .filter(|c| c.state != ContactState::Incoming || !self.hidden.contains(&c.identity_id))
+            .collect::<Vec<_>>(),
         )
     }
 

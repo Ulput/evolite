@@ -28,7 +28,9 @@ impl Startup {
     }
 }
 
-use evolite_core::scenario::{Pause, PoolState, Scenario, Stall, State, TokenState, VotingFixture};
+use evolite_core::scenario::{
+    ContactFixture, Pause, PoolState, Scenario, Stall, State, TokenState, VotingFixture,
+};
 
 pub struct Preset {
     pub training_reply: Option<evolite_api::TrainingReply>,
@@ -232,7 +234,26 @@ presets! {
     AddNameSent "add-name-sent", "Submitted name registration" => Screen::Identity,
     AddNameFundRose "add-name-fund-rose", "Increased required funding" => Screen::Identity,
     ContestLostHidden "contest-lost-hidden", "Hidden lost contest" => Screen::Identity => [State::ContestedNames(true)],
-    Contacts "contacts", "Contact list" => Screen::Contacts,
+    ContactsLegacy "contacts-legacy", "Public contact requests before protocol 15" => Screen::Contacts,
+    Contacts "contacts", "Contact requests: Mixed" => Screen::Contacts => [State::Contacts(ContactFixture::Mixed)],
+    ContactsPrivate "contacts-private", "Contact requests: Private" => Screen::Contacts => [State::Contacts(ContactFixture::Private)],
+    ContactsLegacyReply "contacts-legacy-reply", "Contact requests: Legacy" => Screen::Contacts => [State::Contacts(ContactFixture::Legacy)],
+    ContactsLegacyBlocked "contacts-legacy-blocked", "Contact requests: LegacyBlocked" => Screen::Contacts => [State::Contacts(ContactFixture::LegacyBlocked)],
+    ContactsAdopted "contacts-already-answered", "Contact requests: Adopted" => Screen::Contacts => [State::Contacts(ContactFixture::Adopted)],
+    ContactsUnsupported "contacts-no-pool", "Contact requests: Unsupported" => Screen::Contacts => [State::Contacts(ContactFixture::Unsupported)],
+    ContactsDisconnected "contacts-disconnected", "Contact requests: Disconnected" => Screen::Contacts => [State::Contacts(ContactFixture::Disconnected)],
+    ContactsUnfunded "contacts-needs-funds", "Contact requests: Unfunded" => Screen::Contacts => [State::Contacts(ContactFixture::Unfunded)],
+    ContactsRestoring "contacts-restoring", "Contact requests: Restoring" => Screen::Contacts => [State::Contacts(ContactFixture::Restoring)],
+    ContactsRestoreFailed "contacts-restore-failed", "Contact requests: RestoreFailed" => Screen::Contacts => [State::Contacts(ContactFixture::RestoreFailed)],
+    ContactsUnread "contacts-unread", "Contact requests: Unread" => Screen::Contacts => [State::Contacts(ContactFixture::Unread)],
+    ContactsUnsaved "contacts-unsaved", "Contact requests: Unsaved" => Screen::Contacts => [State::Contacts(ContactFixture::Unsaved)],
+    ContactsMissingKeys "contacts-keys-missing", "Contact requests: MissingKeys" => Screen::Contacts => [State::Contacts(ContactFixture::MissingKeys)],
+    ContactsMismatch "contacts-seed-mismatch", "Contact requests: Mismatch" => Screen::Contacts => [State::Contacts(ContactFixture::Mismatch)],
+    ContactsNetwork "contacts-network-error", "Contact requests: Network" => Screen::Contacts => [State::Contacts(ContactFixture::Network)],
+    ContactsUnresolved "contacts-unresolved", "Contact requests: Unresolved" => Screen::Contacts => [State::Contacts(ContactFixture::Unresolved)],
+    ContactsPending "contacts-pending", "Contact requests: Pending" => Screen::Contacts => [State::Contacts(ContactFixture::Pending)],
+    ContactsChannels "contacts-channels", "Contact requests: Channels" => Screen::Contacts => [State::Contacts(ContactFixture::Channels)],
+    ActivityContacts "activity-contacts", "Public and private contact history" => Screen::Activity => [State::Contacts(ContactFixture::Mixed)],
     AddContact "add-contact", "Add a contact" => Screen::Contacts,
     ContactProfile "contact-profile", "Contact details" => Screen::Contacts,
     MyQr "my-qr", "Share contact QR" => Screen::Contacts,

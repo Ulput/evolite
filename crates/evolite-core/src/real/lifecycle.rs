@@ -203,6 +203,8 @@ impl Real {
             pool_wallet: Arc::new(std::sync::Mutex::new(None)),
             keyed_tasks: Default::default(),
             pool_busy: Arc::new(AtomicBool::new(false)),
+            private_sync: Default::default(),
+            contact_channel: ContactsChannel::Unknown,
             contact_accounts_for: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             contact_accounts_busy: Arc::new(AtomicBool::new(false)),
             identities_found: Arc::new(AtomicBool::new(false)),
@@ -437,6 +439,7 @@ impl Real {
             rescanned_from: self.rescanned_from,
             rescan_owed: self.rescan_owed.take(),
             pool_wallet: self.pool_wallet.clone(),
+            pool_busy: self.pool_busy.clone(),
             contact_accounts_for: self.contact_accounts_for.clone(),
             contact_accounts_busy: self.contact_accounts_busy.clone(),
             keyed_tasks: self.keyed_tasks.clone(),
@@ -463,6 +466,10 @@ impl Real {
         // And the rescan asked before "Add a wallet", noted once it has run to its end.
         self.rescan_owed = parked.rescan_owed;
         self.pool_wallet = parked.pool_wallet;
+        self.pool_busy = parked.pool_busy;
+        if let Some(id) = *self.pool_wallet.lock().unwrap_or_else(|e| e.into_inner()) {
+            self.private_sync.connected(id);
+        }
         self.contact_accounts_for = parked.contact_accounts_for;
         self.contact_accounts_busy = parked.contact_accounts_busy;
         self.keyed_tasks = parked.keyed_tasks;

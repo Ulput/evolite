@@ -913,6 +913,9 @@ async fn a_refused_payment_to_several_keeps_the_contacts_preview() {
         payments: 0,
         last_payment: None,
         channel_broken: false,
+        channel_preparing: false,
+        sent_privately: false,
+        received_privately: false,
         record: Default::default(),
     }];
     core.previews

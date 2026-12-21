@@ -68,6 +68,7 @@ struct Corner<'a> {
     align: Align,
     /// Words instead of the cross («Hide»).
     words: Option<&'a str>,
+    disabled: bool,
 }
 
 impl<'a> Dialog<'a> {
@@ -99,6 +100,7 @@ impl<'a> Dialog<'a> {
             corner: Corner {
                 align: Align::Center,
                 words: None,
+                disabled: false,
             },
         }
     }
@@ -123,6 +125,13 @@ impl<'a> Dialog<'a> {
     /// still close it.
     pub fn held(mut self, held: bool) -> Self {
         self.held = held;
+        self
+    }
+
+    /// Keep a payment proof in view while the core owns the operation.
+    pub fn close_disabled(mut self, disabled: bool) -> Self {
+        self.corner.disabled = disabled;
+        self.held |= disabled;
         self
     }
 
@@ -375,6 +384,9 @@ fn header_dialog(
             ui.spacing_mut().item_spacing.x = 10.0;
             header(ui, a);
             ui.with_layout(Layout::right_to_left(corner.align), |ui| {
+                if corner.disabled {
+                    ui.disable();
+                }
                 let closing = match corner.words {
                     None => close_cross(ui, a, CROSS),
                     Some(words) => corner_words(ui, a, words),
@@ -872,7 +884,12 @@ pub fn close_cross(ui: &mut Ui, a: &mut Assets, size: f32) -> Response {
         .add(egui::Button::image(img).frame(false))
         .on_hover_text(crate::i18n::t(tr!("Close")).into_owned());
     // A picture alone says nothing to a screen reader.
-    named(&cross, egui::WidgetType::Button, true, tr!("Close"));
+    named(
+        &cross,
+        egui::WidgetType::Button,
+        ui.is_enabled(),
+        tr!("Close"),
+    );
     cross
 }
 
