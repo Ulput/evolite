@@ -143,7 +143,8 @@ pub enum Record {
         step: &'static str,
         ms: u64,
     },
-    /// A core file that did not save: its name only, what was done and the I/O error's kind.
+    /// A storage operation: only a fixed file category, the operation and the error kind
+    /// reach the journal.
     Storage {
         file: String,
         op: &'static str,
@@ -568,7 +569,7 @@ impl Record {
                 json!({"k": "stuck_step", "step": step, "ms": ms})
             }
             Record::Storage { file, op, error } => {
-                json!({"k": "storage", "file": scrub(file), "op": op, "error": error})
+                json!({"k": "storage", "file": storage_file(file), "op": op, "error": error})
             }
             Record::Panic {
                 location,
@@ -928,7 +929,69 @@ pub fn error_kind_of_debug(debug: &str) -> String {
     }
 }
 
-/// A file of the core that did not save: its name only.
+/// Reports include the journal verbatim. Automatic copies carry the wallet name and a
+/// manual copy can have any name, even without an extension. Keep only known labels.
+fn storage_file(file: &str) -> &'static str {
+    const FILES: &[&str] = &[
+        "address-book.json",
+        "auto-backup",
+        "auto-backup.json",
+        "collections.json",
+        "connected-apps.json",
+        "contact-addresses.json",
+        "contact-names.json",
+        "contact-rescans.json",
+        "contact-resend.json",
+        "contracts.db",
+        "core-balance.json",
+        "core-node-mainnet.txt",
+        "core-node.txt",
+        "fund-intents.json",
+        "gap-rescans.json",
+        "held-payments.json",
+        "held-since.json",
+        "hidden-requests.json",
+        "instant-locks.json",
+        "lock-status.json",
+        "mempool-seen.json",
+        "mined.json",
+        "name-requests.json",
+        "nft-search.json",
+        "nft-series.json",
+        "notes.enc",
+        "own-contracts.json",
+        "pending-names.json",
+        "platform-history.json",
+        "platform-sync.json",
+        "pool-history.json",
+        "pool-identity.json",
+        "pool-payouts.json",
+        "registration.json",
+        "settings.json",
+        "token-history.json",
+        "tokens.json",
+        "top-up-credits.json",
+        "trusted-issuers.json",
+        "unlock-attempts.json",
+        "voting.enc",
+        "wallet.json",
+        "wallets.json",
+    ];
+    if file
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("evbackup"))
+    {
+        return "backup";
+    }
+    FILES
+        .iter()
+        .copied()
+        .find(|&name| name == file)
+        .unwrap_or("other")
+}
+
+/// Records a failure without the directory or the error text. As for direct Storage
+/// records, the file name becomes a fixed category when the line is made.
 pub fn storage_failed(path: &Path, op: &'static str, error: &std::io::Error) {
     record(Record::Storage {
         file: path
@@ -1531,6 +1594,36 @@ mod tests {
         assert_eq!(fields["k"], "name_search");
         assert_eq!(fields["found"], 7);
         assert_eq!(fields["cached"], true);
+    }
+
+    #[test]
+    fn backup_name_redaction() {
+        let error = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Savings Anna");
+        for (file, category) in [
+            (
+                "evolite-Savings Anna-testnet-2026-12-02-auto.evbackup",
+                "backup",
+            ),
+            ("Копия семьи.EVBACKUP", "backup"),
+            ("Savings Anna", "other"),
+            ("Anna-wallets.json", "other"),
+            ("auto-backup", "auto-backup"),
+            ("wallets.json", "wallets.json"),
+            ("notes.enc", "notes.enc"),
+        ] {
+            let line = Record::Storage {
+                file: file.into(),
+                op: "write",
+                error: io_error_kind(&error),
+            }
+            .line(UNIX_EPOCH);
+            assert_eq!(
+                line,
+                format!(
+                    r#"{{"t":"1970-01-01T00:00:00.000Z","k":"storage","file":"{category}","op":"write","error":"permission_denied"}}"#
+                )
+            );
+        }
     }
 
     #[test]
