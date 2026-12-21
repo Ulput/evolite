@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::components::{
-    confirmed_notice, danger_para, danger_txt, kv_mono, muted_para, muted_txt, text_para,
+    DialogFooter, Pressed, confirmed_notice, danger_para, danger_txt, kv_mono, muted_para,
+    muted_txt, text_para,
 };
 use crate::format::{Precision, amount_as};
 
@@ -80,6 +81,7 @@ pub(in crate::screens::tokens) fn issuer_dialog(
         form.names_read = true;
     }
     let me = wallet.identity.as_ref().map(|i| i.id.clone());
+    form.sync_recipient(&page);
     let op = op_of(form, decimals, &page, me.as_deref()).filter(|_| !over);
     let same =
         op_typed(form, decimals, &page, me.as_deref()).is_some_and(|op| unchanged(&page, &op));
@@ -105,7 +107,7 @@ pub(in crate::screens::tokens) fn issuer_dialog(
     let mut send = None;
     let title = window_title(&form.window, state::name(&row.info));
     let danger = matches!(form.window, IssuerWindow::Destroy(_));
-    let view = IssuerView {
+    let mut view = IssuerView {
         page: &page,
         row: &row,
         from: &from,
@@ -121,6 +123,7 @@ pub(in crate::screens::tokens) fn issuer_dialog(
         danger,
         payer_credits,
     };
+    let mut check = false;
     let closed = crate::components::Dialog::titled("token-issuer", "token", &title, 460.0)
         .summary()
         .show(ui, a, |ui, a, part| {
@@ -131,9 +134,34 @@ pub(in crate::screens::tokens) fn issuer_dialog(
                 return false;
             }
             if part == Part::Footer {
+                if let Some(recipient) = &form.recipient
+                    && form.checked_id().is_none()
+                    && !form.flow.waiting()
+                    && !matches!(
+                        form.result,
+                        Some(Ok(()) | Err(CoreError::Unclear | CoreError::UnclearWhich))
+                    )
+                {
+                    let input = recipient.input.trim();
+                    let pressed = DialogFooter::new(tr!("Cancel"), tr!("Check"))
+                        .busy(
+                            tokens.issuer_lookups.contains(input),
+                            tr!("Checking the recipient…"),
+                        )
+                        .ready(!input.is_empty())
+                        .show(ui, a);
+                    check = pressed == Pressed::Action;
+                    return pressed == Pressed::Cancel;
+                }
                 return issuer_footer(ui, a, form, &view, &mut send);
             }
             issuer_body(ui, a, form, &view);
+            // The body can change the recipient before this same frame's footer.
+            if form.sync_recipient(&page) {
+                view.op = None;
+                view.same = false;
+                view.tick = false;
+            }
             false
         });
     if let Some(op) = send
@@ -154,6 +182,8 @@ pub(in crate::screens::tokens) fn issuer_dialog(
                 check: None,
             });
         }
+    } else if check && let Some(command) = tokens.check_issuer_recipient() {
+        cx.send(command);
     }
 }
 
@@ -173,6 +203,37 @@ fn issuer_summary(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm, view: &Iss
     let p = a.p;
     let (page, decimals) = (view.page, view.decimals);
     ui.spacing_mut().item_spacing.y = 10.0;
+    if let Some(recipient) = &form.recipient {
+        match &recipient.check {
+            RecipientCheck::Unchecked | RecipientCheck::Checking => {}
+            RecipientCheck::Checked { name, id } => {
+                let to = match name {
+                    Some(name) => format!("@{name} · {id}"),
+                    None => crate::text::whole(id),
+                };
+                kv_row(
+                    ui,
+                    &p,
+                    tr!("Identity"),
+                    &crate::i18n::own(&to),
+                    sans(13.0, Weight::Medium),
+                );
+            }
+            RecipientCheck::Failed(error) => {
+                let problem = match error {
+                    CoreError::BadAddress => format!(
+                        tr!("{} is not an @name or an identity id."),
+                        crate::i18n::own(recipient.input.trim())
+                    ),
+                    CoreError::NameNotFound => {
+                        tr!("The recipient is not found on the network.").into()
+                    }
+                    e => crate::text::failed(tr!("Not checked"), e),
+                };
+                ui.add(danger_para(&p, &problem, 12.0));
+            }
+        }
+    }
     // M7: what it is now and what it becomes.
     if let (IssuerWindow::Setting(field, edit), Some(IssuerOp::Setting(change))) =
         (&form.window, &view.op)

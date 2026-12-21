@@ -48,6 +48,9 @@ pub struct TokensState {
     /// The token page of a row (T-3), and its issuer window.
     pub page: Option<manage::PageState>,
     pub issuer: Option<manage::IssuerForm>,
+    /// NameResolved echoes the name, without a request number. Don't ask twice
+    /// for the same name while an earlier issuer window or edit still awaits it.
+    issuer_lookups: std::collections::HashSet<String>,
     agreed: Option<u64>,
     /// The first search was asked for when the screen first opened (design §3).
     asked_first: bool,
@@ -112,10 +115,15 @@ impl TokensState {
         }
     }
 
-    /// [`evolite_api::Event::NameResolved`]: the send dialog's recipient, before «Check».
+    /// [`evolite_api::Event::NameResolved`]: a transfer or issuer action's recipient.
     pub fn on_resolved(&mut self, name: &str, result: &Result<ResolvedName, CoreError>) {
         if let Some(send) = &mut self.sending {
             send.on_resolved(name, result);
+        }
+        if self.issuer_lookups.remove(name)
+            && let Some(form) = &mut self.issuer
+        {
+            form.on_resolved(name, result);
         }
     }
 
