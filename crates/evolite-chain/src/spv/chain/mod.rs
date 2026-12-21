@@ -207,6 +207,9 @@ pub struct Chain {
     #[cfg(test)]
     test_masternode_list:
         std::sync::Mutex<Option<Vec<platform_wallet::masternode::MasternodeListSummary>>>,
+    /// One local load with a stale balance mirror, before publication.
+    #[cfg(test)]
+    pub(crate) mismatch_next_balance: AtomicBool,
     /// The network's contracts kept on this computer (C5), opened with the store.
     contracts: Mutex<Option<Arc<crate::platform::contracts::ContractCache>>>,
     /// W7 «Given»: which model a Workshop copy is of — read once, kept (it never changes).
@@ -315,6 +318,8 @@ impl Default for Chain {
             proposal_reserve: std::sync::RwLock::new(Some(Default::default())),
             #[cfg(test)]
             test_masternode_list: Default::default(),
+            #[cfg(test)]
+            mismatch_next_balance: AtomicBool::new(false),
             contracts: Mutex::new(None),
             instance_models: Mutex::new(std::collections::HashMap::new()),
             workshop_pictures: Mutex::new(Vec::new()),
@@ -1172,7 +1177,23 @@ impl Chain {
             manager
                 .load_from_persistor()
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            #[cfg(test)]
+            if self.mismatch_next_balance.swap(false, Ordering::Relaxed) {
+                use key_wallet::wallet::WalletCoreBalance;
+                let id = manager.wallet_ids().await[0];
+                let wallet = manager.get_wallet(&id).await.expect("loaded test wallet");
+                let mut state = wallet.state_mut().await;
+                let b = state.core_wallet.balance;
+                // Preserve the total. Only a per-bucket check can detect this.
+                state.core_wallet.balance = WalletCoreBalance::new(
+                    b.confirmed() - 1,
+                    b.unconfirmed() + 1,
+                    b.immature(),
+                    b.locked(),
+                );
+            }
+            verify_loaded_balances(&manager).await
         }
         .await;
         if let Err(error) = loaded {
@@ -1469,7 +1490,7 @@ impl Chain {
             self.open_refusal_account(&wallet, seed).await;
             // A wallet restored from the store, before its first sync.
             self.mark_funding_keys_used(&wallet).await;
-            // Held-since.json in step (platform-wallet replayed its unconfirmed sends), and what ran out expired.
+            // Keep the original observation times for restored spends and expire those due.
             self.hold_stored_spends(&wallet).await;
             self.hold_proposal_change(&wallet).await;
             return Ok((id, wallet));
@@ -2155,6 +2176,30 @@ fn close(store: Option<Arc<crate::store::Store<SqlitePersister>>>) {
     if let Some(store) = store {
         drop(store.close());
     }
+}
+
+/// Only the SDK can initialize the synchronous mirror. Check it while
+/// the loaded manager is still private and no SPV events can intervene.
+async fn verify_loaded_balances(manager: &Manager) -> Result<(), String> {
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+
+    for id in manager.wallet_ids().await {
+        let wallet = manager
+            .get_wallet(&id)
+            .await
+            .ok_or_else(|| "Missing restored wallet".to_owned())?;
+        let state = wallet.state().await;
+        let inner = state.core_wallet.balance();
+        let mirror = wallet.balance();
+        if mirror.confirmed() != inner.confirmed()
+            || mirror.unconfirmed() != inner.unconfirmed()
+            || mirror.immature() != inner.immature()
+            || mirror.locked() != inner.locked()
+        {
+            return Err("Inconsistent restored wallet balance".to_owned());
+        }
+    }
+    Ok(())
 }
 
 /// Lets a manager go with everything it holds: its SPV client and sync workers, then its

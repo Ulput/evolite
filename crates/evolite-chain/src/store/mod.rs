@@ -6,10 +6,9 @@
 //!    back ~18 000 blocks at every start of the chain — and old payments came back on screen
 //!    before the blocks that spent them. [`Store`] keeps the record in `backfill.json` beside the
 //!    store and answers [`stores_dashpay_backfill`](PlatformWalletPersistence) `true`.
-//! 2. **Spent coins.** The store does not load the transactions that spent the wallet's coins,
-//!    so a rewound pass credited them again. Its spent coins (`core_utxos`, `spent = 1`) are
-//!    claimed at the load ([`ManagedWalletInfo::restore_spent_outpoints`]): a claimed coin is
-//!    never credited again.
+//! 2. **Spent coins.** SQLite loads the unspent outputs without the spending transactions.
+//!    Restore final claims and replay pending payments locally before a rescan can credit
+//!    their inputs again. The latter must remain reversible by a sweep or abandonment.
 //! 3. **Private DashPay scan state.** With the pool enabled, the private scan cursor, payment
 //!    marker and contact addresses go to a separate file after SQLite accepts the same round.
 //!
@@ -40,8 +39,7 @@
 //! better until the next start, and the coin is back then. So a coin a final block
 //! spent is taken out at every load, however its row reads. Such a write no longer happens when
 //! the wallet says it did not credit the coin ([`CoreChangeSet::utxo_credit_verdicts`]):
-//! the check at the load is for rows written before that, and for a spend from an earlier run
-//! that is not final yet, which the wallet credits again until its block comes.
+//! the check at load also protects rows written before that.
 
 #[cfg(feature = "pool")]
 mod private_contacts;
@@ -513,7 +511,8 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
     }
 
     fn load(&self) -> Result<ClientStartState, PersistenceError> {
-        #[cfg(feature = "pool")]
+        // Keep the SDK snapshot and the claim reader on the same side of
+        // every store round, including a re-read during manager startup.
         let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         if !plain() {
             // Before the wallets are read, so key-wallet loads these coins as its own.
@@ -533,7 +532,12 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
                 .last_applied_chain_lock
                 .as_ref()
                 .map_or(0, |lock| lock.block_height);
-            let claims = spent_claims(&self.db, id, locked);
+            let mut db =
+                crate::chain::open_read_only(&self.db).map_err(PersistenceError::backend)?;
+            let snapshot = db.transaction().map_err(PersistenceError::backend)?;
+            let records = recovery_records(&snapshot, id)?;
+            let (spent, mut unspent) = recovery_coins(&snapshot, id)?;
+            let claims = claims_of(&spent, &unspent, &records, locked);
             let held = wallet.wallet_info.restore_spent_outpoints(&claims.claimed);
             // Loaded as unspent, spent in a final block: not the wallet's any more.
             if !held.is_empty() {
@@ -544,7 +548,11 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
                 }
                 wallet.wallet_info.update_balance();
             }
+            for point in &held {
+                unspent.remove(point);
+            }
             let held = held.len();
+            restore_pending(&snapshot, id, wallet, &records, &spent, &unspent)?;
             crate::diag::record(crate::diag::Record::SpentClaims {
                 claimed: claims.claimed.len() as u32,
                 not_in_block: claims.not_in_block as u32,
@@ -618,6 +626,476 @@ fn only_credited_as_new(core: &mut CoreChangeSet) {
         ..
     } = core;
     new_utxos.retain(|coin| !utxo_credit_verdicts.contains_key(&coin.outpoint));
+}
+
+/// Read the same account records for the final claims and the reversible
+/// spends. The history view skips unreadable rows. Loading must detect them.
+fn recovery_records(
+    conn: &rusqlite::Connection,
+    id: &WalletId,
+) -> Result<Vec<TransactionRecord>, PersistenceError> {
+    let expected: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM core_transactions \
+             WHERE wallet_id = ?1 AND record_blob IS NOT NULL",
+            [id.as_slice()],
+            |row| row.get(0),
+        )
+        .map_err(PersistenceError::backend)?;
+    let records = crate::chain::stored_records(conn, id).map_err(PersistenceError::backend)?;
+    if usize::try_from(expected) != Ok(records.len()) {
+        return Err(PersistenceError::backend("Incomplete wallet history"));
+    }
+    Ok(records)
+}
+
+/// One snapshot for both kinds of claim. Unlike the diagnostic reader,
+/// never drop a damaged outpoint or silently select one of two versions.
+fn recovery_coins(
+    conn: &rusqlite::Connection,
+    id: &WalletId,
+) -> Result<(BTreeSet<OutPoint>, BTreeSet<OutPoint>), PersistenceError> {
+    let mut stmt = conn
+        .prepare("SELECT outpoint, spent FROM core_utxos WHERE wallet_id = ?1")
+        .map_err(PersistenceError::backend)?;
+    let mut rows = stmt
+        .query([id.as_slice()])
+        .map_err(PersistenceError::backend)?;
+    let mut spent = BTreeSet::new();
+    let mut unspent = BTreeSet::new();
+    while let Some(row) = rows.next().map_err(PersistenceError::backend)? {
+        let invalid = || PersistenceError::backend("Ambiguous stored outpoint");
+        let blob = row
+            .get_ref(0)
+            .map_err(|_| invalid())?
+            .as_blob()
+            .map_err(|_| invalid())?;
+        let config = bincode::config::standard().with_limit::<64>();
+        let (point, used) = bincode::serde::decode_from_slice::<OutPoint, _>(blob, config)
+            .map_err(|_| invalid())?;
+        if used != blob.len() || spent.contains(&point) || unspent.contains(&point) {
+            return Err(invalid());
+        }
+        match row.get::<_, i64>(1).map_err(|_| invalid())? {
+            0 => unspent.insert(point),
+            1 => spent.insert(point),
+            _ => return Err(invalid()),
+        };
+    }
+    Ok((spent, unspent))
+}
+
+/// Replay observed payments on the private load state. The SDK's
+/// unconfirmed_outgoing_txs queue also schedules a resend, which would
+/// be wrong for a transaction we only observed.
+fn restore_pending(
+    conn: &rusqlite::Connection,
+    wallet_id: &WalletId,
+    state: &mut platform_wallet::changeset::ClientWalletStartState,
+    records: &[TransactionRecord],
+    spent: &BTreeSet<OutPoint>,
+    unspent: &BTreeSet<OutPoint>,
+) -> Result<(), PersistenceError> {
+    use key_wallet::account::ManagedAccountTrait;
+    use key_wallet::managed_account::transaction_record::{OutputRole, TransactionDirection};
+    use key_wallet::transaction_checking::{
+        TransactionContext, TransactionRouter, TransactionType,
+    };
+
+    let ordinary = |r: &TransactionRecord| {
+        matches!(r.context, TransactionContext::Mempool)
+            && (r.transaction_type == TransactionType::Standard
+                || TransactionRouter::classify_transaction(&r.transaction)
+                    == TransactionType::Standard)
+    };
+    if !records.iter().any(ordinary) {
+        return Ok(());
+    }
+    let parents: BTreeMap<_, _> = records.iter().map(|r| (r.txid, r)).collect();
+    if parents.len() != records.len() {
+        return Err(PersistenceError::backend("Duplicate transaction record"));
+    }
+    let is_coin = |p: &OutPoint| spent.contains(p) || unspent.contains(p);
+    let mut pending = BTreeMap::new();
+    let mut occupied = BTreeMap::new();
+    for record in records.iter().filter(|r| ordinary(r)) {
+        let tx = &record.transaction;
+        // A historical stub has no transaction body to replay and no
+        // parent evidence. Never extend that exception to a real send
+        // without change, or to a damaged record pointing at a known parent.
+        if tx.output.is_empty()
+            && record.input_details.is_empty()
+            && record.output_details.is_empty()
+            && tx.txid() != record.txid
+            && tx
+                .input
+                .iter()
+                .all(|i| !parents.contains_key(&i.previous_output.txid))
+        {
+            continue;
+        }
+        let mut attributed = BTreeSet::new();
+        for detail in &record.input_details {
+            let input = tx
+                .input
+                .get(detail.index as usize)
+                .ok_or_else(|| PersistenceError::backend("Unknown payment input"))?;
+            if !is_coin(&input.previous_output)
+                || occupied
+                    .insert(input.previous_output, record.txid)
+                    .is_some()
+            {
+                return Err(PersistenceError::backend("Conflicting payment inputs"));
+            }
+            attributed.insert(detail.index as usize);
+        }
+        for (index, input) in tx.input.iter().enumerate() {
+            let point = input.previous_output;
+            let owned = parents.get(&point.txid).is_some_and(|parent| {
+                parent.output_details.iter().any(|d| {
+                    d.index == point.vout
+                        && matches!(d.role, OutputRole::Received | OutputRole::Change)
+                })
+            });
+            if !attributed.contains(&index) && (is_coin(&point) || owned) {
+                return Err(PersistenceError::backend("Incomplete payment attribution"));
+            }
+        }
+        if attributed.is_empty() {
+            // An incoming transfer normally has no known input parents.
+            // Losing both the parents and the coin rows must not erase
+            // independent evidence that this wallet actually spent funds.
+            if record.direction != TransactionDirection::Incoming
+                || record.net_amount < 0
+                || record.fee.is_some()
+                || record
+                    .output_details
+                    .iter()
+                    .any(|d| d.role == OutputRole::Sent)
+            {
+                return Err(PersistenceError::backend("Unattributed pending spend"));
+            }
+            continue;
+        }
+        let invalid = || PersistenceError::backend("Invalid pending payment");
+        let total = tx
+            .output
+            .iter()
+            .try_fold(0u64, |sum, o| sum.checked_add(o.value))
+            .ok_or_else(invalid)?;
+        let funding = record
+            .input_details
+            .iter()
+            .try_fold(0u64, |sum, d| sum.checked_add(d.value))
+            .ok_or_else(invalid)?;
+        if attributed.len() < tx.input.len() {
+            // External inputs can fund the payment, but cannot explain a
+            // wallet debit. The merged net includes our change and receipts
+            // once per output. Use the saved net before replay can replace it.
+            let mut seen = BTreeSet::new();
+            let mut credits = 0u64;
+            for detail in &record.output_details {
+                if matches!(detail.role, OutputRole::Received | OutputRole::Change) {
+                    let output = tx.output.get(detail.index as usize).ok_or_else(invalid)?;
+                    if output.value != detail.value {
+                        return Err(invalid());
+                    }
+                    if seen.insert(detail.index) {
+                        credits = credits.checked_add(output.value).ok_or_else(invalid)?;
+                    }
+                }
+            }
+            // A missing change role must not lower the bound when the
+            // wallet still holds the output. Verify the exact coin and
+            // its script in the same funding account before replay.
+            let accounts = state.wallet_info.accounts.all_funding_accounts();
+            for (index, output) in tx.output.iter().enumerate() {
+                let vout = u32::try_from(index).map_err(|_| invalid())?;
+                let point = OutPoint::new(record.txid, vout);
+                if seen.contains(&vout) || !unspent.contains(&point) {
+                    continue;
+                }
+                if !accounts.iter().any(|account| {
+                    account
+                        .utxos
+                        .get(&point)
+                        .is_some_and(|coin| coin.txout == *output)
+                        && !account
+                            .managed_account_type()
+                            .to_account_type()
+                            .is_contact_owned()
+                        && account.contains_script_pub_key(&output.script_pubkey)
+                }) {
+                    return Err(PersistenceError::backend("Unverified pending credit"));
+                }
+                credits = credits.checked_add(output.value).ok_or_else(invalid)?;
+            }
+            if i128::from(record.net_amount) < i128::from(credits) - i128::from(funding) {
+                return Err(PersistenceError::backend("Unexplained pending debit"));
+            }
+        }
+        if tx.txid() != record.txid
+            || record.account_type.is_contact_owned()
+            || tx.special_transaction_payload.is_some()
+            || record.transaction_type != TransactionType::Standard
+            || TransactionRouter::classify_transaction(tx) != TransactionType::Standard
+            || tx.output.is_empty()
+            || total.max(funding) > key_wallet::dashcore::constants::MAX_MONEY
+            || (attributed.len() == tx.input.len() && funding < total)
+        {
+            return Err(invalid());
+        }
+        pending.insert(record.txid, record);
+    }
+    if pending.is_empty() {
+        return Ok(());
+    }
+
+    // A child spending change needs its parent first, regardless of SQLite
+    // row order. Count one dependency per edge, even for sibling outputs.
+    let mut children = BTreeMap::<Txid, Vec<Txid>>::new();
+    let mut waiting = BTreeMap::<Txid, usize>::new();
+    for record in records {
+        for input in &record.transaction.input {
+            let point = input.previous_output;
+            if occupied.get(&point).is_some_and(|id| *id != record.txid) {
+                return Err(PersistenceError::backend("Pending input already spent"));
+            }
+            if pending.contains_key(&record.txid) && pending.contains_key(&point.txid) {
+                children.entry(point.txid).or_default().push(record.txid);
+                *waiting.entry(record.txid).or_default() += 1;
+            }
+        }
+    }
+    let mut ready: Vec<_> = pending
+        .keys()
+        .filter(|id| !waiting.contains_key(*id))
+        .copied()
+        .collect();
+    // Replaying history may remove a stale credit but must never add a
+    // coin, change another output or hide an independent payment input.
+    let coins = |info: &key_wallet::wallet::ManagedWalletInfo| {
+        info.utxos()
+            .into_iter()
+            .map(|u| (u.outpoint, u.txout.clone()))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let mut expected = coins(&state.wallet_info);
+    if !expected.keys().eq(unspent.iter()) {
+        return Err(PersistenceError::backend("Unresolved wallet outputs"));
+    }
+    for point in occupied.keys() {
+        if let Some(coin) = expected.remove(point)
+            && parents
+                .get(&point.txid)
+                .and_then(|r| r.transaction.output.get(point.vout as usize))
+                != Some(&coin)
+        {
+            return Err(PersistenceError::backend("Inconsistent stored coin"));
+        }
+    }
+    let mut inputs = Vec::with_capacity(occupied.len());
+    while let Some(id) = ready.pop() {
+        let record = pending
+            .remove(&id)
+            .ok_or_else(|| PersistenceError::backend("Duplicate pending payment"))?;
+        inputs.extend(replay_payment(conn, wallet_id, state, record, &parents)?);
+        for child in children.remove(&id).unwrap_or_default() {
+            let count = waiting
+                .get_mut(&child)
+                .ok_or_else(|| PersistenceError::backend("Missing payment dependency"))?;
+            *count -= 1;
+            if *count == 0 {
+                ready.push(child);
+            }
+        }
+    }
+    if !pending.is_empty() || coins(&state.wallet_info) != expected {
+        return Err(PersistenceError::backend("Incomplete payment recovery"));
+    }
+    // The account's spent set is private. Test its effect on a disposable
+    // copy: even a fresh delivery of every spent parent must credit none.
+    // restore_utxos bypasses final claims, so a permanent claim alone
+    // cannot satisfy this check.
+    let mut probe = state.wallet_info.clone();
+    let unmatched = probe
+        .restore_utxos(&state.wallet, inputs)
+        .map_err(|_| PersistenceError::backend("Cannot verify recovered spends"))?;
+    if !unmatched.is_empty() || coins(&probe) != expected {
+        return Err(PersistenceError::backend("Unprotected recovered input"));
+    }
+    let total = expected
+        .values()
+        .try_fold(0u64, |sum, o| sum.checked_add(o.value))
+        .ok_or_else(|| PersistenceError::backend("Invalid recovered balance"))?;
+    state.wallet_info.update_balance();
+    if state.wallet_info.balance().total() != total {
+        return Err(PersistenceError::backend("Inconsistent recovered balance"));
+    }
+    Ok(())
+}
+
+fn replay_payment(
+    conn: &rusqlite::Connection,
+    wallet_id: &WalletId,
+    state: &mut platform_wallet::changeset::ClientWalletStartState,
+    record: &TransactionRecord,
+    parents: &BTreeMap<Txid, &TransactionRecord>,
+) -> Result<Vec<key_wallet::Utxo>, PersistenceError> {
+    use key_wallet::account::ManagedAccountTrait;
+    use key_wallet::managed_account::transaction_record::OutputRole;
+    use key_wallet::transaction_checking::WalletTransactionChecker;
+    use std::task::{Context, Poll, Waker};
+
+    let invalid = || PersistenceError::backend("Unverified payment input");
+    // SQLite omits spent coins. Temporarily stage their actual outputs
+    // for the checker, including for sends that paid no change to us.
+    let mut inputs = Vec::new();
+    let mut stored = conn
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM core_utxos WHERE wallet_id = ?1 AND outpoint = ?2 \
+             AND value = ?3 AND script = ?4 AND is_sweep_placeholder = 0 \
+             AND (spent_in_txid IS NULL OR spent_in_txid = ?5))",
+        )
+        .map_err(PersistenceError::backend)?;
+    for detail in &record.input_details {
+        let point = record
+            .transaction
+            .input
+            .get(detail.index as usize)
+            .ok_or_else(invalid)?
+            .previous_output;
+        let parent = parents.get(&point.txid).ok_or_else(invalid)?;
+        let output = parent
+            .transaction
+            .output
+            .get(point.vout as usize)
+            .ok_or_else(invalid)?;
+        let mut details = parent
+            .output_details
+            .iter()
+            .filter(|d| d.index == point.vout);
+        let owned = details.next().ok_or_else(invalid)?;
+        let address = key_wallet::dashcore::Address::from_script(
+            &output.script_pubkey,
+            state.wallet_info.network,
+        )
+        .map_err(|_| invalid())?;
+        if details.next().is_some()
+            || !matches!(owned.role, OutputRole::Received | OutputRole::Change)
+            || owned.address.as_ref() != Some(&detail.address)
+            || owned.value != detail.value
+            || parent.transaction.txid() != point.txid
+            || parent.account_type.is_contact_owned()
+            || output.value != detail.value
+            || output.value > key_wallet::dashcore::constants::MAX_MONEY
+            || output.script_pubkey != detail.address.script_pubkey()
+            || address != detail.address
+        {
+            return Err(invalid());
+        }
+        let encoded = bincode::serde::encode_to_vec(point, bincode::config::standard())
+            .map_err(|_| invalid())?;
+        let matches: bool = stored
+            .query_row(
+                rusqlite::params![
+                    wallet_id.as_slice(),
+                    encoded,
+                    i64::try_from(output.value).map_err(|_| invalid())?,
+                    output.script_pubkey.as_bytes(),
+                    AsRef::<[u8]>::as_ref(&record.txid),
+                ],
+                |row| row.get(0),
+            )
+            .map_err(PersistenceError::backend)?;
+        if !matches {
+            return Err(invalid());
+        }
+        let mut coin = key_wallet::Utxo::new(
+            point,
+            output.clone(),
+            detail.address.clone(),
+            parent.height().unwrap_or(0),
+            parent.transaction.is_coin_base(),
+        );
+        coin.is_confirmed = parent.is_confirmed();
+        inputs.push(coin);
+    }
+    let info = &mut state.wallet_info;
+    let unmatched = info
+        .restore_utxos(&state.wallet, inputs.iter().cloned())
+        .map_err(|_| invalid())?;
+    if !unmatched.is_empty() {
+        return Err(invalid());
+    }
+
+    // The pinned key-wallet checker does all its work on the first poll.
+    // Never enter a runtime or publish a half-applied load if that changes.
+    let result = {
+        let mut check = info.check_core_transaction(
+            &record.transaction,
+            record.context.clone(),
+            &mut state.wallet,
+            true,
+            false,
+        );
+        let mut context = Context::from_waker(Waker::noop());
+        let Poll::Ready(result) = check.as_mut().poll(&mut context) else {
+            return Err(PersistenceError::backend("Asynchronous payment recovery"));
+        };
+        result
+    };
+    if !result.is_relevant || !result.is_new_transaction || !result.state_modified {
+        return Err(invalid());
+    }
+    // The store merges and sorts account slices. The base account must
+    // fund at least one input, but not necessarily input zero.
+    let accounts = info.accounts.all_funding_accounts();
+    let mut base_funds = false;
+    for (saved, input) in record.input_details.iter().zip(&inputs) {
+        let script = saved.address.script_pubkey();
+        let parent = parents.get(&input.outpoint.txid).ok_or_else(invalid)?;
+        // A merged funding transaction can pay several accounts. Its
+        // base must be an actual participant, not necessarily this owner.
+        if !accounts.iter().any(|a| {
+            a.managed_account_type().to_account_type() == parent.account_type
+                && (parent
+                    .input_details
+                    .iter()
+                    .any(|d| a.contains_script_pub_key(&d.address.script_pubkey()))
+                    || parent.output_details.iter().any(|d| {
+                        matches!(d.role, OutputRole::Received | OutputRole::Change)
+                            && d.address.as_ref().is_some_and(|address| {
+                                a.contains_script_pub_key(&address.script_pubkey())
+                            })
+                    }))
+        }) {
+            return Err(invalid());
+        }
+        let mut owners = accounts.iter().filter(|account| {
+            account.contains_script_pub_key(&script)
+                && account.transactions().get(&record.txid).is_some_and(|r| {
+                    !r.account_type.is_contact_owned()
+                        && r.account_type == account.managed_account_type().to_account_type()
+                        && r.transaction == record.transaction
+                        && r.context == record.context
+                        && r.input_details.iter().any(|seen| {
+                            saved.index == seen.index
+                                && saved.value == seen.value
+                                && saved.address == seen.address
+                        })
+                })
+        });
+        let owner = owners.next().ok_or_else(invalid)?;
+        base_funds |= owner.managed_account_type().to_account_type() == record.account_type;
+        if owners.next().is_some() {
+            return Err(invalid());
+        }
+    }
+    if !base_funds {
+        return Err(invalid());
+    }
+    Ok(inputs)
 }
 
 /// The store's coins to claim: each with the transaction that spent it in a final block.
