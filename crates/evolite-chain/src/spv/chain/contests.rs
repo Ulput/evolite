@@ -475,6 +475,10 @@ impl Chain {
 }
 
 #[cfg(test)]
+#[path = "../../../../../tests/reliability/dpns/tallies.rs"]
+mod reliability_dpns;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

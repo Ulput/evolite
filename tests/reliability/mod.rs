@@ -3,6 +3,7 @@
 
 pub(crate) mod coinjoin;
 pub(crate) mod differential;
+pub(crate) mod dpns;
 mod generators;
 pub(crate) mod identity;
 pub(crate) mod masternode;
@@ -13,8 +14,10 @@ mod process;
 pub(crate) mod properties;
 pub(crate) mod proposal;
 pub(crate) mod reorg;
+pub(crate) mod shared_masternodes;
 mod storage;
 mod transport;
+pub(crate) mod updates;
 pub(crate) mod voting;
 
 use std::{fs, io, path::Path};
