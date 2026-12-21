@@ -976,7 +976,12 @@ fn the_top_ups_sources_open_before_and_after_the_pool_address_arrives() {
             .role(Role::ComboBox)
             .label_contains("From the pool")
     };
-    for stage in [SyncStage::Filters, SyncStage::Done] {
+    let waiting = "The pool connects after syncing with Platform";
+    let reading = "Reading the pool on Platform";
+    for (stage, reason, other) in [
+        (SyncStage::Filters, waiting, reading),
+        (SyncStage::Done, reading, waiting),
+    ] {
         let draw = |kit: &mut Kit| {
             show_edited(
                 kit,
@@ -1003,7 +1008,8 @@ fn the_top_ups_sources_open_before_and_after_the_pool_address_arrives() {
             .query(pool())
             .unwrap_or_else(|| panic!("{stage:?}: one click opens the pool row"));
         assert!(row.accesskit_node().is_disabled(), "{stage:?}");
-        assert!(has_words(&kit, "Reading the pool on Platform"), "{stage:?}");
+        assert!(has_words(&kit, reason), "{stage:?}: expected «{reason}»");
+        assert!(!has_words(&kit, other), "{stage:?}: unexpected «{other}»");
         row.click();
         draw(&mut kit);
         let form = kit
