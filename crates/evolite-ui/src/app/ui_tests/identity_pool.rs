@@ -962,6 +962,7 @@ fn the_pool_is_enough_by_one_threshold() {
 /// in the same window when sync finishes and the address arrives, before the first read.
 #[test]
 fn the_top_ups_sources_open_before_and_after_the_pool_address_arrives() {
+    use crate::screens::identity::TopUpFrom;
     use evolite_api::SyncStage;
 
     let (_turn, mut kit) = demo_app("top-up", "en");
@@ -998,7 +999,9 @@ fn the_top_ups_sources_open_before_and_after_the_pool_address_arrives() {
         assert!(kit.query(pool()).is_none(), "{stage:?}: initially closed");
         kit.get(core()).click();
         draw(&mut kit);
-        let row = kit.query(pool()).expect("one click opens the pool row");
+        let row = kit
+            .query(pool())
+            .unwrap_or_else(|| panic!("{stage:?}: one click opens the pool row"));
         assert!(row.accesskit_node().is_disabled(), "{stage:?}");
         assert!(has_words(&kit, "Reading the pool on Platform"), "{stage:?}");
         row.click();
@@ -1013,7 +1016,11 @@ fn the_top_ups_sources_open_before_and_after_the_pool_address_arrives() {
             form.sources_open,
             "{stage:?}: the disabled row does nothing"
         );
-        assert_eq!(form.from, None, "{stage:?}: no manual choice");
+        assert_eq!(
+            form.from,
+            Some(TopUpFrom::Core),
+            "{stage:?}: Core stays selected"
+        );
         assert_eq!(form.sent_from, None, "{stage:?}: nothing sent");
         kit.get(core()).click();
         draw(&mut kit);
