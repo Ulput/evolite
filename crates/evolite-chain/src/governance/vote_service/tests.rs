@@ -373,3 +373,6 @@ fn signed_batch_recovers_both_keys_and_another_wallet_cannot_bypass_the_limit() 
         Err(BudgetError::UpdateTooSoon { retry_at: 13_600 })
     ));
 }
+
+#[path = "../../../../../tests/reliability/voting/driver.rs"]
+mod reliability_voting;
