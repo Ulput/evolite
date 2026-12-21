@@ -222,10 +222,67 @@ enum RecipientCheck {
     Failed(CoreError),
 }
 
+/// The core may still reply after the wallet locks or switches. Keep only
+/// in-flight counts keyed by a per-map randomized hash, never the names or IDs.
+/// A checked recipient still requires the exact input in the active form.
+#[derive(Default)]
+pub(super) struct NameLookups(std::collections::HashMap<u64, NameLookup>);
+
+impl NameLookups {
+    fn key(&self, name: &str) -> u64 {
+        use std::hash::BuildHasher;
+        self.0.hasher().hash_one(name)
+    }
+
+    fn get(&self, name: &str) -> Option<&NameLookup> {
+        self.0.get(&self.key(name))
+    }
+
+    fn reserve_issuer(&mut self, name: &str) {
+        self.0.insert(self.key(name), NameLookup::new(true));
+    }
+
+    fn sent(&mut self, name: &str) {
+        self.prune();
+        let key = self.key(name);
+        let lookup = self.0.entry(key).or_insert_with(|| NameLookup::new(false));
+        lookup.sent += 1;
+        lookup.last_sent = std::time::Instant::now();
+    }
+
+    fn prune(&mut self) {
+        self.0.retain(|_, lookup| !lookup.expired());
+    }
+
+    pub(super) fn forget_issuer(&mut self) {
+        self.prune();
+        for lookup in self.0.values_mut() {
+            lookup.issuer = false;
+        }
+    }
+
+    pub(super) fn issuer_answer(
+        &mut self,
+        name: &str,
+        result: &Result<ResolvedName, CoreError>,
+    ) -> bool {
+        let key = self.key(name);
+        let Some(lookup) = self.0.get_mut(&key) else {
+            return false;
+        };
+        if !lookup.finished(result) {
+            return false;
+        }
+        let unique = lookup.issuer && lookup.sent == 1 && !lookup.expired();
+        self.0.remove(&key);
+        unique
+    }
+}
+
 /// The core echoes only the name. A lookup can give one preliminary NotSynced,
 /// then a final answer (also NotSynced if the wait for sync timed out). If
 /// several screens asked at once, none of their answers proves which ask it was.
-pub(super) struct NameLookup {
+struct NameLookup {
     issuer: bool,
     sent: usize,
     replies: usize,
@@ -245,7 +302,7 @@ impl NameLookup {
     }
 
     fn syncing(&self) -> bool {
-        self.replies > self.final_replies
+        self.issuer && self.replies > self.final_replies
     }
 
     fn expired(&self) -> bool {
@@ -254,16 +311,12 @@ impl NameLookup {
         self.last_sent.elapsed() >= std::time::Duration::from_secs(12 * 60)
     }
 
-    pub(super) fn finished(&mut self, result: &Result<ResolvedName, CoreError>) -> bool {
+    fn finished(&mut self, result: &Result<ResolvedName, CoreError>) -> bool {
         self.replies += 1;
         if !matches!(result, Err(CoreError::NotSynced)) {
             self.final_replies += 1;
         }
         self.final_replies == self.sent || self.replies == 2 * self.sent
-    }
-
-    pub(super) fn unambiguous(&self) -> bool {
-        self.issuer && self.sent == 1 && !self.expired()
     }
 }
 
@@ -274,24 +327,17 @@ impl TokensState {
         if !name.starts_with('@') {
             return;
         }
-        self.name_lookups.retain(|_, lookup| !lookup.expired());
-        let lookup = self
-            .name_lookups
-            .entry(name.into())
-            .or_insert_with(|| NameLookup::new(false));
-        lookup.sent += 1;
-        lookup.last_sent = std::time::Instant::now();
+        self.name_lookups.sent(name);
     }
 
     fn check_issuer_recipient(&mut self) -> Option<Command> {
         let form = self.issuer.as_mut()?;
-        if self.name_lookups.contains_key(form.who.trim()) {
+        if self.name_lookups.get(form.who.trim()).is_some() {
             return None;
         }
         let command = form.check_recipient()?;
         if let Command::ResolveName { name } = &command {
-            self.name_lookups
-                .insert(name.clone(), NameLookup::new(true));
+            self.name_lookups.reserve_issuer(name);
         }
         Some(command)
     }
@@ -1676,6 +1722,55 @@ mod tests {
                 amount: 100
             })
         );
+    }
+
+    #[test]
+    fn forgetting_a_wallet_discards_the_form_and_waits_out_its_lookup() {
+        use crate::screen_state::{ScreenState, Why};
+        let p = page(true, None, 0, None);
+        let open = || {
+            let mut form = mint("1", true);
+            form.sync_recipient(&p);
+            Some(form)
+        };
+        for why in [Why::Lock, Why::IdentitySwitch, Why::WalletSwitch] {
+            for syncing in [false, true] {
+                let mut tokens = TokensState {
+                    issuer: open(),
+                    ..Default::default()
+                };
+                assert!(dispatch_check(&mut tokens).is_some());
+                if syncing {
+                    tokens.on_resolved("@bob", &Err(CoreError::NotSynced));
+                }
+                let old = tokens.issuer.as_mut().unwrap();
+                old.flow.password.type_in("synthetic");
+                old.understood = true;
+                tokens.forget(why);
+                assert!(tokens.issuer.is_none());
+                assert!(!tokens.name_lookups.get("@bob").unwrap().issuer);
+                tokens.issuer = open();
+                assert!(dispatch_check(&mut tokens).is_none());
+                tokens.on_resolved("@bob", &resolved("bob", OTHER));
+                let form = tokens.issuer.as_ref().unwrap();
+                assert!(!form.flow.password.ready(true));
+                assert!(!form.understood);
+                assert_eq!(form.checked_id(), None);
+                assert_eq!(op_of(form, 2, &p, None), None);
+                assert!(dispatch_check(&mut tokens).is_some());
+                assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), None);
+                tokens.on_resolved("@bob", &resolved("bob", DEST));
+                let form = tokens.issuer.as_ref().unwrap();
+                assert_eq!(form.checked_id(), Some(DEST));
+                assert_eq!(
+                    op_of(form, 2, &p, None),
+                    Some(IssuerOp::Mint {
+                        to: Some(DEST.into()),
+                        amount: 100,
+                    })
+                );
+            }
+        }
     }
 
     #[test]

@@ -40,7 +40,7 @@ pub(in crate::screens::tokens) fn issuer_dialog(
     tokens: &mut TokensState,
 ) {
     let payer_credits = crate::components::Credits::of(cx.wallet());
-    tokens.name_lookups.retain(|_, lookup| !lookup.expired());
+    tokens.name_lookups.prune();
     let Some(form) = &mut tokens.issuer else {
         return;
     };
@@ -158,7 +158,7 @@ pub(in crate::screens::tokens) fn issuer_dialog(
                     let input = recipient.input.trim();
                     let pressed = DialogFooter::new(tr!("Cancel"), tr!("Check"))
                         .busy(
-                            tokens.name_lookups.contains_key(input),
+                            tokens.name_lookups.get(input).is_some(),
                             tr!("Checking the recipient…"),
                         )
                         .ready(!input.is_empty())

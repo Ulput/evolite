@@ -50,7 +50,7 @@ pub struct TokensState {
     pub issuer: Option<manage::IssuerForm>,
     /// NameResolved has no request number. An issuer waits out any earlier
     /// lookup of the same name, even one from another screen.
-    name_lookups: std::collections::HashMap<String, manage::NameLookup>,
+    name_lookups: manage::NameLookups,
     agreed: Option<u64>,
     /// The first search was asked for when the screen first opened (design §3).
     asked_first: bool,
@@ -120,15 +120,9 @@ impl TokensState {
         if let Some(send) = &mut self.sending {
             send.on_resolved(name, result);
         }
-        let Some(lookup) = self.name_lookups.get_mut(name) else {
-            return;
-        };
-        if !lookup.finished(result) {
-            return;
-        }
-        let unique = lookup.unambiguous();
-        self.name_lookups.remove(name);
-        if unique && let Some(form) = &mut self.issuer {
+        if self.name_lookups.issuer_answer(name, result)
+            && let Some(form) = &mut self.issuer
+        {
             form.on_resolved(name, result);
         }
     }
@@ -144,7 +138,15 @@ impl TokensState {
         if let Some(buy) = &mut self.buying {
             buy.flow.forget();
         }
-        *self = TokensState::default();
+        if let Some(issuer) = &mut self.issuer {
+            issuer.flow.forget();
+        }
+        // Only the markers that reject outstanding replies survive the reset.
+        self.name_lookups.forget_issuer();
+        *self = TokensState {
+            name_lookups: std::mem::take(&mut self.name_lookups),
+            ..Default::default()
+        };
     }
 }
 
