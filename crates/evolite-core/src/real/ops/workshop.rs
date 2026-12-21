@@ -322,40 +322,46 @@ mod tests {
         assert_eq!(old.len(), 1);
         assert_eq!(old[0].line, Some(42));
 
-        let gift = |serial: u32, at| ReceivedNft {
+        let gift = |serial: u32| ReceivedNft {
             transfer: format!("t{serial}"),
             contract: "c".into(),
             model: Some("M".into()),
             serial: Some(serial),
             from: "@alice".into(),
-            at,
+            // Transfers 500 and 501 straddle the batch boundary at the same time.
+            at: 10 + 10 * i64::from(serial / 2),
         };
         let import = |page: &[ReceivedNft]| {
             open()
                 .merge_network(page.iter().map(|g| received_entry(g, "me")).collect())
                 .unwrap()
         };
-        let first = [gift(1, 10), gift(2, 20)];
-        assert!(import(&first));
-        assert!(import(&[gift(2, 20), gift(3, 20)]));
-        let kept = open().entries();
-        assert!(kept.contains(&old[0]));
-        let mut gifts: Vec<_> = kept
-            .iter()
-            .map(|e| {
-                let Some(journal::Kind::NftReceived { serial, .. }) = &e.kind else {
-                    panic!("expected a received gift");
-                };
-                (e.key.as_deref().unwrap(), serial.unwrap())
-            })
-            .collect();
-        gifts.sort_unstable();
-        assert_eq!(
-            gifts,
-            [("nftrecv:t1", 1), ("nftrecv:t2", 2), ("nftrecv:t3", 3)]
-        );
+        let gifts: Vec<_> = (1..=503).map(gift).collect();
+        let (first, tail) = gifts.split_at(500);
+        assert!(import(first));
+        assert_eq!(open().entries().len(), 500);
+        assert!(!import(first));
+        assert!(import(tail));
 
-        assert!(!import(&first));
+        let kept = open().entries();
+        assert_eq!(kept.len(), 503);
+        assert!(kept.contains(&old[0]));
+        let mut serials = Vec::new();
+        for entry in &kept {
+            let Some(journal::Kind::NftReceived {
+                serial: Some(n), ..
+            }) = &entry.kind
+            else {
+                panic!("expected a numbered gift");
+            };
+            assert_eq!(entry.key, Some(format!("nftrecv:t{n}")));
+            serials.push(*n);
+        }
+        serials.sort_unstable();
+        assert_eq!(serials, (1..=503).collect::<Vec<_>>());
+
+        assert!(!import(first));
+        assert!(!import(&gifts[499..]));
         assert_eq!(open().entries(), kept);
     }
 
