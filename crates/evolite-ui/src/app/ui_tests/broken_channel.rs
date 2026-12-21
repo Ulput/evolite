@@ -1,4 +1,4 @@
-//! Item 3: a contact whose request points to a disabled key (platform-wallet's
+//! Item 3: a contact with a broken payment channel (platform-wallet's
 //! `payment_channel_broken`) is said in words — on its row, in its card and when it is paid —
 //! instead of «try again in a minute».
 
@@ -7,9 +7,8 @@ use crate::screens::Screen;
 
 const TAG: &str = "Needs a new request";
 const BY_NAME: &str =
-    "You cannot pay @alice by DashPay yet: their contact request points to a disabled key.";
-const NAMELESS: &str =
-    "You cannot pay this contact by DashPay yet: their contact request points to a disabled key.";
+    "You cannot pay @alice by DashPay yet: their contact request cannot be used for payments.";
+const NAMELESS: &str = "You cannot pay this contact by DashPay yet: their contact request cannot be used for payments.";
 const MINUTE: &str = "try again in a minute";
 
 /// The Contacts list of `preset`, its established contacts drawn.
@@ -70,7 +69,7 @@ fn paying_the_broken_contact_is_refused_in_words() {
     assert!(kit.query_all_by_role(Role::PasswordInput).next().is_none());
 }
 
-/// R-3: the contact's card has the notice without the name; «Send» stays.
+/// R-3: the contact's card has the notice without the name; «Send» is disabled.
 #[test]
 fn the_broken_contacts_card_has_the_notice() {
     let (_turn, mut kit) = contacts_with_alice("contacts-channel-broken");
@@ -90,7 +89,7 @@ fn the_broken_contacts_card_has_the_notice() {
     wait_for(&mut kit, "the notice", |kit| has_words(kit, NAMELESS));
     assert!(
         kit.query_all_by_role_and_label(Role::Button, "Send")
-            .any(|n| !n.accesskit_node().is_disabled())
+            .any(|n| n.accesskit_node().is_disabled())
     );
 }
 

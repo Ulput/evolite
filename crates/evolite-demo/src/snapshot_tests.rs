@@ -11,6 +11,7 @@ use evolite_api::{
 /// The demo's first snapshot, as the demo core sends it.
 fn snapshot() -> Snapshot {
     Snapshot {
+        private_contacts: Default::default(),
         network: evolite_common::network::current(),
         core_budget: Default::default(),
         sync: synced(),
@@ -190,6 +191,46 @@ fn mixed_sends_no_more_than_is_mixed() {
     assert_eq!(problems(&overflow), [Problem::AmountOutOfRange("mixed")]);
     let none = with(|w| w.balances.mixed = None);
     assert_eq!(problems(&none), []);
+}
+
+#[test]
+fn mixed_checking_transition() {
+    use evolite_api::Mixed;
+
+    let amount = 1_000_010;
+    let checking = Mixed {
+        spendable: 0,
+        unfinished: 0,
+        checking: amount,
+        rounds_needed: 4,
+        max: 0,
+    };
+    let snapshot_with = |mixed| with(|w| w.balances.mixed = Some(mixed));
+    let pending = snapshot_with(checking);
+    assert_eq!(problems(&pending), []);
+    let over = snapshot_with(Mixed { max: 1, ..checking });
+    assert_eq!(problems(&over), [Problem::MixedOver]);
+
+    let total = |s: &Snapshot| {
+        s.wallet
+            .as_ref()
+            .expect("the demo's wallet")
+            .balances
+            .total()
+    };
+    let without_mixed = with(|w| w.balances.mixed = None);
+    assert_eq!(total(&pending), total(&without_mixed) + amount);
+    for (spendable, unfinished, max) in [(amount, 0, 1), (0, amount, 0)] {
+        let resolved = snapshot_with(Mixed {
+            spendable,
+            unfinished,
+            checking: 0,
+            max,
+            ..checking
+        });
+        assert_eq!(problems(&resolved), []);
+        assert_eq!(total(&resolved), total(&pending), "{spendable} spendable");
+    }
 }
 
 #[test]

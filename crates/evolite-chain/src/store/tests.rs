@@ -5,6 +5,27 @@ use platform_wallet::changeset::{
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(feature = "pool")]
+mod private_contacts;
+
+#[test]
+fn private_contacts_require_the_pool_and_an_atomic_store() {
+    let db = folder("private-capabilities");
+    let store = open(&db);
+    let caps = store.persistence_capabilities();
+    assert!(caps.contains(PersistenceCapabilities::ACCOUNT_ADDRESS_POOLS));
+    assert_eq!(
+        caps.contains(PersistenceCapabilities::PRIVATE_CONTACT_SCAN_STATE_RESTART),
+        cfg!(feature = "pool")
+    );
+    let _ = store.close();
+    assert_eq!(
+        store.persistence_capabilities(),
+        PersistenceCapabilities::NONE
+    );
+    let _ = std::fs::remove_dir_all(db.parent().unwrap());
+}
+
 const ID: WalletId = [7; 32];
 const OTHER: WalletId = [8; 32];
 
@@ -2257,4 +2278,1228 @@ async fn an_asset_locks_change_never_stored_is_credited_when_its_block_comes() {
     assert_eq!(stored_height(&db, lock.txid()), Some(H));
     assert_eq!(is_spent(&db, coin), Some(false));
     let _ = std::fs::remove_dir_all(db.parent().unwrap());
+}
+
+// The event adapter persists the synthetic observations. The tests for
+// legacy and damaged rows modify only their own copy after shutdown.
+mod pending_inputs {
+    use super::{
+        BTreeMap, BTreeSet, CoreChangeSet, Network, OutPoint, PathBuf, PlatformWalletPersistence,
+        Store, TransactionRecord, Txid, WalletId, core_round, funded, outpoints,
+    };
+    use crate::chain::{self, Chain, ChainPaths};
+    use crate::{coins, convert};
+    use key_wallet::account::ManagedAccountTrait;
+    use key_wallet::dashcore::{
+        Address, BlockHash, CompactTarget, PubkeyHash, Transaction, TxIn, TxMerkleNode, TxOut,
+        address::Payload,
+        block::{Block, Header, Version},
+    };
+    use key_wallet::transaction_checking::TransactionContext;
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    use key_wallet_manager::WalletInterface;
+    use platform_wallet::PlatformWallet;
+    use platform_wallet_storage::sqlite::{SqlitePersister, SqlitePersisterConfig};
+    use std::sync::Arc;
+
+    const VALUE: u64 = 5_000_000;
+    const SENT: u64 = 1_000_000;
+
+    struct Directory(PathBuf);
+
+    impl Directory {
+        fn new(tag: &str) -> Self {
+            let prefix = format!("evolite-pending-{tag}-{}", std::process::id());
+            for n in 0..100 {
+                let path = std::env::temp_dir().join(format!("{prefix}-{n}"));
+                match std::fs::create_dir(&path) {
+                    Ok(()) => return Self(path),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(_) => panic!("create private wallet directory"),
+                }
+            }
+            panic!("no fresh wallet directory")
+        }
+
+        fn paths(&self) -> ChainPaths {
+            let wallet = evolite_local::wallets::wallet_dir(&self.0, "00000001");
+            ChainPaths {
+                spv: self.0.join("spv").join(crate::network::name()),
+                store: wallet.join("platform-wallet.db"),
+                core_node: self.0.join("core-node.txt"),
+                held_since: wallet.join("held-since.json"),
+            }
+        }
+    }
+
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct Session {
+        chain: Chain,
+        wallet: Arc<PlatformWallet>,
+    }
+
+    impl Session {
+        async fn open(paths: &ChainPaths, existing: Option<WalletId>) -> Self {
+            let chain = Chain::default();
+            chain
+                .open_store_only(paths)
+                .await
+                .unwrap_or_else(|_| panic!("open local store"));
+            if let Some(id) = existing {
+                // A missing wallet would otherwise be recreated by open_wallet.
+                assert!(chain.wallet(&id).await.is_some());
+            }
+            let (_, wallet) = chain
+                .open_wallet(&[0x53; 64], 0)
+                .await
+                .unwrap_or_else(|_| panic!("open test wallet"));
+            assert!(existing.is_none_or(|id| id == wallet.wallet_id()));
+            Self { chain, wallet }
+        }
+
+        async fn close(self) {
+            drop(self.wallet);
+            self.chain.stop().await;
+        }
+
+        async fn observe(&self, block: &Block, height: u32) {
+            let id = self.wallet.wallet_id();
+            let mut manager = self.wallet.wallet_manager().write().await;
+            manager
+                .process_block_for_wallets(block, block.block_hash(), height, &BTreeSet::from([id]))
+                .await;
+            manager.update_wallet_synced_height(&id, height);
+        }
+
+        async fn fund(&self, point: OutPoint, change: &Address) -> Option<Transaction> {
+            let state = self.wallet.state().await;
+            let available = convert::payable_coins(
+                &state.core_wallet,
+                |id| self.chain.instant_lock_verified(id),
+                &self.chain.collateral(),
+            );
+            let chosen = coins::outpoint_text(&point);
+            let choice = coins::within_apart(available, vec![], std::slice::from_ref(&chosen));
+            let inputs = match choice {
+                Ok((inputs, false)) => inputs,
+                Err(coins::ChoiceError::Gone(missing)) if missing == chosen => return None,
+                _ => panic!("unexpected coin selection result"),
+            };
+            let to = destination();
+            let (tx, fee, token) = chain::payment_builder(&to, SENT, None)
+                .set_current_height(state.core_wallet.last_processed_height())
+                .set_change_address(change.clone())
+                .add_inputs(inputs)
+                .build_unsigned_reserved()
+                .unwrap_or_else(|_| panic!("eligible coin must fund the payment"));
+            assert!(token.is_none());
+            assert!(matches!(tx.input.as_slice(), [i] if i.previous_output == point));
+            assert_eq!(tx.output.len(), 2);
+            assert!(fee > 0 && fee < VALUE - SENT);
+            assert!(
+                tx.output
+                    .iter()
+                    .any(|o| o.script_pubkey == to.script_pubkey() && o.value == SENT)
+            );
+            assert!(tx.output.iter().any(|o| {
+                o.script_pubkey == change.script_pubkey() && o.value == VALUE - SENT - fee
+            }));
+            Some(tx)
+        }
+
+        // At load the SDK has initialized its mirror synchronously. Read it
+        // before any further events could correct an erroneous opening balance.
+        async fn check_opening_balance(&self, expected: u64) {
+            let inner = self.wallet.state().await.core_wallet.balance();
+            let mirror = self.wallet.balance();
+            assert_eq!(inner.total(), expected);
+            assert_eq!(mirror.total(), expected);
+            assert_eq!(mirror.confirmed(), inner.confirmed());
+            assert_eq!(mirror.unconfirmed(), inner.unconfirmed());
+            assert_eq!(mirror.immature(), inner.immature());
+            assert_eq!(mirror.locked(), inner.locked());
+        }
+    }
+
+    fn destination() -> Address {
+        Address::new(
+            Network::Testnet,
+            Payload::PubkeyHash(PubkeyHash::from_byte_array([0x38; 20])),
+        )
+    }
+
+    fn block(previous: BlockHash, height: u32, tx: Transaction) -> Block {
+        let mut block = Block {
+            header: Header {
+                version: Version::default(),
+                prev_blockhash: previous,
+                merkle_root: TxMerkleNode::all_zeros(),
+                time: 1_790_000_000 + height,
+                bits: CompactTarget::from_consensus(0x1d00ffff),
+                nonce: 0,
+            },
+            txdata: vec![tx],
+        };
+        block.header.merkle_root = block.compute_merkle_root().expect("nonempty fixture");
+        block
+    }
+
+    struct Pending {
+        paths: ChainPaths,
+        id: WalletId,
+        parent: Block,
+        payment: Transaction,
+        change: Address,
+        occupied: OutPoint,
+        free: OutPoint,
+    }
+
+    impl Pending {
+        async fn prepare(dir: &Directory) -> Self {
+            assert!(crate::network::dash() == Network::Testnet);
+            let paths = dir.paths();
+            let first = Session::open(&paths, None).await;
+            let id = first.wallet.wallet_id();
+            let address = convert::first_receive_address(&first.wallet.state().await.core_wallet)
+                .expect("wallet receive address");
+            let coin = TxOut {
+                value: VALUE,
+                script_pubkey: address.script_pubkey(),
+            };
+            let funding = Transaction {
+                version: 2,
+                lock_time: 0,
+                input: vec![TxIn {
+                    previous_output: OutPoint::new(Txid::from_byte_array([0x34; 32]), 0),
+                    ..TxIn::default()
+                }],
+                output: vec![coin.clone(), coin],
+                special_transaction_payload: None,
+            };
+            let occupied = OutPoint::new(funding.txid(), 0);
+            let free = OutPoint::new(funding.txid(), 1);
+            let parent = block(BlockHash::all_zeros(), 1, funding);
+            first.observe(&parent, 1).await;
+            first.close().await;
+
+            let session = Session::open(&paths, Some(id)).await;
+            session.check_opening_balance(2 * VALUE).await;
+            let change = session
+                .wallet
+                .core()
+                .next_change_address_for_account(0)
+                .await
+                .expect("wallet change address");
+            let payment = session
+                .fund(occupied, &change)
+                .await
+                .expect("first control");
+            assert!(session.fund(free, &change).await.is_some());
+            let result = session
+                .wallet
+                .wallet_manager()
+                .write()
+                .await
+                .process_mempool_transaction(&payment, None)
+                .await;
+            assert!(result.is_relevant && result.is_outgoing);
+            let pending = Self {
+                paths,
+                id,
+                parent,
+                payment,
+                change,
+                occupied,
+                free,
+            };
+            pending.check_selection(&session, "first observation").await;
+            session.chain.keep_held_since(&session.wallet).await;
+            session.close().await;
+            pending.check_disk(None);
+            pending
+        }
+
+        async fn reopen(&self) -> Session {
+            Session::open(&self.paths, Some(self.id)).await
+        }
+
+        fn store(&self) -> Store<SqlitePersister> {
+            let db = &self.paths.store;
+            let sqlite = SqlitePersister::open(SqlitePersisterConfig::new(db.clone())).unwrap();
+            Store::new(sqlite, db.clone())
+        }
+
+        fn change_output(&self) -> (OutPoint, u64) {
+            let (index, output) = self
+                .payment
+                .output
+                .iter()
+                .enumerate()
+                .find(|(_, o)| o.script_pubkey == self.change.script_pubkey())
+                .expect("one change output");
+            (
+                OutPoint::new(self.payment.txid(), index as u32),
+                output.value,
+            )
+        }
+
+        async fn check_selection(&self, session: &Session, stage: &str) {
+            assert!(
+                session.fund(self.free, &self.change).await.is_some(),
+                "{stage}: free coin missing"
+            );
+            assert!(
+                session.fund(self.occupied, &self.change).await.is_none(),
+                "{stage}: spent coin selectable"
+            );
+        }
+
+        fn check_disk(&self, height: Option<u32>) {
+            let history = chain::stored_history(&self.paths.store, &self.id).unwrap();
+            assert_eq!(history.len(), 2);
+            assert!(
+                history
+                    .iter()
+                    .any(|r| r.transaction == self.parent.txdata[0] && r.height() == Some(1))
+            );
+            let entry = history
+                .iter()
+                .find(|r| r.transaction == self.payment)
+                .expect("original payment");
+            assert_eq!(entry.height(), height);
+            if height.is_none() {
+                assert!(matches!(entry.context, TransactionContext::Mempool));
+            }
+            let spent = outpoints(&self.paths.store, &self.id, true).unwrap();
+            let available = outpoints(&self.paths.store, &self.id, false).unwrap();
+            assert!(spent == BTreeSet::from([self.occupied]));
+            assert!(available == BTreeSet::from([self.free, self.change_output().0]));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn repeated_funding_observations_do_not_recredit_a_pending_input() {
+        let dir = Directory::new("replay");
+        let pending = Pending::prepare(&dir).await;
+        let session = pending.reopen().await;
+        let expected = VALUE + pending.change_output().1;
+        session.check_opening_balance(expected).await;
+        pending.check_selection(&session, "before replay").await;
+        session.observe(&pending.parent, 1).await;
+        pending.check_selection(&session, "first replay").await;
+        session.observe(&pending.parent, 1).await;
+        pending.check_selection(&session, "second replay").await;
+        session.close().await;
+        pending.check_disk(None);
+
+        for stage in ["first pending reopen", "second pending reopen"] {
+            let restored = pending.reopen().await;
+            restored.check_opening_balance(expected).await;
+            pending.check_selection(&restored, stage).await;
+            restored.close().await;
+            pending.check_disk(None);
+        }
+        let next = pending.reopen().await;
+        pending.check_selection(&next, "before confirmation").await;
+        let confirmed = block(pending.parent.block_hash(), 2, pending.payment.clone());
+        next.observe(&confirmed, 2).await;
+        pending.check_selection(&next, "late confirmation").await;
+        next.close().await;
+        pending.check_disk(Some(2));
+        for stage in ["first confirmed reopen", "second confirmed reopen"] {
+            let restored = pending.reopen().await;
+            pending.check_selection(&restored, stage).await;
+            restored.check_opening_balance(expected).await;
+            restored.close().await;
+            pending.check_disk(Some(2));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn abandoning_the_restored_spend_releases_only_its_input() {
+        let dir = Directory::new("abandon");
+        let pending = Pending::prepare(&dir).await;
+        let session = pending.reopen().await;
+        pending.check_selection(&session, "before abandon").await;
+        let root = pending.payment.txid();
+        // One spend, no descendants. Require actual removal and the release
+        // reported to the SQLite adapter, not just acceptance of the request.
+        let (outcome, released) = session
+            .wallet
+            .wallet_manager()
+            .write()
+            .await
+            .abandon_and_sweep(&pending.id, root, |info| {
+                info.core_wallet
+                    .abandon_transaction_with_spends(root, &BTreeMap::new())
+            })
+            .expect("restored wallet");
+        assert!(outcome.abandoned == BTreeSet::from([root]));
+        assert!(outcome.records_removed > 0);
+        assert!(released.as_slice() == [pending.occupied]);
+        check_released(&pending, session).await;
+    }
+
+    async fn check_released(pending: &Pending, session: Session) {
+        // A permanent claim can disappear on restart. Test the rescan on
+        // this very manager while such a claim would still be installed.
+        session.observe(&pending.parent, 1).await;
+        for coin in [pending.occupied, pending.free] {
+            assert!(session.fund(coin, &pending.change).await.is_some());
+        }
+        session.close().await;
+
+        for _ in 0..2 {
+            let history = chain::stored_history(&pending.paths.store, &pending.id).unwrap();
+            assert_eq!(history.len(), 1);
+            assert!(history[0].transaction == pending.parent.txdata[0]);
+            let spent = outpoints(&pending.paths.store, &pending.id, true).unwrap();
+            let available = outpoints(&pending.paths.store, &pending.id, false).unwrap();
+            assert!(spent.is_empty());
+            assert!(available == BTreeSet::from([pending.occupied, pending.free]));
+            let restored = pending.reopen().await;
+            restored.check_opening_balance(2 * VALUE).await;
+            restored.observe(&pending.parent, 1).await;
+            for coin in [pending.occupied, pending.free] {
+                assert!(restored.fund(coin, &pending.change).await.is_some());
+            }
+            restored.close().await;
+        }
+    }
+
+    async fn observe_child(pending: &Pending) -> Transaction {
+        let (point, value) = pending.change_output();
+        // A second local observation. It has no wallet output, so only
+        // recognition of the actual parent can make it relevant on load.
+        let child = Transaction {
+            version: 2,
+            lock_time: 0,
+            input: vec![TxIn {
+                previous_output: point,
+                ..TxIn::default()
+            }],
+            output: vec![TxOut {
+                value: value - 500,
+                script_pubkey: destination().script_pubkey(),
+            }],
+            special_transaction_payload: None,
+        };
+        let session = pending.reopen().await;
+        let observed = session
+            .wallet
+            .wallet_manager()
+            .write()
+            .await
+            .process_mempool_transaction(&child, None)
+            .await;
+        assert!(observed.is_relevant && observed.is_outgoing);
+        session.chain.keep_held_since(&session.wallet).await;
+        session.close().await;
+        child
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn manual_abandon_removes_the_restored_child_and_releases_only_the_root_input() {
+        let dir = Directory::new("abandon-child");
+        let pending = Pending::prepare(&dir).await;
+        let child = observe_child(&pending).await;
+        let session = pending.reopen().await;
+        let root = pending.payment.txid();
+        let both = BTreeSet::from([root, child.txid()]);
+        session.check_opening_balance(VALUE).await;
+        pending
+            .check_selection(&session, "before manual cascade")
+            .await;
+        let live = chain::unconfirmed_txids(&session.wallet.state().await.core_wallet);
+        assert!(live.into_iter().collect::<BTreeSet<_>>() == both);
+        // No external spend map and no expiry. Both records must be
+        // present for the account's own descendant walk to find the child.
+        let (outcome, released) = session
+            .wallet
+            .wallet_manager()
+            .write()
+            .await
+            .abandon_and_sweep(&pending.id, root, |info| {
+                info.core_wallet
+                    .abandon_transaction_with_spends(root, &BTreeMap::new())
+            })
+            .expect("restored wallet");
+        assert!(outcome.abandoned == both);
+        assert!(outcome.records_removed >= 2);
+        assert!(released.as_slice() == [pending.occupied]);
+        assert!(chain::unconfirmed_txids(&session.wallet.state().await.core_wallet).is_empty());
+        check_released(&pending, session).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_dependent_spend_without_change_survives_replay_and_two_loads() {
+        let dir = Directory::new("dependent");
+        let pending = Pending::prepare(&dir).await;
+        let child = observe_child(&pending).await;
+        let point = pending.change_output().0;
+        for stage in ["first dependent reopen", "second dependent reopen"] {
+            let restored = pending.reopen().await;
+            restored.check_opening_balance(VALUE).await;
+            pending.check_selection(&restored, stage).await;
+            restored.observe(&pending.parent, 1).await;
+            pending.check_selection(&restored, "dependent replay").await;
+            {
+                let state = restored.wallet.state().await;
+                let accounts = state.core_wallet.accounts.all_funding_accounts();
+                for tx in [&pending.payment, &child] {
+                    assert!(accounts.iter().any(|a| {
+                        a.transactions().get(&tx.txid()).is_some_and(|r| {
+                            r.transaction == *tx && matches!(r.context, TransactionContext::Mempool)
+                        })
+                    }));
+                }
+                assert!(accounts.iter().all(|a| !a.utxos.contains_key(&point)));
+            }
+            restored.close().await;
+            let spent = outpoints(&pending.paths.store, &pending.id, true).unwrap();
+            let available = outpoints(&pending.paths.store, &pending.id, false).unwrap();
+            assert!(spent == BTreeSet::from([pending.occupied, point]));
+            assert!(available == BTreeSet::from([pending.free]));
+            let history = chain::stored_history(&pending.paths.store, &pending.id).unwrap();
+            assert_eq!(history.len(), 3);
+            assert!(history.iter().any(|r| r.transaction == child));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn recovery_keeps_the_observation_time_and_never_queues_a_resend() {
+        let dir = Directory::new("observed");
+        let pending = Pending::prepare(&dir).await;
+        let path = &pending.paths.held_since;
+        let read = || -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+        };
+        let key = pending.payment.txid().to_string();
+        let mut held = read();
+        assert_eq!(held[&key]["own"], false);
+        // A distinguishable time still well inside the expiry window.
+        let earlier = held[&key]["since"].as_u64().unwrap() - 300;
+        held[&key]["since"] = earlier.into();
+        evolite_local::json_file::save(path, &held).unwrap();
+        for _ in 0..2 {
+            // This is the SDK's input to automatic redispatch on load.
+            let loaded = pending.store().load().unwrap();
+            let state = loaded.wallets.get(&pending.id).unwrap();
+            assert!(state.unconfirmed_outgoing_txs.is_empty());
+            assert!(chain::unconfirmed_txids(&state.wallet_info) == [pending.payment.txid()]);
+            let restored = pending.reopen().await;
+            pending.check_selection(&restored, "observed only").await;
+            assert!(read() == held);
+            restored.close().await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn expiry_of_an_observed_spend_removes_its_unexpired_descendant() {
+        let dir = Directory::new("expiry");
+        let pending = Pending::prepare(&dir).await;
+        let child = observe_child(&pending).await;
+        let path = &pending.paths.held_since;
+        let mut held: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let root = pending.payment.txid().to_string();
+        assert_eq!(held[&root]["own"], false);
+        assert_eq!(held[child.txid().to_string()]["own"], false);
+        // Age just the root. The ordinary open path runs the sweep.
+        held[&root]["since"] = 1u64.into();
+        evolite_local::json_file::save(path, &held).unwrap();
+        let session = pending.reopen().await;
+        assert!(chain::unconfirmed_txids(&session.wallet.state().await.core_wallet).is_empty());
+        session.observe(&pending.parent, 1).await;
+        for coin in [pending.occupied, pending.free] {
+            assert!(session.fund(coin, &pending.change).await.is_some());
+        }
+        session.close().await;
+        for _ in 0..2 {
+            let history = chain::stored_history(&pending.paths.store, &pending.id).unwrap();
+            assert!(history.len() == 1 && history[0].transaction == pending.parent.txdata[0]);
+            let restored = pending.reopen().await;
+            restored.check_opening_balance(2 * VALUE).await;
+            let available = outpoints(&pending.paths.store, &pending.id, false).unwrap();
+            assert!(available == BTreeSet::from([pending.occupied, pending.free]));
+            assert!(
+                outpoints(&pending.paths.store, &pending.id, true)
+                    .unwrap()
+                    .is_empty()
+            );
+            restored.close().await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_mined_conflict_sweeps_the_restored_payment_and_its_change() {
+        let dir = Directory::new("winner");
+        let pending = Pending::prepare(&dir).await;
+        let session = pending.reopen().await;
+        let mut winner = pending.payment.clone();
+        winner.lock_time ^= 1;
+        assert!(winner.txid() != pending.payment.txid());
+        let confirmed = block(pending.parent.block_hash(), 2, winner.clone());
+        session.observe(&confirmed, 2).await;
+        pending.check_selection(&session, "mined conflict").await;
+        session.close().await;
+        let history = chain::stored_history(&pending.paths.store, &pending.id).unwrap();
+        assert_eq!(history.len(), 2);
+        assert!(history.iter().all(|r| r.transaction != pending.payment));
+        assert!(
+            history
+                .iter()
+                .any(|r| r.transaction == winner && r.height() == Some(2))
+        );
+        let (old, value) = pending.change_output();
+        let replacement = OutPoint::new(winner.txid(), old.vout);
+        let available = outpoints(&pending.paths.store, &pending.id, false).unwrap();
+        assert!(available == BTreeSet::from([pending.free, replacement]));
+        let restored = pending.reopen().await;
+        restored.check_opening_balance(VALUE + value).await;
+        pending.check_selection(&restored, "conflict reopen").await;
+        restored.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn unknown_external_parents_are_valid_only_without_spend_evidence() {
+        let dir = Directory::new("missing-parents");
+        let pending = Pending::prepare(&dir).await;
+        let session = pending.reopen().await;
+        let mut incoming = pending.parent.txdata[0].clone();
+        incoming.input[0].previous_output.vout = 3;
+        let observed = session
+            .wallet
+            .wallet_manager()
+            .write()
+            .await
+            .process_mempool_transaction(&incoming, None)
+            .await;
+        assert!(observed.is_relevant && !observed.is_outgoing);
+        session.close().await;
+
+        let store = pending.store();
+        let received = store
+            .get_core_tx_record(pending.id, &incoming.txid())
+            .unwrap()
+            .expect("received payment");
+        assert!(received.input_details.is_empty());
+        assert!(matches!(received.context, TransactionContext::Mempool));
+        assert!(
+            store.load().is_ok(),
+            "an incoming payment has foreign parents"
+        );
+
+        // Remove both independent sources of input attribution. The real
+        // outgoing body and the recorded debit still contradict an empty
+        // input list. The free sibling must not supply parent evidence.
+        let mut payment = store
+            .get_core_tx_record(pending.id, &pending.payment.txid())
+            .unwrap()
+            .expect("observed payment");
+        assert!(payment.net_amount < 0);
+        payment.input_details.clear();
+        let blob = bincode::serde::encode_to_vec(&payment, bincode::config::standard()).unwrap();
+        let conn = rusqlite::Connection::open(&pending.paths.store).unwrap();
+        let id = pending.id.as_slice();
+        let parent = AsRef::<[u8]>::as_ref(&pending.occupied.txid);
+        assert_eq!(
+            conn.execute(
+                "DELETE FROM core_utxos WHERE wallet_id = ?1 AND substr(outpoint, 2, 32) = ?2",
+                rusqlite::params![id, parent],
+            )
+            .unwrap(),
+            2
+        );
+        assert_eq!(
+            conn.execute(
+                "DELETE FROM core_transactions WHERE wallet_id = ?1 AND txid = ?2",
+                rusqlite::params![id, parent],
+            )
+            .unwrap(),
+            1
+        );
+        assert_eq!(
+            conn.execute(
+                "UPDATE core_transactions SET record_blob = ?1 WHERE wallet_id = ?2 AND txid = ?3",
+                rusqlite::params![blob, id, AsRef::<[u8]>::as_ref(&payment.txid)],
+            )
+            .unwrap(),
+            1
+        );
+        drop(conn);
+        let err = store
+            .load()
+            .err()
+            .expect("unattributed spend must stop load");
+        assert!(format!("{err:?}").contains("Unattributed pending spend"));
+    }
+
+    async fn observe_pair(dir: &Directory, two_accounts: bool) -> (Pending, Block) {
+        observe_pair_with_change(dir, two_accounts, if two_accounts { 0 } else { SENT }).await
+    }
+
+    // Only the two-account case delivers the second parent to the wallet.
+    async fn observe_pair_with_change(
+        dir: &Directory,
+        two_accounts: bool,
+        change_value: u64,
+    ) -> (Pending, Block) {
+        use key_wallet::managed_account::managed_account_type::ManagedAccountType;
+
+        let paths = dir.paths();
+        let session = Session::open(&paths, None).await;
+        let id = session.wallet.wallet_id();
+        let state = session.wallet.state().await;
+        let first = convert::first_receive_address(&state.core_wallet).unwrap();
+        let second = if two_accounts {
+            let account = &state.core_wallet.accounts.standard_bip32_accounts[&0];
+            let ManagedAccountType::Standard {
+                external_addresses, ..
+            } = account.managed_account_type()
+            else {
+                panic!("expected a standard account");
+            };
+            external_addresses.address_at_index(0).unwrap()
+        } else {
+            destination()
+        };
+        drop(state);
+        assert!(first != second);
+        let funding = |address: &Address, tag, count| Transaction {
+            version: 2,
+            lock_time: 0,
+            input: vec![TxIn {
+                previous_output: OutPoint::new(Txid::from_byte_array([tag; 32]), 0),
+                ..TxIn::default()
+            }],
+            output: vec![
+                TxOut {
+                    value: VALUE,
+                    script_pubkey: address.script_pubkey()
+                };
+                count
+            ],
+            special_transaction_payload: None,
+        };
+        let parent = block(BlockHash::all_zeros(), 1, funding(&first, 1, 2));
+        let other = block(parent.block_hash(), 2, funding(&second, 2, 1));
+        let occupied = OutPoint::new(parent.txdata[0].txid(), 0);
+        let free = OutPoint::new(occupied.txid, 1);
+        let extra = OutPoint::new(other.txdata[0].txid(), 0);
+        session.observe(&parent, 1).await;
+        if two_accounts {
+            session.observe(&other, 2).await;
+        }
+        session.close().await;
+
+        let session = Session::open(&paths, Some(id)).await;
+        let change = session
+            .wallet
+            .core()
+            .next_change_address_for_account(0)
+            .await
+            .unwrap();
+        assert!(session.fund(occupied, &change).await.is_some());
+        assert!(session.fund(free, &change).await.is_some());
+        assert_eq!(session.fund(extra, &change).await.is_some(), two_accounts);
+        let mut output = vec![TxOut {
+            value: 2 * VALUE - 500,
+            script_pubkey: destination().script_pubkey(),
+        }];
+        if change_value != 0 {
+            output[0].value -= change_value;
+            output.push(TxOut {
+                value: change_value,
+                script_pubkey: change.script_pubkey(),
+            });
+        }
+        let payment = Transaction {
+            version: 2,
+            lock_time: 0,
+            input: [occupied, extra]
+                .map(|previous_output| TxIn {
+                    previous_output,
+                    ..TxIn::default()
+                })
+                .to_vec(),
+            output,
+            special_transaction_payload: None,
+        };
+        let observed = session
+            .wallet
+            .wallet_manager()
+            .write()
+            .await
+            .process_mempool_transaction(&payment, None)
+            .await;
+        assert!(observed.is_relevant && observed.is_outgoing);
+        let pending = Pending {
+            paths,
+            id,
+            parent,
+            payment,
+            change,
+            occupied,
+            free,
+        };
+        pending.check_selection(&session, "pair observed").await;
+        assert!(session.fund(extra, &pending.change).await.is_none());
+        session.chain.keep_held_since(&session.wallet).await;
+        session.close().await;
+        (pending, other)
+    }
+
+    fn write_payment(conn: &rusqlite::Connection, id: &WalletId, payment: &TransactionRecord) {
+        let blob = bincode::serde::encode_to_vec(payment, bincode::config::standard()).unwrap();
+        assert_eq!(
+            conn.execute(
+                "UPDATE core_transactions SET record_blob = ?1 WHERE wallet_id = ?2 AND txid = ?3",
+                rusqlite::params![blob, id.as_slice(), AsRef::<[u8]>::as_ref(&payment.txid)],
+            )
+            .unwrap(),
+            1
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_missing_second_account_debit_prevents_publication_until_repaired() {
+        let dir = Directory::new("two-accounts");
+        let (pending, other) = observe_pair(&dir, true).await;
+        let store = pending.store();
+        assert!(store.load().is_ok(), "complete two-account payment");
+        let read = |id| store.get_core_tx_record(pending.id, &id).unwrap().unwrap();
+        let original = read(pending.payment.txid());
+        let extra = pending.payment.input[1].previous_output;
+        let a = read(pending.occupied.txid);
+        let b = read(extra.txid);
+        assert!(a.account_type != b.account_type);
+        assert_eq!(original.input_details.len(), 2);
+        assert_eq!(original.net_amount, -((2 * VALUE) as i64));
+        // The SDK may choose either slice as the base. Keep that account
+        // intact so that the base-account check alone cannot catch the loss.
+        let lost = if original.account_type == a.account_type {
+            1
+        } else {
+            assert!(original.account_type == b.account_type);
+            0
+        };
+        let point = pending.payment.input[lost].previous_output;
+        let mut damaged = original.clone();
+        damaged.input_details.retain(|d| d.index as usize != lost);
+        assert_eq!(damaged.input_details.len(), 1);
+        assert_eq!(damaged.input_details[0].value, VALUE);
+        check_lost_input(&pending, &other, store, point, &original, &damaged, VALUE).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn losing_change_and_a_second_input_cannot_hide_the_wallet_debit() {
+        use key_wallet::managed_account::transaction_record::OutputRole;
+
+        let dir = Directory::new("lost-change");
+        let (pending, other) = observe_pair_with_change(&dir, true, VALUE).await;
+        let store = pending.store();
+        let read = |id| store.get_core_tx_record(pending.id, &id).unwrap().unwrap();
+        let original = read(pending.payment.txid());
+        let extra = pending.payment.input[1].previous_output;
+        let (change, value) = pending.change_output();
+        assert_eq!(value, VALUE);
+        assert_eq!(original.net_amount, -(VALUE as i64));
+        assert_eq!(original.input_details.len(), 2);
+        assert!(original.account_type == read(pending.occupied.txid).account_type);
+        assert!(original.account_type != read(extra.txid).account_type);
+        assert!(original.output_details.iter().any(|d| {
+            d.index == change.vout && d.role == OutputRole::Change && d.value == value
+        }));
+        assert!(store.load().is_ok(), "complete payment with change");
+        // Check the SDK snapshot before Store can replay the payment.
+        // A credit created only by replay would not exercise the guard.
+        let loaded = store.with(SqlitePersister::load).unwrap();
+        let wallet = &loaded.wallets.get(&pending.id).unwrap().wallet_info;
+        assert!(
+            wallet
+                .accounts
+                .all_funding_accounts()
+                .iter()
+                .any(|account| {
+                    account.managed_account_type().to_account_type() == original.account_type
+                        && account.contains_script_pub_key(&pending.change.script_pubkey())
+                        && account.utxos.get(&change).is_some_and(|coin| {
+                            coin.txout == original.transaction.output[change.vout as usize]
+                        })
+                })
+        );
+        drop(loaded);
+
+        // Keep the original net and the change coin. Without the coin,
+        // the saved net exactly meets the bound for just the first input.
+        let mut damaged = original.clone();
+        damaged.input_details.retain(|d| d.index != 1);
+        damaged.output_details.retain(|d| d.index != change.vout);
+        assert!(
+            matches!(damaged.input_details.as_slice(), [d] if d.index == 0 && d.value == VALUE)
+        );
+        assert!(
+            damaged
+                .output_details
+                .iter()
+                .all(|d| !matches!(d.role, OutputRole::Received | OutputRole::Change))
+        );
+        assert_eq!(damaged.net_amount, -(damaged.input_details[0].value as i64));
+        check_lost_input(
+            &pending,
+            &other,
+            store,
+            extra,
+            &original,
+            &damaged,
+            VALUE + value,
+        )
+        .await;
+    }
+
+    async fn check_lost_input(
+        pending: &Pending,
+        other: &Block,
+        store: Store<SqlitePersister>,
+        point: OutPoint,
+        original: &TransactionRecord,
+        damaged: &TransactionRecord,
+        expected_balance: u64,
+    ) {
+        let extra = pending.payment.input[1].previous_output;
+        let conn = rusqlite::Connection::open(&pending.paths.store).unwrap();
+        let id = pending.id.as_slice();
+        let parent = AsRef::<[u8]>::as_ref(&point.txid);
+        let key = bincode::serde::encode_to_vec(point, bincode::config::standard()).unwrap();
+        // Keep exact copies on this private connection for the retry.
+        conn.execute(
+            "CREATE TEMP TABLE saved_parent AS SELECT * FROM core_transactions \
+             WHERE wallet_id = ?1 AND txid = ?2",
+            rusqlite::params![id, parent],
+        )
+        .unwrap();
+        conn.execute(
+            "CREATE TEMP TABLE saved_coin AS SELECT * FROM core_utxos \
+             WHERE wallet_id = ?1 AND outpoint = ?2",
+            rusqlite::params![id, key],
+        )
+        .unwrap();
+        assert_eq!(
+            conn.execute(
+                "DELETE FROM core_transactions WHERE wallet_id = ?1 AND txid = ?2",
+                rusqlite::params![id, parent]
+            )
+            .unwrap(),
+            1
+        );
+        assert_eq!(
+            conn.execute(
+                "DELETE FROM core_utxos WHERE wallet_id = ?1 AND outpoint = ?2 AND spent = 1",
+                rusqlite::params![id, key]
+            )
+            .unwrap(),
+            1
+        );
+        write_payment(&conn, &pending.id, damaged);
+        let error = store.load().err().expect("unexplained wallet debit");
+        assert!(format!("{error:?}").contains("Unexplained pending debit"));
+        drop(store);
+        let chain = Chain::default();
+        assert!(chain.open_store_only(&pending.paths).await.is_err());
+        assert!(!chain.store_open());
+        assert!(chain.manager().await.is_err());
+
+        conn.execute_batch(
+            "INSERT INTO core_transactions SELECT * FROM saved_parent;
+             INSERT INTO core_utxos SELECT * FROM saved_coin;",
+        )
+        .unwrap();
+        write_payment(&conn, &pending.id, original);
+        drop(conn);
+        assert!(chain.open_store_only(&pending.paths).await.is_ok());
+        let wallet = chain.wallet(&pending.id).await.expect("repaired wallet");
+        let session = Session { chain, wallet };
+        session.check_opening_balance(expected_balance).await;
+        for (stage, observation) in [
+            ("repaired pair", None),
+            ("first parent", Some((&pending.parent, 1))),
+            ("second parent", Some((other, 2))),
+        ] {
+            if let Some((parent, height)) = observation {
+                session.observe(parent, height).await;
+            }
+            pending.check_selection(&session, stage).await;
+            assert!(
+                session.fund(extra, &pending.change).await.is_none(),
+                "{stage}: second input selectable"
+            );
+        }
+        session.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_missing_change_role_with_consistent_external_funding_can_reopen() {
+        let dir = Directory::new("external-lost-change");
+        let (pending, _) = observe_pair(&dir, false).await;
+        let mut payment = pending
+            .store()
+            .get_core_tx_record(pending.id, &pending.payment.txid())
+            .unwrap()
+            .unwrap();
+        let (change, value) = pending.change_output();
+        assert_eq!(payment.input_details.len(), 1);
+        assert_eq!(payment.net_amount, value as i64 - VALUE as i64);
+        let before = payment.output_details.len();
+        payment.output_details.retain(|d| d.index != change.vout);
+        assert_eq!(payment.output_details.len() + 1, before);
+        let conn = rusqlite::Connection::open(&pending.paths.store).unwrap();
+        write_payment(&conn, &pending.id, &payment);
+        drop(conn);
+        let session = pending.reopen().await;
+        session.check_opening_balance(VALUE + value).await;
+        session.observe(&pending.parent, 1).await;
+        pending
+            .check_selection(&session, "external funding without change role")
+            .await;
+        session.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_external_input_is_allowed_when_the_wallet_debit_includes_change() {
+        let dir = Directory::new("external-input");
+        let (pending, _) = observe_pair(&dir, false).await;
+        let store = pending.store();
+        let mut payment = store
+            .get_core_tx_record(pending.id, &pending.payment.txid())
+            .unwrap()
+            .unwrap();
+        assert_eq!(payment.input_details.len(), 1);
+        assert_eq!(payment.net_amount, SENT as i64 - VALUE as i64);
+        drop(store);
+        let session = pending.reopen().await;
+        session.check_opening_balance(VALUE + SENT).await;
+        pending.check_selection(&session, "external input").await;
+        session.observe(&pending.parent, 1).await;
+        pending
+            .check_selection(&session, "external input after replay")
+            .await;
+        session.close().await;
+
+        // The first contradiction is smaller than the input on its own.
+        // Only accounting for change exposes the missing unit of funding.
+        let conn = rusqlite::Connection::open(&pending.paths.store).unwrap();
+        for debit in [payment.net_amount - 1, i64::MIN] {
+            payment.net_amount = debit;
+            write_payment(&conn, &pending.id, &payment);
+            let err = pending.store().load().err().expect("inconsistent net");
+            assert!(format!("{err:?}").contains("Unexplained pending debit"));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn contradictory_payment_evidence_stops_the_load_until_repaired() {
+        use key_wallet::account::{AccountType, StandardAccountType};
+
+        let dir = Directory::new("evidence");
+        let pending = Pending::prepare(&dir).await;
+        let store = pending.store();
+        let record = |id| store.get_core_tx_record(pending.id, &id).unwrap().unwrap();
+        let parent = record(pending.occupied.txid);
+        let payment = record(pending.payment.txid());
+        let conn = rusqlite::Connection::open(&pending.paths.store).unwrap();
+        let replace = |r: &TransactionRecord| {
+            let blob = bincode::serde::encode_to_vec(r, bincode::config::standard()).unwrap();
+            let changed = conn
+                .execute(
+                    "UPDATE core_transactions SET record_blob = ?1 \
+                     WHERE wallet_id = ?2 AND txid = ?3",
+                    rusqlite::params![blob, pending.id.as_slice(), AsRef::<[u8]>::as_ref(&r.txid)],
+                )
+                .unwrap();
+            assert_eq!(changed, 1);
+        };
+        let rejected = |original: &TransactionRecord, damaged: TransactionRecord, why: &str| {
+            replace(&damaged);
+            assert!(store.load().is_err(), "{why}");
+            replace(original);
+            assert!(store.load().is_ok(), "repaired {why}");
+        };
+        assert!(store.load().is_ok());
+        let mut bad = parent.clone();
+        bad.transaction.lock_time = 7;
+        rejected(&parent, bad, "damaged parent");
+        let mut bad = parent.clone();
+        bad.output_details
+            .retain(|d| d.index != pending.occupied.vout);
+        rejected(&parent, bad, "missing owned output");
+        let mut bad = payment.clone();
+        bad.input_details[0].index = 1;
+        rejected(&payment, bad, "input index");
+        let mut bad = payment.clone();
+        bad.transaction.input[0].previous_output.vout = 2;
+        rejected(&payment, bad, "parent index");
+        let mut bad = payment.clone();
+        bad.input_details[0].value += 1;
+        rejected(&payment, bad, "input amount");
+        let mut bad = payment.clone();
+        bad.input_details[0].address = destination();
+        rejected(&payment, bad, "foreign script");
+        let foreign = AccountType::Standard {
+            index: 9,
+            standard_account_type: StandardAccountType::BIP44Account,
+        };
+        let mut bad = parent.clone();
+        bad.account_type = foreign;
+        rejected(&parent, bad, "wrong funding account");
+        let mut bad = payment.clone();
+        bad.account_type = foreign;
+        rejected(&payment, bad, "wrong account");
+        let mut bad = payment.clone();
+        bad.input_details.clear();
+        rejected(&payment, bad, "unattributed wallet coin");
+        let mut bad = payment.clone();
+        bad.input_details.push(payment.input_details[0].clone());
+        rejected(&payment, bad, "duplicate input detail");
+
+        // A spent row is skipped by the SDK's unspent query. Verify its
+        // own amount and script independently of both transaction blobs.
+        for column in [
+            "value = value + 1",
+            "script = X'00'",
+            "spent_in_txid = zeroblob(32)",
+        ] {
+            let update =
+                format!("UPDATE core_utxos SET {column} WHERE wallet_id = ?1 AND spent = 1");
+            assert_eq!(conn.execute(&update, [pending.id.as_slice()]).unwrap(), 1);
+            assert!(store.load().is_err(), "damaged stored coin");
+            let output = &parent.transaction.output[pending.occupied.vout as usize];
+            conn.execute(
+                "UPDATE core_utxos SET value = ?1, script = ?2, spent_in_txid = NULL \
+                 WHERE wallet_id = ?3 AND spent = 1",
+                rusqlite::params![
+                    i64::try_from(output.value).expect("fixture amount fits SQLite"),
+                    output.script_pubkey.as_bytes(),
+                    pending.id.as_slice()
+                ],
+            )
+            .unwrap();
+            assert!(store.load().is_ok());
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn two_pending_claimants_prevent_publication_and_allow_a_clean_retry() {
+        let dir = Directory::new("claimants");
+        let pending = Pending::prepare(&dir).await;
+        let store = pending.store();
+        let mut rival = store
+            .get_core_tx_record(pending.id, &pending.payment.txid())
+            .unwrap()
+            .unwrap();
+        rival.transaction.lock_time ^= 1;
+        rival.txid = rival.transaction.txid();
+        let id = rival.txid;
+        assert!(id != pending.payment.txid());
+        store
+            .store(
+                pending.id,
+                core_round(CoreChangeSet {
+                    records: vec![rival],
+                    ..CoreChangeSet::default()
+                }),
+            )
+            .unwrap();
+        drop(store);
+        let chain = Chain::default();
+        assert!(chain.open_store_only(&pending.paths).await.is_err());
+        assert!(!chain.store_open());
+        assert!(chain.manager().await.is_err());
+        let conn = rusqlite::Connection::open(&pending.paths.store).unwrap();
+        assert_eq!(
+            conn.execute(
+                "DELETE FROM core_transactions WHERE wallet_id = ?1 AND txid = ?2",
+                rusqlite::params![pending.id.as_slice(), AsRef::<[u8]>::as_ref(&id)],
+            )
+            .unwrap(),
+            1
+        );
+        drop(conn);
+        assert!(chain.open_store_only(&pending.paths).await.is_ok());
+        let wallet = chain.wallet(&pending.id).await.expect("restored wallet");
+        let session = Session { chain, wallet };
+        session.observe(&pending.parent, 1).await;
+        pending.check_selection(&session, "repaired claims").await;
+        session.close().await;
+        pending.check_disk(None);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn equal_totals_with_a_stale_balance_bucket_prevent_publication() {
+        let dir = Directory::new("stale-bucket");
+        let pending = Pending::prepare(&dir).await;
+        let chain = Chain::default();
+        chain
+            .mismatch_next_balance
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let error = chain.open_store_only(&pending.paths).await.unwrap_err();
+        assert!(error == "Inconsistent restored wallet balance");
+        assert!(!chain.store_open());
+        assert!(chain.manager().await.is_err());
+        pending.check_disk(None);
+
+        // The rejected private manager must have released the database.
+        assert!(chain.open_store_only(&pending.paths).await.is_ok());
+        let wallet = chain.wallet(&pending.id).await.expect("clean retry");
+        let session = Session { chain, wallet };
+        session
+            .check_opening_balance(VALUE + pending.change_output().1)
+            .await;
+        pending
+            .check_selection(&session, "retry after mirror mismatch")
+            .await;
+        session.close().await;
+        pending.check_disk(None);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn restored_balance_mirror_excludes_the_spent_parent_and_keeps_one_change() {
+        let dir = Directory::new("mirror");
+        let pending = Pending::prepare(&dir).await;
+        let expected = VALUE + pending.change_output().1;
+        // Model the stale positive credit left on disk by a previous version.
+        // Without it the initial SQLite balance is already correct and this
+        // test would miss a failure to refresh the balance before publication.
+        let output = pending.parent.txdata[0].output[0].clone();
+        let address = Address::from_script(&output.script_pubkey, Network::Testnet).unwrap();
+        let coin = key_wallet::Utxo::new(pending.occupied, output, address, 1, false);
+        let db = &pending.paths.store;
+        pending
+            .store()
+            .store(pending.id, core_round(funded(&[&coin], &[])))
+            .unwrap();
+        assert!(
+            outpoints(db, &pending.id, false)
+                .unwrap()
+                .contains(&pending.occupied)
+        );
+
+        for _ in 0..2 {
+            let session = pending.reopen().await;
+            session.check_opening_balance(expected).await;
+            session.observe(&pending.parent, 1).await;
+            let balance = session.wallet.state().await.core_wallet.balance();
+            assert_eq!(balance.total(), expected);
+            pending.check_selection(&session, "stale credit").await;
+            session.close().await;
+            let history = chain::stored_history(db, &pending.id).unwrap();
+            assert_eq!(history.len(), 2);
+            assert!(history.iter().any(|r| r.transaction == pending.payment));
+        }
+    }
 }

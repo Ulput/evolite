@@ -3,7 +3,30 @@ use evolite_api::Snapshot;
 pub mod mixing;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ContactFixture {
+    Mixed,
+    Private,
+    Legacy,
+    LegacyBlocked,
+    Adopted,
+    Unsupported,
+    Disconnected,
+    Unfunded,
+    Restoring,
+    RestoreFailed,
+    Unread,
+    Unsaved,
+    MissingKeys,
+    Mismatch,
+    Network,
+    Unresolved,
+    Pending,
+    Channels,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
+    Contacts(ContactFixture),
     Budget(&'static str),
     CollateralCoins,
     SharedExit,
@@ -71,6 +94,10 @@ impl Scenario {
         use super::{VaultState, demo_wallet, demo_wallets, synced};
         let now = self.frozen_now.unwrap_or(now);
         let mut snapshot = Snapshot {
+            private_contacts: evolite_api::PrivateContacts {
+                channel: evolite_api::ContactsChannel::Public,
+                ..Default::default()
+            },
             network: evolite_common::network::current(),
             core_budget: Default::default(),
             sync: synced(),
@@ -115,6 +142,7 @@ impl Scenario {
         }
         for &state in self.state {
             match state {
+                State::Contacts(fixture) => super::contacts::configure(snapshot, fixture, now),
                 State::Budget(preset) => budget_state(snapshot, preset),
                 State::CollateralCoins => {
                     if let Some(wallet) = snapshot.wallet.as_mut() {

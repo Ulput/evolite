@@ -248,6 +248,47 @@ mod tests {
         );
     }
 
+    #[test]
+    fn capture_failure_retry() {
+        // The transition lives inline in App::end_frame. Keep this simulation tied to it.
+        let compact = |s: &str| s.split_whitespace().collect::<String>();
+        let transition = "
+            let hide = crate::capture::take();
+            if hide != self.capture_hidden && (crate::capture::apply(frame, hide) || !hide) {
+                self.capture_hidden = hide;
+            }";
+        assert!(
+            compact(include_str!("app/frame.rs")).contains(&compact(transition)),
+            "review the simulation when the frame transition changes"
+        );
+
+        // A kittest frame has no window handle, so the first attempt really fails without
+        // touching the desktop. Simulate the system accepting subsequent requests.
+        let frame = eframe::Frame::_new_kittest();
+        let mut hidden = false;
+        let mut attempts = Vec::new();
+        let mut try_apply = |hide| {
+            attempts.push(hide);
+            attempts.len() > 1 || apply(&frame, hide)
+        };
+        let mut end_frame = || {
+            let hide = take();
+            if hide != hidden && (try_apply(hide) || !hide) {
+                hidden = hide;
+            }
+            hidden
+        };
+
+        keep_out();
+        assert!(!end_frame(), "a refusal must not count as protection");
+        keep_out();
+        assert!(end_frame(), "the next protected frame must retry");
+        keep_out();
+        assert!(end_frame(), "protection stays on without another call");
+        assert!(!end_frame(), "the first ordinary frame restores capture");
+        assert_eq!(attempts, [true, true, false]);
+    }
+
     /// A phrase screen drawn on another thread (an app test beside this one) neither asks
     /// for this thread's frame nor takes its request away.
     #[test]

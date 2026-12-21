@@ -336,6 +336,9 @@ pub fn group_thousands(n: i64) -> String {
 /// Where a line's money was, for its row and card (A3): «Mixed» for a payment from
 /// mixed coins and for mixing itself, else its chain.
 pub fn source(act: &Activity) -> &'static str {
+    if private_contact(act) {
+        return tr!("Private pool");
+    }
     use evolite_api::layer::{CORE, MIXED};
     if act.chain == Chain::Core && act.layers & MIXED != 0 && act.layers & CORE == 0 {
         tr!("Mixed")
@@ -344,14 +347,26 @@ pub fn source(act: &Activity) -> &'static str {
     }
 }
 
-/// The words before the time in a line's row: what a mixing line did (designer, H1), else its
-/// [`source`].
 /// What it cost is not known: a Platform write found only on the network.
 pub fn cost_unknown(act: &Activity) -> bool {
     act.detail.as_ref().is_some_and(|d| d.cost_unknown)
 }
 
+/// The journal marks each direction independently, including mixed pairs.
+pub fn private_contact(act: &Activity) -> bool {
+    act.layers == evolite_api::layer::POOL
+        && matches!(
+            act.kind,
+            ActivityKind::ContactRequest { .. } | ActivityKind::ContactRequestIn { .. }
+        )
+}
+
+/// The words before the time in a line's row: what a mixing line did (designer, H1), else its
+/// [`source`].
 pub fn row_place(act: &Activity) -> String {
+    if private_contact(act) {
+        return source(act).into();
+    }
     // (R-15, AC-A15): «Platform · series · done 2 of 3», with refusals «done 2 ·
     // refused 1»; its cost not known said after it.
     if let ActivityKind::NftSeries {
@@ -514,7 +529,7 @@ fn hidden_token_amount(amount: &str) -> String {
 /// word to «Hide amounts», so a hidden row reads «••••», not half a name.
 pub fn row_amount(act: &Activity) -> String {
     // Unknown is no amount; a dash, not mirrored, as a token line without one.
-    if cost_unknown(act) {
+    if private_contact(act) || cost_unknown(act) {
         return "—".into();
     }
     match &act.kind {
@@ -662,6 +677,29 @@ pub fn activity_title_in(a: &Activity, book: &[SavedAddress]) -> String {
     reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub fn activity_title(a: &Activity) -> String {
+    if private_contact(a) {
+        match &a.kind {
+            ActivityKind::ContactRequest {
+                to,
+                accepting: true,
+                ..
+            } => return format!(tr!("You replied privately to {to}"), to = to),
+            ActivityKind::ContactRequest { to, .. } => {
+                return format!(tr!("Private contact request to {to}"), to = to);
+            }
+            ActivityKind::ContactRequestIn {
+                from,
+                state: RequestState::TheyAccepted,
+                ..
+            } => {
+                return format!(tr!("{from} replied privately to you"), from = from);
+            }
+            ActivityKind::ContactRequestIn { from, .. } => {
+                return format!(tr!("Private contact request from {from}"), from = from);
+            }
+            _ => {}
+        }
+    }
     if a.is_masternode_withdrawal() {
         return tr!("Masternode withdrawal").into();
     }
@@ -1231,6 +1269,9 @@ pub fn activity_for(a: &Activity) -> Option<String> {
 }
 
 pub fn activity_icon(a: &Activity) -> &'static str {
+    if private_contact(a) {
+        return "key";
+    }
     match &a.kind {
         ActivityKind::MasternodeReward { .. } => "masternode",
         ActivityKind::Received { .. }
@@ -1488,6 +1529,7 @@ pub fn error_text(e: &CoreError) -> String {
             tr!("this identity's keys were changed in another app or on another device — try again")
                 .into()
         }
+        CoreError::PrivateContact(error) => crate::screens::contacts::private_error(*error),
         CoreError::NotSynced => tr!("wait for the sync to finish").into(),
         CoreError::CollateralResolving => tr!("Checking collateral…").into(),
         CoreError::BadLink => tr!("this is not an app link evolite knows").into(),

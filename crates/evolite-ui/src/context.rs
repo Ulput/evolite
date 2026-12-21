@@ -29,6 +29,7 @@ pub struct Ctx<'a> {
     top_up: bool,
     /// П2: «Add a name» asked from Contacts.
     add_name: bool,
+    add_contact: Option<String>,
     /// The keys screen asked for with «Add the missing keys» open.
     add_missing_keys: bool,
     /// The identities whose missing keys' warning got «Not now» (the wallet's
@@ -109,6 +110,7 @@ impl<'a> Ctx<'a> {
             pay: None,
             top_up: false,
             add_name: false,
+            add_contact: None,
             add_missing_keys: false,
             keys_not_now: Default::default(),
             keys_not_now_chosen: None,
@@ -280,6 +282,16 @@ impl<'a> Ctx<'a> {
     pub fn add_name(&mut self) {
         self.add_name = true;
         self.go(Screen::Identity);
+    }
+
+    /// Use the same confirmation, source of payment and readiness checks as Contacts.
+    pub fn add_contact(&mut self, name: String) {
+        self.add_contact = Some(name);
+        self.go(Screen::Contacts);
+    }
+
+    pub fn take_add_contact(&mut self) -> Option<String> {
+        self.add_contact.take()
     }
 
     /// Whether [`Self::add_name`] was asked this frame.

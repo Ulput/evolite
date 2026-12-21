@@ -285,11 +285,6 @@ pub fn create_identity(
     let too_much = matches!(short, Some(Some(Some(_))));
 
     let cols = Columns::of(ui.available_width());
-    let shown_name = if label.is_empty() {
-        tr!("name").to_string()
-    } else {
-        format!("@{label}")
-    };
     // While the core works: the steps it has done, and the one it is on.
     let current = form.step.filter(|_| form.waiting());
     let ask = password_asked(cx.snap) && !form.waiting();
@@ -325,16 +320,17 @@ pub fn create_identity(
         ready,
         for_claim: sums.for_claim,
     };
+    let claim_detail = sums.claim_fund.map(|fund| {
+        format!(
+            tr!("You claim {name} right after (fund {fund})"),
+            name = crate::i18n::own(&format!("@{label}")),
+            fund = crate::text::hidden_or(dash(fund))
+        )
+    });
     let steps = Steps {
         locked: lock.unwrap_or(0),
         current,
-        claim_fund: sums.claim_fund,
-        // The name's step, when there may be none (frame 4): said as optional.
-        name: if nameless {
-            None
-        } else {
-            Some(shown_name.clone())
-        },
+        name: name_step(&name_now, claim_detail),
     };
     if page_body(ui, a, cx, form, &facts, &steps, (banner, cols)) {
         form.pool.core = false;
@@ -348,7 +344,7 @@ pub fn create_identity(
         } else {
             format!(
                 tr!("Creation of the identity {}"),
-                crate::i18n::own(&shown_name)
+                crate::i18n::own(&format!("@{label}"))
             )
         };
         if creating_steps(ui, a, &title, &steps) {
@@ -933,14 +929,32 @@ pub(super) fn created_answer(ui: &mut Ui, a: &mut Assets, form: &CreateIdentityF
     crate::components::answer_notice(ui, a, form.result.as_ref(), tr!("Identity made."), said);
 }
 
-/// The four steps of «What happens» (frame 4) and of the steps over the form (frame 8): what
-/// is locked, the step the core is on, and the name's step (`None`: no name, so optional).
+/// Only an omitted optional name skips registration. A required name may still be blank.
+fn name_step(name: &pool::NameNow, claim_detail: Option<String>) -> (String, String) {
+    if name.nameless {
+        return (
+            tr!("Name, if given").to_string(),
+            tr!("without a name this step is skipped").to_string(),
+        );
+    }
+    let label = name.claim.unwrap_or(name.label);
+    let title = if label.is_empty() {
+        tr!("Name").to_string()
+    } else {
+        let shown_name = format!("@{label}");
+        format!(tr!("Name {shown_name}"), shown_name = shown_name)
+    };
+    (
+        title,
+        claim_detail.unwrap_or_else(|| tr!("written to DPNS").to_string()),
+    )
+}
+
+/// The four steps of «What happens» (frame 4) and of the steps over the form (frame 8).
 pub(super) struct Steps {
     pub(super) locked: Duffs,
     pub(super) current: Option<usize>,
-    pub(super) name: Option<String>,
-    /// A contested name: not written in this run, claimed right after with this fund.
-    pub(super) claim_fund: Option<Duffs>,
+    pub(super) name: (String, String),
 }
 
 impl Steps {
@@ -974,25 +988,8 @@ impl Steps {
             tr!("DIP-13 keys from your phrase"),
             state(3),
         );
-        let (name_step, name_detail) = match &self.name {
-            None => (
-                tr!("Name, if given").to_string(),
-                tr!("without a name this step is skipped").to_string(),
-            ),
-            // The name typed, in the person's words: no «preorder + domain».
-            Some(shown_name) => (
-                format!(tr!("Name {shown_name}"), shown_name = shown_name),
-                match self.claim_fund {
-                    Some(fund) => format!(
-                        tr!("You claim {name} right after (fund {fund})"),
-                        name = crate::i18n::own(shown_name),
-                        fund = crate::text::hidden_or(dash(fund))
-                    ),
-                    None => tr!("written to DPNS").to_string(),
-                },
-            ),
-        };
-        numbered_step_at(ui, a, 4, &name_step, &name_detail, state(4));
+        let (title, detail) = &self.name;
+        numbered_step_at(ui, a, 4, title, detail, state(4));
         divider(ui, &p);
         ui.add(
             crate::components::muted_para(&p, tr!("If the connection drops after step 1, the money is not lost: evolite shows “Continue” here and finishes from the same place."), 12.0)
@@ -1336,6 +1333,35 @@ impl crate::screen_state::ScreenState for CreateIdentityForm {
 mod tests {
     use super::{CardAmount, CreateIdentityForm, short_of};
     use evolite_api::CoreError;
+
+    #[test]
+    fn name_step_only_shows_a_name_when_entered() {
+        use crate::i18n::{Lang, t_in};
+
+        for (label, nameless, en, ru) in [
+            ("", false, "Name", "Имя"),
+            ("alice", false, "Name @alice", "Имя @alice"),
+            ("", true, "Name, if given", "Имя — если указано"),
+        ] {
+            let name = super::pool::NameNow {
+                label,
+                check: &None,
+                nameless,
+                claim: None,
+            };
+            let (title, detail) = super::name_step(&name, None);
+            assert_eq!(t_in(Lang::En, &title), en);
+            assert_eq!(t_in(Lang::Ru, &title), ru);
+            assert_eq!(
+                t_in(Lang::Ru, &detail),
+                if nameless {
+                    "без имени этот шаг пропускается"
+                } else {
+                    "запишется в DPNS"
+                }
+            );
+        }
+    }
 
     /// (Frames 9, 10;): Core checked now says how much is missing; a balance
     /// of an earlier check, or none, says nothing of the kind and spends nothing.

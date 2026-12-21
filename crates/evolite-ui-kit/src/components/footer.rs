@@ -6,7 +6,8 @@
 //! takes a key.
 
 use super::{
-    Assets, ButtonKind, button, button_row, button_row_destructive, button_row_spend, primary_if,
+    Assets, ButtonKind, button_enabled, button_row, button_row_destructive, button_row_spend,
+    primary_if,
 };
 use egui::Ui;
 
@@ -51,6 +52,7 @@ pub struct DialogFooter<'a> {
     action: &'a str,
     busy: Option<&'a str>,
     ready: bool,
+    cancel_enabled: bool,
     entered: bool,
     keys: Keys,
 }
@@ -63,6 +65,7 @@ impl<'a> DialogFooter<'a> {
             action,
             busy: None,
             ready: true,
+            cancel_enabled: true,
             entered: false,
             keys: Keys::Ordinary,
         }
@@ -86,6 +89,12 @@ impl<'a> DialogFooter<'a> {
         self
     }
 
+    /// A proof already handed to the core cannot be cancelled by closing its dialog.
+    pub fn cancel_enabled(mut self, enabled: bool) -> Self {
+        self.cancel_enabled = enabled;
+        self
+    }
+
     /// While `busy`, the action reads `label` («Sending…») and cannot be pressed.
     pub fn busy(mut self, busy: bool, label: &'a str) -> Self {
         self.busy = busy.then_some(label);
@@ -102,7 +111,15 @@ impl<'a> DialogFooter<'a> {
     pub fn show(self, ui: &mut Ui, a: &mut Assets) -> Pressed {
         let row = |ui: &mut Ui| {
             // Both are drawn every frame, whatever is pressed: the row keeps its width.
-            let cancel = button(ui, a, self.cancel, ButtonKind::Ghost, None).clicked();
+            let cancel = button_enabled(
+                ui,
+                a,
+                self.cancel,
+                ButtonKind::Ghost,
+                None,
+                self.cancel_enabled,
+            )
+            .clicked();
             let enabled = self.ready && self.busy.is_none();
             let label = self.busy.unwrap_or(self.action);
             let clicked = primary_if(ui, a, label, enabled).clicked();

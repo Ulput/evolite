@@ -4,6 +4,85 @@
 
 use super::*;
 
+/// Both controls have the same accessible name. Pick the header and the tile by height
+/// on the screen, independently of the order in which the tree lists them.
+fn unshield_entry(kit: &Kit, tile: bool) -> egui_kittest::Node<'_> {
+    let mut entries: Vec<_> = kit
+        .query_all_by_role_and_label(Role::Button, "Unshield")
+        .collect();
+    assert_eq!(entries.len(), 2, "the header button and the tile");
+    entries.sort_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
+    assert!(entries[0].rect().bottom() < entries[1].rect().top());
+    entries.remove(usize::from(tile))
+}
+
+fn check_unshield_entries(balance: i64, keyboard: bool) {
+    for tile in [false, true] {
+        let (_turn, mut kit) = demo_app("shielded", "en");
+        let entry = if tile { "tile" } else { "header" };
+        let now = chrono::Local::now().timestamp();
+        let connected = |w: &mut evolite_api::Wallet| {
+            w.pool.address = Some("tdash1zexample".into());
+            w.pool.checked_at = Some(now);
+            w.balances.shielded = balance;
+        };
+        // Focus the enabled control first. Even if the balance then drops to zero,
+        // Enter must not open the form through the old focus.
+        if keyboard {
+            with_wallet(&mut kit, |w| {
+                connected(w);
+                w.balances.shielded = 1;
+            });
+            unshield_entry(&kit, tile).focus();
+            kit.run_steps(2);
+            assert!(
+                unshield_entry(&kit, tile).accesskit_node().is_focused(),
+                "{entry}"
+            );
+        }
+        with_wallet(&mut kit, connected);
+        assert!(!kit.state().pool.unshielding);
+        let control = unshield_entry(&kit, tile);
+        let disabled = control.accesskit_node().is_disabled();
+        if keyboard {
+            kit.key_press(Key::Enter);
+        } else {
+            control.click();
+        }
+        draw_edited(&mut kit, 3, |app| {
+            connected(wallet(app.snapshot.as_mut().expect("the demo snapshot")));
+        });
+        assert_eq!(kit.state().core.spend_dispatches.get(), 0, "{entry}");
+        assert_eq!(kit.state().pool.unshielding, balance > 0, "{entry}");
+        assert_eq!(
+            has_text(&kit, "Unshield from the pool"),
+            balance > 0,
+            "{entry}"
+        );
+        assert_eq!(disabled, balance == 0, "{entry}");
+    }
+}
+
+#[test]
+fn clicking_either_unshield_entry_with_an_empty_pool_keeps_the_form_closed() {
+    check_unshield_entries(0, false);
+}
+
+#[test]
+fn enter_on_either_unshield_entry_after_the_pool_empties_keeps_the_form_closed() {
+    check_unshield_entries(0, true);
+}
+
+#[test]
+fn clicking_either_unshield_entry_with_one_duff_opens_the_form() {
+    check_unshield_entries(1, false);
+}
+
+#[test]
+fn enter_on_either_unshield_entry_with_one_duff_opens_the_form() {
+    check_unshield_entries(1, true);
+}
+
 /// Q16: the dialog opens on «To your Core balance», with «Arrives on Core in a few minutes»;
 /// at the simple level there is no Platform address to unshield to.
 #[test]

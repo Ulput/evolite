@@ -216,7 +216,7 @@ fn every_site_guards_before_its_write_and_keeps_what_it_did_not_see() {
     );
 
     let dashpay = include_str!("../ops/dashpay.rs");
-    let contact = body(dashpay, "fn add_contact(");
+    let contact = body(dashpay, "async fn send(self, action: ContactAction");
     before(
         contact,
         "unclear.requests_on_their_way(&me)",
@@ -229,10 +229,9 @@ fn every_site_guards_before_its_write_and_keeps_what_it_did_not_see() {
         "contact_not_seen(",
         "(6) contact kept",
     );
-    let accept = body(dashpay, "fn contact_job(");
     before(
-        accept,
-        "unclear.requests_on_their_way(&mine)",
+        contact,
+        "unclear.requests_on_their_way(&me)",
         ".accept_contact(",
         "(6) accept",
     );

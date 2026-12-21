@@ -800,8 +800,7 @@ fn mixed_steps_card(
         super::Steps {
             locked,
             current: form.waiting().then_some(form.step.unwrap_or(1)),
-            name: (!name.nameless).then(|| format!("@{}", name.claim.unwrap_or(name.label))),
-            claim_fund: None,
+            name: super::name_step(name, None),
         }
         .draw(ui, a);
     });
@@ -853,27 +852,11 @@ fn steps_card(ui: &mut Ui, a: &mut Assets, form: &CreateIdentityForm, width: f32
             tr!("Platform checks the proof and makes the identity: usually one to two minutes."),
             state(2),
         );
-        let (step, detail) = match (name.claim, name.nameless) {
-            (Some(label), _) => (
-                format!(tr!("Name {shown_name}"), shown_name = format!("@{label}")),
-                tr!("You claim it right after, on Identity").to_string(),
-            ),
-            (None, true) => (
-                tr!("Name, if given").to_string(),
-                tr!("without a name this step is skipped").to_string(),
-            ),
-            (None, false) => (
-                format!(
-                    tr!("Name {shown_name}"),
-                    shown_name = if name.label.is_empty() {
-                        tr!("name").to_string()
-                    } else {
-                        format!("@{}", name.label)
-                    }
-                ),
-                tr!("written to DPNS").to_string(),
-            ),
-        };
+        let (step, detail) = super::name_step(
+            name,
+            name.claim
+                .map(|_| tr!("You claim it right after, on Identity").to_string()),
+        );
         numbered_step_at(ui, a, 3, &step, &detail, state(3));
     });
 }

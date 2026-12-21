@@ -104,9 +104,10 @@ pub struct SendForm {
     pub reveal_result: bool,
     /// "Add to contacts" from here went to the core, no answer yet; then its answer.
     pub contact_result: Option<Result<(), CoreError>>,
+    pub(crate) reviewed_contact: Option<evolite_api::ContactTerms>,
     /// "Password for every payment" for that request: it spends credits too.
     /// «Add to contacts»: its password, sent once, its own answer only.
-    pub contact_flow: crate::components::spend_flow::SpendFlow<()>,
+    pub contact_flow: crate::components::spend_flow::SpendFlow<Option<evolite_api::ContactTerms>>,
     /// The recipient whose Core address the core was asked for (the last look before
     /// signing), and its answer: the address the payment will go to.
     pub previewed: String,
@@ -188,7 +189,13 @@ impl SendForm {
 
     /// `next` in place of this form. Payments still with the network stay counted: the form
     /// goes on saying that their answer is coming (and about which kind of payment).
-    pub fn replace(&mut self, next: SendForm) {
+    pub fn replace(&mut self, mut next: SendForm) {
+        // Keep the ask and signed pair, never the closed confirmation or its password.
+        if self.contact_flow.waiting() {
+            next.reviewed_contact = None;
+            self.contact_flow.password.forget();
+            std::mem::swap(&mut self.contact_flow, &mut next.contact_flow);
+        }
         let waiting = self.waiting;
         let last_payment = self.last_payment;
         let last_answered = self.last_answered;
@@ -226,12 +233,34 @@ impl SendForm {
     }
 
     pub fn on_contact_done(&mut self, ask: Option<u64>, result: &Result<(), CoreError>) {
+        // While waiting only the original form retains its reviewed pair. A replacement
+        // cannot review another request until this one has received its own answer.
+        let original = self.reviewed_contact.is_some()
+            && self.contact_flow.signed() == Some(&self.reviewed_contact);
         if !self.contact_flow.on_done(ask, result) {
             return;
         }
+        if !original {
+            // The old confirmation was already closed. Contacts owns the public
+            // wait for its signed identity even when the answer is unclear.
+            self.contact_flow.forget();
+            return;
+        }
         let _ = self.contact_flow.take_result();
-        self.contact_result = Some(result.clone());
-        if result.is_ok() {
+        // The shared pair timer owns this notice, including its expiry. The
+        // recipient in this form may no longer be the one that was submitted.
+        self.contact_result = match result {
+            Err(CoreError::PrivateContact(evolite_api::PrivateContactError::PublicPending)) => None,
+            _ => Some(result.clone()),
+        };
+        if result.is_ok()
+            || matches!(
+                result,
+                Err(CoreError::PrivateContact(
+                    evolite_api::PrivateContactError::Changed
+                ))
+            )
+        {
             // Asked again: the answer now says where the name stands among the contacts.
             self.asked.clear();
         }
@@ -645,6 +674,7 @@ impl Default for SendForm {
             refocus_password: false,
             reveal_result: false,
             contact_result: None,
+            reviewed_contact: None,
             contact_flow: Default::default(),
             previewed: String::new(),
             preview: None,
@@ -673,7 +703,13 @@ impl Default for SendForm {
     }
 }
 
-pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
+pub fn send(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut SendForm,
+    contacts: &mut super::contacts::ContactsState,
+) {
     // "A password for every payment": the core keeps it for the wallet.
     let ask_password = crate::components::password_asked(cx.snap);
     // A refusal has just come: its line under the buttons is brought into view, once.
@@ -772,6 +808,7 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
             .and_then(|q| q.as_ref().ok()),
     );
     let mut view = FormView::of(cx, form, &all, typed, ask_password, reveal);
+    view.check_contact_request(ui, contacts);
     // «+ Recipient» from Core with the advanced features on; the rows' totals.
     view.many_allowed = many::allowed(cx, view.source.source) && !view.fund_own;
     if !view.many_allowed && form.many.is_some() && form.waiting == 0 {
@@ -825,6 +862,9 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
     }
     if let Some(amount) = asked.fund {
         cx.fund_address(amount);
+    }
+    if let Some(name) = asked.add_contact {
+        cx.add_contact(name);
     }
     if asked.open_contacts {
         cx.go(super::Screen::Contacts);
@@ -890,7 +930,11 @@ impl crate::screen_state::ScreenState for SendForm {
 
     fn forget(&mut self, why: crate::screen_state::Why) {
         match why {
-            crate::screen_state::Why::IdentitySwitch => self.contact_flow.forget(),
+            crate::screen_state::Why::IdentitySwitch => {
+                self.reviewed_contact = None;
+                self.contact_result = None;
+                self.contact_flow.forget();
+            }
             _ => self.on_lock(),
         }
     }

@@ -204,6 +204,7 @@ fn offline_command(command: &Command) -> bool {
             | Command::StartFileOver { .. }
             | Command::ChooseIdentity { .. }
             | Command::ReadIdentityKeys { .. }
+            | Command::RefreshContacts
             | Command::ReadAllCredits
             // Stage 4.1: the tokens the training network seeds answer these from the same
             // probes the real reads make, so the list, the add dialog and its facts work.

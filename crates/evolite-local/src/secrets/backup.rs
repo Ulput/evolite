@@ -238,6 +238,11 @@ pub const FOLDER_FILES: &[(&str, bool, &str)] = &[
     ("platform-wallet.db", false, "a cache of the network"),
     ("shielded-pool.db", false, "a cache of the network"),
     (
+        "private-contacts.json",
+        false,
+        "scan positions and private contact addresses are read again from the network",
+    ),
+    (
         "pool-payouts.json",
         false,
         "what the network proved of each payout, read again on another copy",

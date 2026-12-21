@@ -17,7 +17,7 @@ use evolite_api::tokens::{
     FrozenAnswer, FrozenCheck, IssuerAction, IssuerOp, NamesProblem, Right, SettingChange,
     SettingField, SettingView, Taker, TokenName, TokenPage, TokenRow, names_problem,
 };
-use evolite_api::{Command, CoreError, Spend};
+use evolite_api::{Command, CoreError, ResolvedName, Spend};
 
 mod issuer_window;
 pub(super) use issuer_window::issuer_dialog;
@@ -208,6 +208,168 @@ pub enum SettingEdit {
     Admins,
 }
 
+/// Only a checked identity can enter an operation. Keep the exact input too, so even
+/// an edit that leaves the same DPNS label invalidates the review.
+struct Recipient {
+    input: String,
+    check: RecipientCheck,
+}
+
+enum RecipientCheck {
+    Unchecked,
+    Checking,
+    Checked { name: Option<String>, id: String },
+    Failed(CoreError),
+}
+
+/// The core may still reply after the wallet locks or switches. Keep only
+/// in-flight counts keyed by a per-map randomized hash, never the names or IDs.
+/// A checked recipient still requires the exact input in the active form.
+#[derive(Default)]
+pub(super) struct NameLookups(std::collections::HashMap<u64, NameLookup>);
+
+impl NameLookups {
+    fn key(&self, name: &str) -> u64 {
+        use std::hash::BuildHasher;
+        self.0.hasher().hash_one(name)
+    }
+
+    fn get(&self, name: &str) -> Option<&NameLookup> {
+        self.0.get(&self.key(name))
+    }
+
+    fn reserve_issuer(&mut self, name: &str) {
+        self.0.insert(self.key(name), NameLookup::new(true));
+    }
+
+    fn sent(&mut self, name: &str) {
+        self.prune();
+        let key = self.key(name);
+        let lookup = self.0.entry(key).or_insert_with(|| NameLookup::new(false));
+        lookup.sent += 1;
+        lookup.last_sent = std::time::Instant::now();
+    }
+
+    fn prune(&mut self) {
+        self.0.retain(|_, lookup| !lookup.expired());
+    }
+
+    pub(super) fn forget_issuer(&mut self) {
+        self.prune();
+        for lookup in self.0.values_mut() {
+            lookup.issuer = false;
+        }
+    }
+
+    pub(super) fn issuer_answer(
+        &mut self,
+        name: &str,
+        result: &Result<ResolvedName, CoreError>,
+    ) -> bool {
+        let key = self.key(name);
+        let Some(lookup) = self.0.get_mut(&key) else {
+            return false;
+        };
+        if !lookup.finished(result) {
+            return false;
+        }
+        let unique = lookup.issuer && lookup.sent == 1 && !lookup.expired();
+        self.0.remove(&key);
+        unique
+    }
+}
+
+/// The core echoes only the name. A lookup can give one preliminary NotSynced,
+/// then a final answer (also NotSynced if the wait for sync timed out). If
+/// several screens asked at once, none of their answers proves which ask it was.
+struct NameLookup {
+    issuer: bool,
+    sent: usize,
+    replies: usize,
+    final_replies: usize,
+    last_sent: std::time::Instant,
+}
+
+impl NameLookup {
+    fn new(issuer: bool) -> Self {
+        Self {
+            issuer,
+            sent: 0,
+            replies: 0,
+            final_replies: 0,
+            last_sent: std::time::Instant::now(),
+        }
+    }
+
+    fn syncing(&self) -> bool {
+        self.issuer && self.replies > self.final_replies
+    }
+
+    fn expired(&self) -> bool {
+        // The core bounds the gate, name and profile reads at 600 + 60 + 20 s.
+        // Don't permanently block a retry if only a sync notice arrived.
+        self.last_sent.elapsed() >= std::time::Duration::from_secs(12 * 60)
+    }
+
+    fn finished(&mut self, result: &Result<ResolvedName, CoreError>) -> bool {
+        self.replies += 1;
+        if !matches!(result, Err(CoreError::NotSynced)) {
+            self.final_replies += 1;
+        }
+        self.final_replies == self.sent || self.replies == 2 * self.sent
+    }
+}
+
+impl TokensState {
+    /// Count all outgoing lookups that could answer an issuer's @name, including
+    /// ones already in flight when the window opens. Never retain completed names.
+    pub(crate) fn on_resolving(&mut self, name: &str) {
+        if !name.starts_with('@') {
+            return;
+        }
+        self.name_lookups.sent(name);
+    }
+
+    fn check_issuer_recipient(&mut self) -> Option<Command> {
+        let form = self.issuer.as_mut()?;
+        if self.name_lookups.get(form.who.trim()).is_some() {
+            return None;
+        }
+        let command = form.check_recipient()?;
+        if let Command::ResolveName { name } = &command {
+            self.name_lookups.reserve_issuer(name);
+        }
+        Some(command)
+    }
+}
+
+/// A typed identity is Base58 of exactly 32 bytes. Count the leading zero bytes
+/// separately: a length or alphabet check alone also accepts 31 and 33 bytes.
+fn identity_id(text: &str) -> bool {
+    const DIGITS: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    if !(32..=44).contains(&text.len()) {
+        return false;
+    }
+    let digits = text.trim_start_matches('1');
+    let zeros = text.len() - digits.len();
+    let mut bytes = [0u8; 32];
+    for digit in digits.bytes() {
+        let Some(value) = DIGITS.iter().position(|&d| d == digit) else {
+            return false;
+        };
+        let mut carry = value as u16;
+        for byte in &mut bytes {
+            carry += u16::from(*byte) * 58;
+            *byte = carry as u8;
+            carry >>= 8;
+        }
+        if carry != 0 {
+            return false;
+        }
+    }
+    zeros == bytes.iter().rev().take_while(|&&b| b == 0).count()
+}
+
 /// One issuer window: what is typed, the tick, the password and the core's answer.
 pub struct IssuerForm {
     pub token_id: String,
@@ -216,6 +378,7 @@ pub struct IssuerForm {
     /// Mint: to another identity (else to oneself).
     pub to_other: bool,
     pub who: String,
+    recipient: Option<Recipient>,
     pub understood: bool,
     /// Price: 0 not sold, 1 one price, 2 tiers; the tiers as typed («from count», «price each»).
     pub price_kind: usize,
@@ -240,6 +403,7 @@ impl IssuerForm {
             amount: String::new(),
             to_other: false,
             who: String::new(),
+            recipient: None,
             understood: false,
             price_kind: 1,
             tiers: vec![(String::new(), String::new())],
@@ -249,6 +413,91 @@ impl IssuerForm {
             names_read: false,
             flow: Default::default(),
             result: None,
+        }
+    }
+
+    /// Only a chosen identity needs a check. An empty destination setting explicitly
+    /// removes the destination, unlike a nonempty one that could not be checked.
+    fn recipient_input(&self, page: &TokenPage) -> Option<&str> {
+        let active = match self.window {
+            IssuerWindow::Mint => page.choose_destination && self.to_other,
+            IssuerWindow::Freeze => true,
+            IssuerWindow::Setting(SettingField::NewTokensTo, SettingEdit::Value) => {
+                !self.who.is_empty()
+            }
+            IssuerWindow::Setting(_, SettingEdit::Makers | SettingEdit::Admins) => self.choice == 2,
+            _ => false,
+        };
+        active.then_some(self.who.as_str())
+    }
+
+    fn sync_recipient(&mut self, page: &TokenPage) -> bool {
+        let input = self.recipient_input(page);
+        if input == self.recipient.as_ref().map(|r| r.input.as_str()) {
+            return false;
+        }
+        self.recipient = input.map(|input| Recipient {
+            input: input.to_owned(),
+            check: RecipientCheck::Unchecked,
+        });
+        self.flow.password.forget();
+        self.understood = false;
+        true
+    }
+
+    fn check_recipient(&mut self) -> Option<Command> {
+        let recipient = self.recipient.as_mut()?;
+        let to = recipient.input.trim();
+        recipient.check = if to.starts_with('@') {
+            if let Err(e) = evolite_core::dpns::label(to) {
+                RecipientCheck::Failed(e)
+            } else {
+                recipient.check = RecipientCheck::Checking;
+                return Some(Command::ResolveName { name: to.into() });
+            }
+        } else if identity_id(to) {
+            RecipientCheck::Checked {
+                name: None,
+                id: to.into(),
+            }
+        } else {
+            RecipientCheck::Failed(CoreError::BadAddress)
+        };
+        None
+    }
+
+    pub(super) fn on_resolved(&mut self, name: &str, result: &Result<ResolvedName, CoreError>) {
+        let Some(recipient) = &mut self.recipient else {
+            return;
+        };
+        if !matches!(recipient.check, RecipientCheck::Checking)
+            || recipient.input != self.who
+            || recipient.input.trim() != name
+        {
+            return;
+        }
+        recipient.check = match result {
+            Ok(found)
+                if evolite_core::dpns::label(name)
+                    .is_ok_and(|label| label.eq_ignore_ascii_case(&found.name))
+                    && !found.identity_id.is_empty()
+                    && !found.identity_id.starts_with('@') =>
+            {
+                RecipientCheck::Checked {
+                    name: Some(found.name.clone()),
+                    id: found.identity_id.clone(),
+                }
+            }
+            Ok(_) => RecipientCheck::Failed(CoreError::NameNotFound),
+            Err(e) => RecipientCheck::Failed(e.clone()),
+        };
+    }
+
+    fn checked_id(&self) -> Option<&str> {
+        let recipient = self.recipient.as_ref()?;
+        match &recipient.check {
+            RecipientCheck::Checked { id, .. } if recipient.input == self.who => Some(id),
+            _ => None,
         }
     }
 
@@ -1019,7 +1268,7 @@ fn op_typed(
     me: Option<&str>,
 ) -> Option<IssuerOp> {
     let amount = || state::typed(&form.amount, decimals).ok().filter(|a| *a > 0);
-    let who = || Some(form.who.trim().to_owned()).filter(|w| !w.is_empty());
+    let who = || form.checked_id().map(str::to_owned);
     Some(match &form.window {
         IssuerWindow::Mint => {
             let amount = amount()?;
@@ -1083,7 +1332,13 @@ fn op_typed(
                     Some(max)
                 })
             }
-            (SettingField::NewTokensTo, SettingEdit::Value) => SettingChange::NewTokensTo(who()),
+            (SettingField::NewTokensTo, SettingEdit::Value) => {
+                SettingChange::NewTokensTo(if form.who.is_empty() {
+                    None
+                } else {
+                    Some(who()?)
+                })
+            }
             (SettingField::ChooseDestination, SettingEdit::Value) => {
                 SettingChange::ChooseDestination(form.choice == 1)
             }
@@ -1206,6 +1461,19 @@ fn names_rows(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm) {
 mod tests {
     use super::*;
 
+    const DEST: &str = "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx";
+    const OTHER: &str = "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN";
+
+    fn resolved(name: &str, id: &str) -> Result<ResolvedName, CoreError> {
+        Ok(ResolvedName {
+            name: name.into(),
+            identity_id: id.into(),
+            display: None,
+            profile: None,
+            contact: None,
+        })
+    }
+
     fn page(choose: bool, to: Option<&str>, supply: u64, max: Option<u64>) -> TokenPage {
         TokenPage {
             token_id: "T".into(),
@@ -1265,7 +1533,7 @@ mod tests {
     /// and in who may change them; a real change is one.
     #[test]
     fn an_unchanged_setting_is_no_operation() {
-        let mut p = page(true, Some("Dest"), 0, Some(10_000));
+        let mut p = page(true, Some(DEST), 0, Some(10_000));
         p.settings = vec![SettingView {
             field: SettingField::MaxSupply,
             makers: Taker::ContractOwner,
@@ -1278,15 +1546,19 @@ mod tests {
         let setting = |field, edit, f: &dyn Fn(&mut IssuerForm)| {
             let mut form = IssuerForm::new("T", IssuerWindow::Setting(field, edit));
             f(&mut form);
+            if form.sync_recipient(&p) {
+                assert!(form.check_recipient().is_none());
+                assert_eq!(form.checked_id(), Some(form.who.as_str()));
+            }
             op_of(&form, 2, &p, None)
         };
         let v = SettingEdit::Value;
         // The limit: 100.00 is set.
         assert!(setting(SettingField::MaxSupply, v, &|f| f.amount = "100".into()).is_none());
         assert!(setting(SettingField::MaxSupply, v, &|f| f.amount = "200".into()).is_some());
-        // Where new tokens go: «Dest» is set.
-        assert!(setting(SettingField::NewTokensTo, v, &|f| f.who = "Dest".into()).is_none());
-        assert!(setting(SettingField::NewTokensTo, v, &|f| f.who = "Other".into()).is_some());
+        // Where new tokens go: DEST is set.
+        assert!(setting(SettingField::NewTokensTo, v, &|f| f.who = DEST.into()).is_none());
+        assert!(setting(SettingField::NewTokensTo, v, &|f| f.who = OTHER.into()).is_some());
         // The minter chooses: on now.
         assert!(setting(SettingField::ChooseDestination, v, &|f| f.choice = 1).is_none());
         assert!(setting(SettingField::ChooseDestination, v, &|f| f.choice = 0).is_some());
@@ -1302,7 +1574,7 @@ mod tests {
         assert!(
             setting(SettingField::MaxSupply, admins, &|f| {
                 f.choice = 2;
-                f.who = "Abc".into();
+                f.who = OTHER.into();
             })
             .is_some()
         );
@@ -1330,10 +1602,21 @@ mod tests {
             to(op_of(&mint("1", false), 2, &free, me)),
             Some(Some("Me111".into()))
         );
-        assert_eq!(
-            to(op_of(&mint("1", true), 2, &free, me)),
-            Some(Some("@bob".into()))
+        let mut other = mint("1", true);
+        assert_eq!(to(op_of(&other, 2, &free, me)), None);
+        other.sync_recipient(&free);
+        assert!(
+            matches!(other.check_recipient(), Some(Command::ResolveName { name }) if name == "@bob")
         );
+        assert_eq!(to(op_of(&other, 2, &free, me)), None);
+        other.on_resolved("@bob", &resolved("bob", DEST));
+        assert_eq!(to(op_of(&other, 2, &free, me)), Some(Some(DEST.into())));
+        other.to_other = false;
+        other.sync_recipient(&free);
+        assert_eq!(to(op_of(&other, 2, &free, me)), Some(Some("Me111".into())));
+        other.to_other = true;
+        other.sync_recipient(&free);
+        assert_eq!(to(op_of(&other, 2, &free, me)), None);
         let ruled = page(false, Some("Dest"), 0, None);
         assert_eq!(to(op_of(&mint("1", false), 2, &ruled, me)), Some(None));
         let nowhere = page(false, None, 0, None);
@@ -1361,12 +1644,290 @@ mod tests {
         assert_eq!(form.choice, 0);
         form.choose_taker(&Taker::ContractOwner);
         assert_eq!(form.choice, 1);
-        form.choose_taker(&Taker::Identity("Abc".into()));
-        assert_eq!((form.choice, form.who.as_str()), (2, "Abc"));
+        form.choose_taker(&Taker::Identity(DEST.into()));
+        assert_eq!((form.choice, form.who.as_str()), (2, DEST));
+        form.sync_recipient(&page(true, None, 0, None));
+        assert!(form.check_recipient().is_none());
         assert!(
             op_of(&form, 2, &page(true, None, 0, None), None).is_some_and(|op| !op.needs_tick()),
             "no tick but for «nobody»"
         );
+    }
+
+    /// The issuer queues a command, then App::send_commands records the dispatch.
+    fn dispatch_check(tokens: &mut TokensState) -> Option<String> {
+        let Command::ResolveName { name } = tokens.check_issuer_recipient()? else {
+            panic!("expected a name check");
+        };
+        tokens.on_resolving(&name);
+        Some(name)
+    }
+
+    #[test]
+    fn an_answer_shared_with_another_screen_never_selects_an_identity() {
+        let p = page(true, None, 0, None);
+        let mut tokens = TokensState::default();
+        let mut form = mint("1", true);
+        form.sync_recipient(&p);
+        tokens.issuer = Some(form);
+        // A lookup from another screen is still in flight when the issuer opens.
+        tokens.on_resolving("@bob");
+        tokens.on_resolved("@bob", &Err(CoreError::NotSynced));
+        assert!(dispatch_check(&mut tokens).is_none());
+        tokens.on_resolved("@bob", &resolved("bob", OTHER));
+        assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), None);
+        // A second screen also asks while our own check is pending. Neither
+        // answer can safely be attributed to this window, regardless of order.
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolving("@bob");
+        for id in [OTHER, DEST] {
+            tokens.on_resolved("@bob", &resolved("bob", id));
+            let form = tokens.issuer.as_ref().unwrap();
+            assert_eq!(form.checked_id(), None);
+            assert_eq!(op_of(form, 2, &p, None), None);
+        }
+        tokens.on_resolving("@bob");
+        tokens.on_resolved("@bob", &resolved("bob", OTHER));
+        assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), None);
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolved("@bob", &resolved("bob", DEST));
+        assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), Some(DEST));
+    }
+
+    #[test]
+    fn a_name_check_survives_the_sync_notice_but_not_a_final_refusal() {
+        let p = page(true, None, 0, None);
+        let mut tokens = TokensState::default();
+        let mut form = mint("1", true);
+        form.sync_recipient(&p);
+        tokens.issuer = Some(form);
+        let op = |t: &TokensState| op_of(t.issuer.as_ref().unwrap(), 2, &p, None);
+
+        for refusal in [CoreError::NameNotFound, CoreError::NotSynced] {
+            assert!(dispatch_check(&mut tokens).is_some());
+            tokens.on_resolved("@bob", &Err(CoreError::NotSynced));
+            assert!(dispatch_check(&mut tokens).is_none());
+            assert_eq!(op(&tokens), None);
+            tokens.on_resolved("@bob", &Err(refusal));
+            tokens.on_resolved("@bob", &resolved("bob", OTHER));
+            assert_eq!(op(&tokens), None);
+        }
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolved("@bob", &Err(CoreError::NotSynced));
+        tokens.on_resolved("@bob", &resolved("bob", DEST));
+        assert_eq!(
+            op(&tokens),
+            Some(IssuerOp::Mint {
+                to: Some(DEST.into()),
+                amount: 100
+            })
+        );
+    }
+
+    #[test]
+    fn forgetting_a_wallet_discards_the_form_and_waits_out_its_lookup() {
+        use crate::screen_state::{ScreenState, Why};
+        let p = page(true, None, 0, None);
+        let open = || {
+            let mut form = mint("1", true);
+            form.sync_recipient(&p);
+            Some(form)
+        };
+        for why in [Why::Lock, Why::IdentitySwitch, Why::WalletSwitch] {
+            for syncing in [false, true] {
+                let mut tokens = TokensState {
+                    issuer: open(),
+                    ..Default::default()
+                };
+                assert!(dispatch_check(&mut tokens).is_some());
+                if syncing {
+                    tokens.on_resolved("@bob", &Err(CoreError::NotSynced));
+                }
+                let old = tokens.issuer.as_mut().unwrap();
+                old.flow.password.type_in("synthetic");
+                old.understood = true;
+                tokens.forget(why);
+                assert!(tokens.issuer.is_none());
+                assert!(!tokens.name_lookups.get("@bob").unwrap().issuer);
+                tokens.issuer = open();
+                assert!(dispatch_check(&mut tokens).is_none());
+                tokens.on_resolved("@bob", &resolved("bob", OTHER));
+                let form = tokens.issuer.as_ref().unwrap();
+                assert!(!form.flow.password.ready(true));
+                assert!(!form.understood);
+                assert_eq!(form.checked_id(), None);
+                assert_eq!(op_of(form, 2, &p, None), None);
+                assert!(dispatch_check(&mut tokens).is_some());
+                assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), None);
+                tokens.on_resolved("@bob", &resolved("bob", DEST));
+                let form = tokens.issuer.as_ref().unwrap();
+                assert_eq!(form.checked_id(), Some(DEST));
+                assert_eq!(
+                    op_of(form, 2, &p, None),
+                    Some(IssuerOp::Mint {
+                        to: Some(DEST.into()),
+                        amount: 100,
+                    })
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reopening_after_a_sync_notice_does_not_inherit_the_old_answer() {
+        let p = page(true, None, 0, None);
+        let open = || {
+            let mut form = mint("1", true);
+            form.sync_recipient(&p);
+            Some(form)
+        };
+        let mut tokens = TokensState {
+            issuer: open(),
+            ..Default::default()
+        };
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolved("@bob", &Err(CoreError::NotSynced));
+        tokens.issuer = open();
+        assert!(dispatch_check(&mut tokens).is_none());
+        tokens.on_resolved("@bob", &resolved("bob", OTHER));
+        let form = tokens.issuer.as_ref().unwrap();
+        assert_eq!(form.checked_id(), None);
+        assert_eq!(op_of(form, 2, &p, None), None);
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolved("@bob", &resolved("bob", DEST));
+        assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), Some(DEST));
+    }
+
+    #[test]
+    fn returning_to_a_name_waits_out_the_old_lookup_before_a_fresh_check() {
+        let p = page(true, None, 0, None);
+        let mut tokens = TokensState {
+            issuer: Some(mint("1", true)),
+            ..Default::default()
+        };
+        let edit = |tokens: &mut TokensState, input: &str| {
+            let form = tokens.issuer.as_mut().unwrap();
+            form.who = input.into();
+            form.sync_recipient(&p);
+        };
+        edit(&mut tokens, "@bob");
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolved("@bob", &Err(CoreError::NotSynced));
+        edit(&mut tokens, "@alice");
+        assert!(dispatch_check(&mut tokens).is_some());
+        edit(&mut tokens, "@bob");
+        assert!(dispatch_check(&mut tokens).is_none());
+        tokens.on_resolved("@bob", &resolved("bob", OTHER));
+        tokens.on_resolved("@alice", &resolved("alice", OTHER));
+        assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), None);
+        assert!(dispatch_check(&mut tokens).is_some());
+        tokens.on_resolved("@bob", &resolved("bob", DEST));
+        assert_eq!(tokens.issuer.as_ref().unwrap().checked_id(), Some(DEST));
+    }
+
+    #[test]
+    fn a_freeze_accepts_only_the_answer_for_the_current_input() {
+        let p = page(true, None, 0, None);
+        let mut form = IssuerForm::new("T", IssuerWindow::Freeze);
+        form.who = "@alice".into();
+        form.sync_recipient(&p);
+        assert!(form.check_recipient().is_some());
+        form.who = " @Bob.dash ".into();
+        form.on_resolved("@alice", &resolved("alice", OTHER));
+        assert!(op_of(&form, 2, &p, None).is_none());
+        form.sync_recipient(&p);
+        assert!(
+            matches!(form.check_recipient(), Some(Command::ResolveName { name }) if name == "@Bob.dash")
+        );
+        form.on_resolved("@alice", &resolved("alice", OTHER));
+        assert!(op_of(&form, 2, &p, None).is_none());
+        form.on_resolved("@Bob.dash", &resolved("bob", DEST));
+        form.on_resolved("@Bob.dash", &resolved("bob", OTHER));
+        assert_eq!(
+            op_of(&form, 2, &p, None),
+            Some(IssuerOp::Freeze { who: DEST.into() })
+        );
+        form.who = "@alice".into();
+        assert!(op_of(&form, 2, &p, None).is_none());
+        form.sync_recipient(&p);
+        form.on_resolved("@alice", &resolved("alice", OTHER));
+        assert!(op_of(&form, 2, &p, None).is_none());
+    }
+
+    #[test]
+    fn an_unchecked_destination_never_clears_the_setting() {
+        let p = page(true, Some(DEST), 0, None);
+        let mut form = IssuerForm::new(
+            "T",
+            IssuerWindow::Setting(SettingField::NewTokensTo, SettingEdit::Value),
+        );
+        let operation = |form: &IssuerForm| op_of(form, 2, &p, None);
+        assert_eq!(
+            operation(&form),
+            Some(IssuerOp::Setting(SettingChange::NewTokensTo(None)))
+        );
+        for invalid in [
+            "alice",
+            "@a",
+            " ",
+            &DEST[1..],
+            &"z".repeat(44),
+            &"1".repeat(43),
+            &"O".repeat(44),
+        ] {
+            form.who = invalid.into();
+            form.sync_recipient(&p);
+            assert!(form.check_recipient().is_none());
+            assert_eq!(operation(&form), None, "{invalid}");
+        }
+        form.who = "@bob".into();
+        form.sync_recipient(&p);
+        assert!(form.check_recipient().is_some());
+        assert_eq!(operation(&form), None);
+        form.on_resolved("@bob", &Err(CoreError::NameNotFound));
+        assert_eq!(operation(&form), None);
+        assert!(form.check_recipient().is_some());
+        form.on_resolved("@bob", &resolved("bob", DEST));
+        assert_eq!(form.checked_id(), Some(DEST));
+        assert_eq!(operation(&form), None, "already set");
+        form.who = OTHER.into();
+        form.sync_recipient(&p);
+        assert_eq!(operation(&form), None);
+        assert!(form.check_recipient().is_none());
+        assert_eq!(
+            operation(&form),
+            Some(IssuerOp::Setting(SettingChange::NewTokensTo(Some(
+                OTHER.into()
+            ))))
+        );
+    }
+
+    #[test]
+    fn a_rule_is_handed_to_the_checked_identity() {
+        let p = page(true, None, 0, None);
+        let field = SettingField::MaxSupply;
+        let taker = Taker::Identity(DEST.into());
+        for (edit, change) in [
+            (
+                SettingEdit::Makers,
+                SettingChange::Makers(field, taker.clone()),
+            ),
+            (SettingEdit::Admins, SettingChange::Admins(field, taker)),
+        ] {
+            let mut form = IssuerForm::new("T", IssuerWindow::Setting(field, edit));
+            form.choice = 2;
+            form.who = "@bob".into();
+            form.sync_recipient(&p);
+            assert!(form.check_recipient().is_some());
+            assert!(op_of(&form, 2, &p, None).is_none());
+            form.on_resolved("@bob", &resolved("bob", DEST));
+            assert_eq!(op_of(&form, 2, &p, None), Some(IssuerOp::Setting(change)));
+            form.choice = 1;
+            form.sync_recipient(&p);
+            form.choice = 2;
+            form.sync_recipient(&p);
+            assert!(op_of(&form, 2, &p, None).is_none());
+        }
     }
 
     /// 2 Decimals, 0.0001 DASH a token — 100 000 credits a unit; 8 decimals, the

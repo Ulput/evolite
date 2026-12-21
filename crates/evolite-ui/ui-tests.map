@@ -134,6 +134,7 @@ test contact_resend     Contacts IdentityKeys
 test contact_search     Contacts
 test contacts_needs     Contacts Identity IdentityKeys
 test contacts_privacy   Contacts
+test private_contacts   Contacts Activity Send Identity Shielded
 test contested_names    Activity CreateIdentity Identity Overview
 test credit_demo       Activity Onboarding Overview Send Unlock
 test core_known         Activity CreateIdentity Identity Overview Settings Shielded

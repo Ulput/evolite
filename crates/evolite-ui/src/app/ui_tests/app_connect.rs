@@ -588,6 +588,54 @@ fn a_failed_read_says_which_and_opens_the_link_again() {
     assert!(kit.state().requests.refused.is_none());
 }
 
+/// A failed identity refresh leaves the link for another read. A late success from a
+/// cancelled read cannot open the consent dialog in its place.
+#[test]
+fn a_failed_identity_refresh_requires_a_fresh_request() {
+    let (_turn, mut kit) = demo_app("apps", "en");
+    let link = "dashpay://connect?v=2&n=t&r=AQ";
+    let failure = "Could not refresh the identity";
+
+    // Hold the first command so the demo's successful answer arrives after the failure.
+    let late = kit.state_mut().requests.read(link.into());
+    kit.run_steps(2);
+    button(&kit, "Cancel").click();
+    kit.run_steps(2);
+
+    // open_connect2 reports sign_in_identity errors as NotAvailable on the tagged read.
+    let requests = &mut kit.state_mut().requests;
+    requests.link = link.into();
+    let Command::OpenAppLink { ask: Some(ask), .. } = requests.read(link.into()) else {
+        panic!("expected a tagged link read");
+    };
+    requests.on_request(
+        Err(evolite_api::CoreError::NotAvailable(failure.into())),
+        Some(ask),
+    );
+    kit.run_steps(3);
+    let check_failure = |kit: &Kit| {
+        assert!(has_text(kit, failure));
+        assert!(enabled(kit, "Open"));
+        assert!(kit.query_all_by_role(Role::PasswordInput).next().is_none());
+        assert_eq!(on(kit, "Connect"), None);
+    };
+    check_failure(&kit);
+    kit.state().core.send(late);
+    super::dialog_scroll::finish_commands(&mut kit);
+    kit.run_steps(2);
+    check_failure(&kit);
+
+    button(&kit, "Open").click();
+    wait_for(&mut kit, "the fresh request", |kit| {
+        has_text(kit, "Connect an app")
+    });
+    kit.run_steps(3);
+    assert!(!has_text(&kit, failure));
+    assert_eq!(on(&kit, "Connect"), Some(false));
+    type_password(&mut kit, "any");
+    assert!(enabled(&kit, "Connect"));
+}
+
 /// The demo's renewal (`connect-renew`) is Yappr's — the limit chosen before, 0.015,
 /// less than the app asks (0.51): that is selected and said, and the renewal note tells what was
 /// spent of the connection's limit, not of its first key's budget.

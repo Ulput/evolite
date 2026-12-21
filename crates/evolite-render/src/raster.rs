@@ -64,7 +64,7 @@ fn delay_ms(frame: &image::Frame) -> u32 {
     }
 }
 
-/// All frames of an animation, stopping as soon as one limit is crossed.
+/// Decode only the requested frames, stopping as soon as one limit is crossed.
 fn animation<'a>(decoder: impl AnimationDecoder<'a>, limits: &Limits) -> Result<Art, RenderError> {
     let mut size = None;
     let mut frames = Vec::new();
@@ -84,9 +84,15 @@ fn animation<'a>(decoder: impl AnimationDecoder<'a>, limits: &Limits) -> Result<
             return Err(RenderError::Invalid("frames of different sizes"));
         }
         frames.push(f);
+        if limits.first_frame_only {
+            // Asking for another frame would decode it. Keep the delay to request the full pass.
+            break;
+        }
     }
     let (width, height) = size.ok_or(RenderError::Invalid("no frames"))?;
-    if let [only] = frames.as_mut_slice() {
+    if !limits.first_frame_only
+        && let [only] = frames.as_mut_slice()
+    {
         only.delay_ms = 0;
     }
     Ok(Art {
@@ -240,6 +246,74 @@ mod tests {
         assert_eq!(art.frames.len(), 3);
         assert!(art.frames.iter().all(|f| f.delay_ms == 70));
         assert_ne!(art.frames[0].rgba, art.frames[2].rgba);
+    }
+
+    #[test]
+    fn first_frame_only_stops_the_decoder_after_one_frame() {
+        struct Counted<'a>(&'a mut usize);
+
+        impl<'a> AnimationDecoder<'a> for Counted<'a> {
+            fn into_frames(self) -> image::Frames<'a> {
+                image::Frames::new(Box::new((0..3).map(move |_| {
+                    *self.0 += 1;
+                    Ok(image::Frame::new(RgbaImage::new(2, 1)))
+                })))
+            }
+        }
+
+        let mut reads = 0;
+        let mut limits = Limits {
+            first_frame_only: true,
+            max_total: 8,
+            ..Limits::default()
+        };
+        let preview = animation(Counted(&mut reads), &limits).unwrap();
+        assert_eq!(reads, 1);
+        assert_eq!(preview.frames.len(), 1);
+        assert_eq!(preview.frames[0].delay_ms, DEFAULT_FRAME_MS);
+
+        limits.max_total = 7;
+        assert_eq!(
+            animation(Counted(&mut reads), &limits),
+            Err(RenderError::Limit("decoded size"))
+        );
+        limits.first_frame_only = false;
+        limits.max_total = 24;
+        reads = 0;
+        let full = animation(Counted(&mut reads), &limits).unwrap();
+        assert_eq!(reads, 3);
+        assert_eq!(full.frames.len(), 3);
+    }
+
+    #[test]
+    fn first_frame_only_keeps_the_gif_delay_and_checks_limits() {
+        let bytes = gif(3);
+        let mut limits = Limits {
+            first_frame_only: true,
+            max_frames: 1,
+            max_side: 2,
+            ..Limits::default()
+        };
+        let preview = crate::render(&bytes, &limits).unwrap();
+        assert_eq!(
+            (preview.width, preview.height, preview.frames.len()),
+            (2, 2, 1)
+        );
+        assert_eq!(preview.frames[0].delay_ms, 70);
+        let still = crate::render(&gif(1), &Limits::default()).unwrap();
+        assert_eq!(still.frames[0].delay_ms, 0);
+
+        limits.max_frames = 0;
+        assert_eq!(
+            crate::render(&bytes, &limits),
+            Err(RenderError::Limit("frames"))
+        );
+        limits.max_frames = 1;
+        limits.max_source_side = 3;
+        assert_eq!(
+            crate::render(&bytes, &limits),
+            Err(RenderError::Limit("picture size"))
+        );
     }
 
     #[test]

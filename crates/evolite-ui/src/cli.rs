@@ -12,6 +12,47 @@ use crate::screens::onboarding::Onboarding;
 use evolite_api::TrainingReply;
 use std::path::PathBuf;
 
+const HELP: &str = "Usage: evolite [OPTIONS]
+
+  -h, --help                Show this help and exit
+      --version             Show the version and exit
+      --data-dir DIR        Use a specific data folder
+      --network NETWORK     Select testnet or mainnet (when available)
+      --theme THEME         Use dark or light colors
+      --lang CODE           Set the interface language for this run
+";
+
+#[cfg(feature = "dev-tools")]
+const DEV_HELP: &str = "
+Developer tools:
+      --demo                Open the demo wallet
+      --screen NAME         Open a demo screen preset
+      --list-presets        List screen presets and exit
+      --open NAME           Open a preset over the selected wallet
+      --screenshot FILE     Save a PNG screenshot and exit
+      --window WxH          Set the window size in points
+      --zoom FACTOR         Scale the interface (0.5 to 4)
+      --stop-after STEP     Stop after a real wallet operation step (asset-lock)
+";
+
+/// Handle informational requests before even reading the last network or choosing a folder.
+pub fn early_output(args: &[String]) -> Option<String> {
+    let options = args.get(1..)?;
+    if options.first().is_some_and(|arg| arg == "--version") {
+        return Some(format!("evolite {}\n", env!("CARGO_PKG_VERSION")));
+    }
+    if !options
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
+    {
+        return None;
+    }
+    #[cfg(feature = "dev-tools")]
+    return Some(format!("{HELP}{DEV_HELP}"));
+    #[cfg(not(feature = "dev-tools"))]
+    Some(HELP.to_owned())
+}
+
 #[derive(Clone)]
 pub enum CoreChoice {
     /// The Figma example wallet with a staged sync: screenshots and the demo.
@@ -430,6 +471,61 @@ mod tests {
     use super::*;
     #[cfg(feature = "dev-tools")]
     use crate::screens::onboarding::Flow;
+
+    #[test]
+    fn help_before_startup() {
+        let output =
+            |args: &[&str]| early_output(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let help = output(&["evolite", "--help"]).unwrap();
+        assert_eq!(output(&["evolite", "-h"]).as_ref(), Some(&help));
+        assert_eq!(
+            output(&["evolite", "--data-dir", "test-copy", "--help"]).as_ref(),
+            Some(&help)
+        );
+        assert!(help.starts_with("Usage: evolite"));
+        let lists = |flag| {
+            help.split_whitespace()
+                .any(|word| word.trim_end_matches(',') == flag)
+        };
+        for flag in [
+            "-h",
+            "--help",
+            "--version",
+            "--data-dir",
+            "--network",
+            "--theme",
+            "--lang",
+        ] {
+            assert!(lists(flag), "{flag}");
+        }
+        for flag in [
+            "--demo",
+            "--screen",
+            "--list-presets",
+            "--open",
+            "--screenshot",
+            "--window",
+            "--zoom",
+            "--stop-after",
+        ] {
+            assert_eq!(lists(flag), cfg!(feature = "dev-tools"), "{flag}");
+        }
+        for internal in [
+            evolite_render::worker::FLAG,
+            crate::network_choice::SWITCHED,
+            crate::network_choice::WINDOW_AT,
+            "--qa-login",
+            "--credit-demo",
+        ] {
+            assert!(!help.contains(internal), "{internal}");
+        }
+        let version = format!("evolite {}\n", env!("CARGO_PKG_VERSION"));
+        assert_eq!(output(&["evolite", "--version"]).as_ref(), Some(&version));
+        assert_eq!(output(&["evolite", "--version", "--help"]), Some(version));
+        assert_eq!(output(&["evolite", "--lang", "ar", "--version"]), None);
+        assert_eq!(output(&["evolite", "--data-dir", "test-copy"]), None);
+        assert_eq!(output(&["--help", "--helpful"]), None);
+    }
 
     /// `--zoom`: a number from 0.5 to 4, else none — never a 0 or a NaN given to egui.
     #[cfg(feature = "dev-tools")]

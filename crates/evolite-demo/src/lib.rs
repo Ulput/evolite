@@ -52,7 +52,7 @@ fn demo_node_votes() -> voting::VotesByNode {
     }
 }
 
-/// A password the demo takes as wrong for a spend: empty, or [`WRONG_PASSWORD`].
+/// A password the demo takes as wrong: empty, or [`WRONG_PASSWORD`].
 fn refused(password: &Password) -> bool {
     password.expose().is_empty() || password.expose() == WRONG_PASSWORD
 }
@@ -164,6 +164,7 @@ const DEMO_CHECK: [(usize, [&str; 3], usize); 4] = [
 
 mod answers;
 mod budget_demo;
+mod contacts;
 mod demo;
 pub mod scenario;
 /// (Г): the 300 coins of the many-coins presets.
@@ -435,9 +436,20 @@ impl Mock {
             // Hiding is a choice kept on this computer: the mock can do it.
             Command::HideRequest { identity_id } => {
                 if let Some(wallet) = &mut self.snapshot.wallet {
-                    wallet.contacts.retain(|c| {
-                        !(c.identity_id == identity_id && c.state == ContactState::Incoming)
-                    });
+                    if let Some(index) = wallet.contacts.iter().position(|c| {
+                        c.identity_id == identity_id && c.state == ContactState::Incoming
+                    }) {
+                        let handle = wallet.contacts.remove(index).handle();
+                        for line in &mut wallet.activity {
+                            if let ActivityKind::ContactRequestIn { from, state, .. } =
+                                &mut line.kind
+                                && *from == handle
+                                && *state == RequestState::Waiting
+                            {
+                                *state = RequestState::Hidden;
+                            }
+                        }
+                    }
                     changed = true;
                 }
                 Event::Done {
@@ -1073,6 +1085,10 @@ impl Mock {
             },
             // The demo identity is always found.
             Command::FindIdentities => return changed,
+            Command::RefreshContacts => {
+                contacts::refresh(&mut self.snapshot);
+                return true;
+            }
             // П1: the demo's credits are as Platform has them.
             Command::ReadAllCredits => return changed,
             // An id of 43–44 base58 characters is kept, as the real core keeps a
@@ -1471,6 +1487,8 @@ impl Mock {
                                 ..
                             } | Event::Done {
                                 what: DoneWhat::Identity
+                                    | DoneWhat::Contact
+                                    | DoneWhat::ContactAlreadyAnswered
                                     | DoneWhat::BudgetProposal
                                     | DoneWhat::App
                                     | DoneWhat::Disconnect
@@ -1956,7 +1974,7 @@ impl Mock {
             Command::ReceiveAddress { .. } => return changed,
             Command::ChangePassword { old, .. } => Event::Done {
                 what: DoneWhat::Password,
-                result: if old.expose().is_empty() {
+                result: if refused(&old) {
                     Err(CoreError::WrongPassword)
                 } else {
                     Err(CoreError::NotAvailable(NO_WALLET.into()))
@@ -1964,7 +1982,7 @@ impl Mock {
                 ask: None,
             },
             Command::RevealPhrase { password, .. } => {
-                Event::PhraseRevealed(if password.expose().is_empty() {
+                Event::PhraseRevealed(if refused(&password) {
                     Err(CoreError::WrongPassword)
                 } else {
                     Err(CoreError::NotAvailable(NO_WALLET.into()))
@@ -2406,9 +2424,99 @@ impl Mock {
         Ok(document_id)
     }
 
+    /// DIP-0018 Platform addresses are unavailable from Core. Check the full
+    /// Bech32m string here since the demo does not depend on the Platform SDK.
+    fn platform_recipient(to: &str) -> bool {
+        const ALPHABET: &[u8] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+        const GENERATORS: [u32; 5] = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+        if !address::looks_platform(to)
+            || (to.bytes().any(|c| c.is_ascii_lowercase())
+                && to.bytes().any(|c| c.is_ascii_uppercase()))
+        {
+            return false;
+        }
+        let lower = to.to_ascii_lowercase();
+        let Some((hrp, data)) = lower.split_once('1') else {
+            return false;
+        };
+        // One type byte and a 20-byte hash occupy 34 five-bit groups,
+        // with two zero padding bits, followed by six checksum groups.
+        let mut words = [0u8; 34 + 6];
+        if data.len() != words.len() {
+            return false;
+        }
+        for (word, c) in words.iter_mut().zip(data.bytes()) {
+            let Some(index) = ALPHABET.iter().position(|&b| b == c) else {
+                return false;
+            };
+            *word = index as u8;
+        }
+        let kind = (words[0] << 3) | (words[1] >> 2);
+        if !matches!(kind, 0xb0 | 0x80) || words[33] & 3 != 0 {
+            return false;
+        }
+        // BIP-350 polymod over the expanded prefix, payload and checksum.
+        let prefix = hrp
+            .bytes()
+            .map(|b| b >> 5)
+            .chain([0])
+            .chain(hrp.bytes().map(|b| b & 31));
+        let mut checksum = 1u32;
+        for word in prefix.chain(words) {
+            let top = checksum >> 25;
+            checksum = ((checksum & 0x1ff_ffff) << 5) ^ u32::from(word);
+            for (bit, generator) in GENERATORS.iter().enumerate() {
+                if top & (1 << bit) != 0 {
+                    checksum ^= generator;
+                }
+            }
+        }
+        checksum == 0x2bc8_30a3
+    }
+
+    /// Only direct Core recipients need a P2PKH or P2SH address. Contacts and
+    /// Platform payments keep the demo's unavailable response.
+    fn valid_core_recipient(&self, to: &str) -> bool {
+        use dashcore::address::{AddressType, NetworkUnchecked};
+        let to = to.trim();
+        if to.starts_with('@')
+            || Self::platform_recipient(to)
+            || self.snapshot.wallet.as_ref().is_some_and(|wallet| {
+                wallet.contacts.iter().any(|contact| {
+                    contact.state == ContactState::Established && contact.identity_id == to
+                })
+            })
+        {
+            return true;
+        }
+        let network = match self.snapshot.network {
+            Network::Testnet => dashcore::Network::Testnet,
+            Network::Mainnet => dashcore::Network::Mainnet,
+        };
+        to.parse::<dashcore::Address<NetworkUnchecked>>()
+            .and_then(|address| address.require_network(network))
+            .is_ok_and(|address| {
+                matches!(
+                    address.address_type(),
+                    Some(AddressType::P2pkh | AddressType::P2sh)
+                )
+            })
+    }
+
     #[allow(clippy::too_many_lines, reason = "one match over spend kinds")]
     fn spend(&mut self, op: Spend) -> Event {
         let bad_amount = match &op {
+            Spend::Send {
+                from: Source::Core,
+                to,
+                amount,
+                ..
+            } => {
+                if !self.valid_core_recipient(to) {
+                    return op.refused(CoreError::BadAddress);
+                }
+                *amount <= 0
+            }
             Spend::Shield { amount, .. }
             | Spend::Unshield { amount }
             | Spend::UnshieldToCore { amount }
@@ -2490,6 +2598,9 @@ impl Mock {
             return op.refused(CoreError::Unclear);
         }
         let why = match op {
+            Spend::AddContact { .. } | Spend::AcceptContact { .. } => {
+                return self.contact_spend(op);
+            }
             Spend::CreateBudgetProposal { draft, ticket } => {
                 return self.create_budget_proposal(draft, &ticket);
             }
@@ -3719,6 +3830,118 @@ mod tests {
 
     mod budget_tests;
 
+    mod voting_key {
+        use super::*;
+
+        fn fixture() -> (Mock, Sender<Event>, Receiver<Event>, String) {
+            let (mut model, tx, rx) = mock();
+            model.scenario = scenario::Scenario {
+                state: &[scenario::State::Masternodes { statuses: false }],
+                ..Default::default()
+            };
+            model.snapshot = model.scenario.snapshot(0);
+            model.snapshot.network = Network::Testnet;
+            let (address, hash) =
+                evolite_common::voting_key::typed_address(DEMO_KEY_WIF, model.snapshot.network)
+                    .unwrap();
+            let nodes = &mut model.snapshot.wallet.as_mut().unwrap().masternodes;
+            nodes[1].voting_key = Some(hash);
+            nodes[2].voting_key = Some(hash);
+            (model, tx, rx, address)
+        }
+
+        fn add() -> Command {
+            Command::AddVotingKey {
+                wif: Password::new(DEMO_KEY_WIF.into()),
+            }
+        }
+
+        fn result(rx: &Receiver<Event>) -> Result<(), VotingKeyError> {
+            let Event::VotingKeyChanged(result) = rx.try_recv().unwrap() else {
+                panic!("expected a voting key result");
+            };
+            result
+        }
+
+        #[test]
+        fn add_voting_key_and_remove_update_only_matching_nodes() {
+            let (mut model, tx, rx, address) = fixture();
+            let original = model.snapshot.wallet.as_ref().unwrap().masternodes.clone();
+            assert!(model.handle(add(), &tx));
+            assert_eq!(result(&rx), Ok(()));
+            let mut expected = original.clone();
+            expected[1].can_vote = VotingKeySource::Typed;
+            expected[2].can_vote = VotingKeySource::Typed;
+            let row = VotingKeyRow {
+                address: address.clone(),
+                nodes: Some(2),
+            };
+            let wallet = model.snapshot.wallet.as_ref().unwrap();
+            assert_eq!(wallet.voting_keys.as_slice(), std::slice::from_ref(&row));
+            assert_eq!(wallet.masternodes, expected);
+
+            assert!(!model.handle(add(), &tx));
+            assert_eq!(result(&rx), Err(VotingKeyError::AlreadyAdded));
+            let wallet = model.snapshot.wallet.as_ref().unwrap();
+            assert_eq!(wallet.voting_keys, [row]);
+            assert_eq!(wallet.masternodes, expected);
+
+            assert!(model.handle(Command::RemoveVotingKey { address }, &tx));
+            assert_eq!(result(&rx), Ok(()));
+            let wallet = model.snapshot.wallet.as_ref().unwrap();
+            assert!(wallet.voting_keys.is_empty());
+            assert_eq!(wallet.masternodes, original);
+        }
+
+        #[test]
+        fn add_voting_key_rejects_uncompressed_and_unmatched_keys() {
+            let (mut model, tx, rx, _) = fixture();
+            let mut key = dashcore::PrivateKey::from_wif(DEMO_KEY_WIF).unwrap();
+            key.compressed = false;
+            assert!(!model.handle(
+                Command::AddVotingKey {
+                    wif: Password::new(key.to_wif())
+                },
+                &tx
+            ));
+            assert_eq!(result(&rx), Err(VotingKeyError::Uncompressed));
+            let wallet = model.snapshot.wallet.as_mut().unwrap();
+            assert!(wallet.voting_keys.is_empty());
+            wallet.masternodes.truncate(1);
+            assert!(!model.handle(add(), &tx));
+            assert_eq!(result(&rx), Err(VotingKeyError::NoNode));
+            let wallet = model.snapshot.wallet.as_ref().unwrap();
+            assert!(wallet.voting_keys.is_empty());
+            assert_eq!(wallet.masternodes[0].can_vote, VotingKeySource::No);
+        }
+
+        #[test]
+        fn add_voting_key_enforces_the_hundred_key_limit() {
+            let (mut model, tx, rx, _) = fixture();
+            let wallet = model.snapshot.wallet.as_mut().unwrap();
+            wallet.voting_keys = (0..100)
+                .map(|id| VotingKeyRow {
+                    address: evolite_common::voting_key::address([id; 20], Network::Testnet),
+                    nodes: Some(0),
+                })
+                .collect();
+            let full = wallet.voting_keys.clone();
+            let nodes = wallet.masternodes.clone();
+            assert!(!model.handle(add(), &tx));
+            assert_eq!(result(&rx), Err(VotingKeyError::TooMany));
+            let wallet = model.snapshot.wallet.as_mut().unwrap();
+            assert_eq!(wallet.voting_keys, full);
+            assert_eq!(wallet.masternodes, nodes);
+            wallet.voting_keys.pop();
+            assert!(model.handle(add(), &tx));
+            assert_eq!(result(&rx), Ok(()));
+            assert_eq!(
+                model.snapshot.wallet.as_ref().unwrap().voting_keys.len(),
+                100
+            );
+        }
+    }
+
     #[test]
     fn reward_withdrawal_uses_node_balance_and_the_current_network() {
         let (mut model, tx, rx) = mock();
@@ -3822,7 +4045,7 @@ mod tests {
         let send = |allowed: std::collections::BTreeSet<String>| Spend::Send {
             id: 1,
             from: Source::Core,
-            to: "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f2c".into(),
+            to: evolite_common::voting_key::address([1; 20], Network::Testnet),
             amount: 5_000_000,
             note: None,
             rate: None,
@@ -3862,6 +4085,7 @@ mod tests {
             reward_history: Default::default(),
             platform_finish: None,
             snapshot: Snapshot {
+                private_contacts: Default::default(),
                 network: evolite_common::network::current(),
                 core_budget: Default::default(),
                 sync: synced(),
@@ -4025,8 +4249,32 @@ mod tests {
         let mixed = b.mixed.expect("the demo's mixed coins");
         assert_eq!(
             b.total(),
-            1_284_600_000 + 15_000_000 + mixed.spendable + mixed.unfinished
+            1_284_600_000 + 15_000_000 + mixed.spendable + mixed.unfinished + mixed.checking
         );
+    }
+
+    #[test]
+    fn mixed_checking_total() {
+        let mut b = demo_wallet(0).balances;
+        b.mixed = None;
+        let without_mixed = 1_299_600_000;
+        assert_eq!(b.total(), without_mixed);
+
+        for (spendable, unfinished, checking, max, expected) in [
+            (1_000_010, 0, 0, 999_800, 1_000_010),
+            (0, 200_002, 0, 0, 200_002),
+            (0, 0, 100_001, 0, 100_001),
+            (1_000_010, 200_002, 100_001, 999_800, 1_300_013),
+        ] {
+            b.mixed = Some(Mixed {
+                spendable,
+                unfinished,
+                checking,
+                rounds_needed: 4,
+                max,
+            });
+            assert_eq!(b.total(), without_mixed + expected, "{:?}", b.mixed);
+        }
     }
 
     /// As the real core — on while open, off when the wallet locks, and «on» not taken
@@ -4586,6 +4834,92 @@ mod tests {
     }
 
     #[test]
+    fn demo_core_send_validation() {
+        let (mut model, _, _) = mock();
+        model.snapshot.wallet = None;
+        model.snapshot.network = Network::Testnet;
+        let valid = evolite_common::voting_key::address([2; 20], Network::Testnet);
+        let other = evolite_common::voting_key::address([2; 20], Network::Mainnet);
+        for (to, amount, expected) in [
+            (valid.as_str(), 0, CoreError::BadAmount),
+            (&valid, -1, CoreError::BadAmount),
+            ("not an address", 1_000, CoreError::BadAddress),
+            ("yInvalid", 1_000, CoreError::BadAddress),
+            ("tdash1", 1_000, CoreError::BadAddress),
+            ("dash1", 1_000, CoreError::BadAddress),
+            // DIP-0018 example with a changed checksum, then valid P2PKH and P2SH.
+            (
+                "tdash1krma5z3ttj75la4m93xcndna9ullamq9y5fzq2jq",
+                1_000,
+                CoreError::BadAddress,
+            ),
+            (
+                "dash1krma5z3ttj75la4m93xcndna9ullamq9y5e9n5rs",
+                1_000,
+                CoreError::NotAvailable(NO_WALLET.into()),
+            ),
+            (
+                "tdash1sppl5xpu70aka8nacc4kj2htflydspzkxc8jtru5",
+                1_000,
+                CoreError::NotAvailable(NO_WALLET.into()),
+            ),
+            ("", 0, CoreError::BadAddress),
+            (&other, 1_000, CoreError::BadAddress),
+            (&valid, 1_000, CoreError::NotAvailable(NO_WALLET.into())),
+        ] {
+            let event = model.spend(Spend::Send {
+                id: 42,
+                from: Source::Core,
+                to: to.into(),
+                amount,
+                note: None,
+                rate: None,
+                coins: None,
+                fee_rate: None,
+                fee_shown: None,
+            });
+            let Event::Sent { id: 42, result } = event else {
+                panic!("expected a reply to payment 42");
+            };
+            assert_eq!(result.unwrap_err(), expected, "to={to}, amount={amount}");
+        }
+    }
+
+    #[test]
+    fn demo_wrong_password() {
+        let (mut model, tx, rx) = mock();
+        model.snapshot.wallet = None;
+        for (input, expected) in [
+            ("", CoreError::WrongPassword),
+            (WRONG_PASSWORD, CoreError::WrongPassword),
+            ("demo password", CoreError::NotAvailable(NO_WALLET.into())),
+        ] {
+            model.handle(
+                Command::RevealPhrase {
+                    password: Password::new(input.into()),
+                    wallet: None,
+                },
+                &tx,
+            );
+            assert!(
+                matches!(rx.try_recv(), Ok(Event::PhraseRevealed(Err(error))) if error == expected)
+            );
+            model.handle(
+                Command::ChangePassword {
+                    old: Password::new(input.into()),
+                    new: Password::new("new demo password".into()),
+                },
+                &tx,
+            );
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(Event::Done { what: DoneWhat::Password, result: Err(error), ask: None })
+                    if error == expected
+            ));
+        }
+    }
+
+    #[test]
     fn never_pretends_to_send() {
         let (mut m, tx, rx) = mock();
         m.handle(
@@ -4792,9 +5126,20 @@ mod tests {
             Spend::TopUpFromPool { amount: 1 },
             Spend::AddContact {
                 name: "alice".into(),
+                terms: evolite_api::ContactTerms::new(
+                    "owner",
+                    "alice",
+                    evolite_api::ContactsChannel::Public,
+                    None,
+                ),
             },
             Spend::AcceptContact {
-                identity_id: "x".into(),
+                terms: evolite_api::ContactTerms::new(
+                    "owner",
+                    "x",
+                    evolite_api::ContactsChannel::Public,
+                    Some(false),
+                ),
             },
             Spend::SaveProfile {
                 display: String::new(),
@@ -4975,6 +5320,154 @@ mod tests {
             &tx,
         );
         assert!(matches!(rx.recv().unwrap(), Event::Done { result: Ok(()), .. }) && !on(&m));
+    }
+
+    #[test]
+    fn private_contact_changed_terms_refuse_dispatch_without_any_write_or_charge() {
+        let (mut model, _tx, _rx) = mock();
+        model.scenario.state = &[scenario::State::Contacts(scenario::ContactFixture::Mixed)];
+        model.snapshot = model.scenario.snapshot(now());
+        let before = model.snapshot.wallet.clone().unwrap();
+        let owner = &before.identity.as_ref().unwrap().id;
+        let peer = answers::resolve("carol", &before.contacts)
+            .unwrap()
+            .identity_id;
+        let mut refused = |op| {
+            assert!(matches!(
+                model.spend(op),
+                Event::Done {
+                    what: DoneWhat::Contact,
+                    result: Err(CoreError::PrivateContact(PrivateContactError::Changed)),
+                    ..
+                }
+            ));
+            let after = model.snapshot.wallet.as_ref().unwrap();
+            assert_eq!(after.contacts, before.contacts);
+            assert_eq!(after.activity, before.activity);
+            assert_eq!(after.balances.shielded, before.balances.shielded);
+            assert_eq!(after.balances.credits, before.balances.credits);
+        };
+        use ContactsChannel::{Private, Public};
+        for terms in [
+            ContactTerms::new(owner, &peer, Public, None),
+            ContactTerms::new("other", &peer, Private, None),
+            ContactTerms::new(owner, "previous-DPNS-owner", Private, None),
+            ContactTerms {
+                payer: ContactPayer::IdentityCredits,
+                ..ContactTerms::new(owner, &peer, Private, None)
+            },
+        ] {
+            refused(Spend::AddContact {
+                name: "carol".into(),
+                terms,
+            });
+        }
+        for private in [true, false] {
+            let actual = before
+                .contacts
+                .iter()
+                .find(|c| c.state == ContactState::Incoming && c.received_privately == private)
+                .unwrap();
+            for terms in [
+                ContactTerms::new(owner, &actual.identity_id, Private, Some(!private)),
+                ContactTerms::new("other", &actual.identity_id, Private, Some(private)),
+                ContactTerms::new(owner, &actual.identity_id, Public, Some(private)),
+            ] {
+                refused(Spend::AcceptContact { terms });
+            }
+        }
+    }
+
+    #[test]
+    fn private_contact_answer_is_paid_once_and_hiding_preserves_history() {
+        let (mut model, tx, _rx) = mock();
+        model.scenario.state = &[scenario::State::Contacts(scenario::ContactFixture::Mixed)];
+        model.snapshot = model.scenario.snapshot(now());
+        let wallet = model.snapshot.wallet.as_ref().unwrap();
+        let incoming = |name| {
+            wallet
+                .contacts
+                .iter()
+                .find(|c| c.name.as_deref() == Some(name) && c.state == ContactState::Incoming)
+                .unwrap()
+                .identity_id
+                .clone()
+        };
+        let accept = Spend::AcceptContact {
+            terms: ContactTerms::new(
+                &wallet.identity.as_ref().unwrap().id,
+                &incoming("bob"),
+                ContactsChannel::Private,
+                Some(true),
+            ),
+        };
+        let hide = Command::HideRequest {
+            identity_id: incoming("alina"),
+        };
+        let before = wallet.balances.clone();
+        assert!(matches!(
+            model.spend(accept.clone()),
+            Event::Done {
+                what: DoneWhat::Contact,
+                result: Ok(()),
+                ..
+            }
+        ));
+        assert!(matches!(
+            model.spend(accept),
+            Event::Done {
+                what: DoneWhat::ContactAlreadyAnswered,
+                result: Ok(()),
+                ..
+            }
+        ));
+        model.handle(hide, &tx);
+        let wallet = model.snapshot.wallet.as_ref().unwrap();
+        assert_eq!(wallet.balances.shielded, before.shielded - 420);
+        assert_eq!(wallet.balances.credits, before.credits);
+        assert!(
+            !wallet
+                .contacts
+                .iter()
+                .any(|c| c.name.as_deref() == Some("alina"))
+        );
+        assert!(wallet.activity.iter().any(|line| matches!(&line.kind,
+            ActivityKind::ContactRequestIn { state: RequestState::Hidden, from, .. }
+                if from.contains("alina"))));
+    }
+
+    #[test]
+    fn private_contact_retry_only_refreshes_readiness() {
+        let (mut model, tx, _rx) = mock();
+        model.scenario.state = &[scenario::State::Contacts(
+            scenario::ContactFixture::Unresolved,
+        )];
+        model.snapshot = model.scenario.snapshot(now());
+        let before = model.snapshot.wallet.clone().unwrap();
+        assert!(matches!(
+            model.spend(Spend::AddContact {
+                name: "carol".into(),
+                terms: ContactTerms::new(
+                    &before.identity.as_ref().unwrap().id,
+                    &answers::resolve("carol", &before.contacts)
+                        .unwrap()
+                        .identity_id,
+                    ContactsChannel::Private,
+                    None
+                )
+            }),
+            Event::Done {
+                result: Err(CoreError::PrivateContact(PrivateContactError::Unresolved)),
+                ..
+            }
+        ));
+        model.handle(Command::RefreshContacts, &tx);
+        assert!(model.snapshot.private_contacts.check("", true).is_ok());
+        let wallet = model.snapshot.wallet.as_ref().unwrap();
+        assert_eq!(wallet.balances.shielded, before.balances.shielded);
+        assert_eq!(wallet.balances.credits, before.balances.credits);
+        assert_eq!(wallet.contacts, before.contacts);
+        assert_eq!(wallet.activity, before.activity);
     }
 
     #[test]

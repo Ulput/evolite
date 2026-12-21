@@ -170,6 +170,7 @@ fn prune(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn picture() -> Picture {
         let rgba: Vec<u8> = (0..8 * 4 * 4).map(|i| i as u8).collect();
@@ -183,17 +184,50 @@ mod tests {
         }
     }
 
-    fn cache(name: &str) -> DiskCache {
-        let base = std::env::temp_dir().join(format!("evolite-art-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
-        DiskCache::new(base)
+    struct TestDir(PathBuf);
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn cache(name: &str) -> (TestDir, DiskCache) {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let pid = std::process::id();
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let base = std::env::temp_dir().join(format!("evolite-art-{name}-{pid}-{id}"));
+            // Only a directory we created is ours to remove, even after PID reuse.
+            match fs::create_dir(&base) {
+                Ok(()) => return (TestDir(base.clone()), DiskCache::new(base)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot create test directory {base:?}: {e}"),
+            }
+        }
     }
 
     const KEY: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
     #[test]
+    fn overlapping_caches_remove_only_their_own_directory() {
+        let (first_dir, first) = cache("back");
+        first.store(KEY, 64, &picture());
+        let second_path = {
+            let (second_dir, second) = cache("back");
+            assert_ne!(first_dir.0, second_dir.0);
+            assert!(second.load(KEY, 64).is_none());
+            second.store(KEY, 64, &picture());
+            assert_eq!(second.load(KEY, 64), Some(picture()));
+            second_dir.0.clone()
+        };
+        assert!(!second_path.try_exists().unwrap());
+        assert_eq!(first.load(KEY, 64), Some(picture()));
+    }
+
+    #[test]
     fn a_stored_picture_comes_back_whole() {
-        let cache = cache("back");
+        let (_dir, cache) = cache("back");
         assert!(cache.load(KEY, 64).is_none());
         cache.store(KEY, 64, &picture());
         assert_eq!(cache.load(KEY, 64), Some(picture()));
@@ -203,7 +237,7 @@ mod tests {
 
     #[test]
     fn a_damaged_or_oversized_file_is_dropped() {
-        let cache = cache("damaged");
+        let (_dir, cache) = cache("damaged");
         cache.store(KEY, 64, &picture());
         let path = cache.path(KEY, 64).unwrap();
         let mut bytes = fs::read(&path).unwrap();
@@ -219,7 +253,7 @@ mod tests {
 
     #[test]
     fn keys_that_are_not_hashes_never_become_paths() {
-        let cache = cache("paths");
+        let (_dir, cache) = cache("paths");
         for bad in ["..", "../../etc/passwd", &"g".repeat(64), "abc"] {
             assert!(cache.path(bad, 64).is_none(), "{bad}");
         }

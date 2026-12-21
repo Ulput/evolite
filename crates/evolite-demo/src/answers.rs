@@ -98,6 +98,9 @@ pub fn demo_contacts(now: Timestamp) -> Vec<Contact> {
                 payments,
                 last_payment: last.map(|ago| now - ago),
                 channel_broken: false,
+                channel_preparing: false,
+                sent_privately: false,
+                received_privately: false,
                 record: evolite_api::ContactRecord {
                     you_added,
                     they_added,
@@ -255,6 +258,17 @@ pub fn preview(to: &str, contacts: &[Contact]) -> Result<String, CoreError> {
             person.name
         )));
     }
+    if contacts
+        .iter()
+        .any(|c| c.identity_id == person.identity_id && c.channel_preparing && !c.channel_broken)
+    {
+        return Err(CoreError::NotAvailable(format!(
+            tr!(
+                "The payment channel to @{} is still being prepared. Sync again in a minute — the contact is fine."
+            ),
+            person.name
+        )));
+    }
     // As the real core, a broken channel is refused by name before the password.
     if contacts
         .iter()
@@ -262,7 +276,7 @@ pub fn preview(to: &str, contacts: &[Contact]) -> Result<String, CoreError> {
     {
         return Err(CoreError::NotAvailable(format!(
             tr!(
-                "You cannot pay @{} by DashPay yet: their contact request points to a disabled key. Payments will work again once they send you a new contact request."
+                "You cannot pay @{} by DashPay yet: their contact request cannot be used for payments. Payments will work again once they send you a new contact request."
             ),
             person.name
         )));

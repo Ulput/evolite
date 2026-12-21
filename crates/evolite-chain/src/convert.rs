@@ -3668,6 +3668,9 @@ mod tests {
             payments: 0,
             last_payment: None,
             channel_broken: false,
+            channel_preparing: false,
+            sent_privately: false,
+            received_privately: false,
             record: Default::default(),
         }];
         total_contact_payments(&history, &keys, &receipts, Some("Me111"), &mut contacts);
@@ -3725,6 +3728,9 @@ mod tests {
             payments: 0,
             last_payment: None,
             channel_broken: false,
+            channel_preparing: false,
+            sent_privately: false,
+            received_privately: false,
             record: Default::default(),
         };
         let summed = |history: &[Activity]| {
@@ -3815,6 +3821,9 @@ mod tests {
             payments: 0,
             last_payment: None,
             channel_broken: false,
+            channel_preparing: false,
+            sent_privately: false,
+            received_privately: false,
             record: Default::default(),
         }];
         total_contact_payments(&history, &keys, &receipts, Some("Me111"), &mut contacts);
@@ -3900,6 +3909,9 @@ mod tests {
             payments: 0,
             last_payment: None,
             channel_broken: false,
+            channel_preparing: false,
+            sent_privately: false,
+            received_privately: false,
             record: Default::default(),
         };
         for fee in [Some(374), None] {
@@ -4076,6 +4088,9 @@ mod tests {
             payments: 0,
             last_payment: None,
             channel_broken: false,
+            channel_preparing: false,
+            sent_privately: false,
+            received_privately: false,
             record: Default::default(),
         };
         let keys = [(
@@ -4126,6 +4141,9 @@ mod tests {
             payments: 0,
             last_payment: None,
             channel_broken: false,
+            channel_preparing: false,
+            sent_privately: false,
+            received_privately: false,
             record: Default::default(),
         };
         let keys = [
@@ -4199,6 +4217,9 @@ mod tests {
             payments,
             last_payment: None,
             channel_broken: false,
+            channel_preparing: false,
+            sent_privately: false,
+            received_privately: false,
             record: Default::default(),
         };
         // A's account for C, and B's: their own addresses.
@@ -5282,6 +5303,9 @@ mod detail_tests {
             payments: 0,
             last_payment: None,
             channel_broken: false,
+            channel_preparing: false,
+            sent_privately: false,
+            received_privately: false,
             record: Default::default(),
         };
         let mut contacts = [contact("Carol1", "carol"), contact("Dave22", "dave")];

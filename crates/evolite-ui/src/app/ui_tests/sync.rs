@@ -266,6 +266,65 @@ fn a_stopped_sync_shows_in_the_rail() {
     );
 }
 
+/// Before the first headers, a failed client, a fresh start and the first peers all
+/// reach the UI as Connecting. Only the error distinguishes a stop from a search.
+#[test]
+fn a_retry_clears_the_stop_without_duplicating_the_sync_action() {
+    use crate::screens::sidebar::Bar;
+
+    let (_turn, mut kit) = demo_app("settings", "en");
+    kit.state_mut().settings.section = crate::screens::settings::Section::Network;
+    kit.state_mut().settings.set("advanced", true);
+    kit.run_steps(3);
+
+    for (error, peers, said) in [
+        (
+            Some("No Core nodes answer"),
+            0,
+            "The sync stopped · No Core nodes answer · resync in Settings › Network and nodes",
+        ),
+        (None, 0, "Looking for network nodes · 0 Core nodes"),
+        (None, 3, "Looking for network nodes · 3 Core nodes"),
+    ] {
+        // The core can publish the same snapshot again without a user action.
+        for _ in 0..2 {
+            system_motion(&mut kit, true);
+            show_edited(
+                &mut kit,
+                1,
+                said,
+                |app| {
+                    let sync = &mut app.snapshot.as_mut().expect("a snapshot").sync;
+                    sync.stage = SyncStage::Connecting;
+                    sync.error = error.map(str::to_owned);
+                    sync.core_peers = peers;
+                    sync.progress = None;
+                    sync.minutes_left = None;
+                    sync.platform.clear();
+                },
+                |_| true,
+            );
+            assert_eq!(rail_status(&kit), said);
+            assert_eq!(
+                kit.query_all_by_role(egui::accesskit::Role::Status).count(),
+                1
+            );
+            assert_eq!(super::buttons(&kit, "Sync again"), 1);
+            assert!(kit.state().settings.resync.is_none());
+            if error.is_some() {
+                assert!(matches!(card_now(&kit).bar, Bar::Stopped(_)));
+                assert!(matches!(
+                    rail_mark(&kit),
+                    (RailMark::Block { stopped: true, .. }, false)
+                ));
+            } else {
+                assert_eq!(card_now(&kit).bar, Bar::Running);
+                assert!(moving(&kit));
+            }
+        }
+    }
+}
+
 /// AC-D6: the full menu keeps its card with its words. AC-D1: its mark moves as
 /// the rail's does (it stood still before).
 #[test]

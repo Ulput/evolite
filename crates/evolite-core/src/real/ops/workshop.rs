@@ -300,6 +300,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// An older copy already has the second gift. Catching up can overlap that line
+    /// and replay a whole page after a restart, even after later gifts were kept.
+    #[test]
+    fn gift_replay_keeps_old_and_new_transfers_once() {
+        use evolite_api::workshop::ReceivedNft;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("platform-history.json");
+        std::fs::write(
+            &path,
+            r#"[{
+                "at": 20, "what": {"Credits": {"to": "@alice"}}, "spent": 0,
+                "identity": "me", "key": "nftrecv:t2", "source": "Network", "line": 42,
+                "kind": {"NftReceived": {"model": "M", "serial": 2, "from": "@alice"}}
+            }]"#,
+        )
+        .unwrap();
+        let open = || journal::Journal::new(path.clone());
+        let old = open().entries();
+        assert_eq!(old.len(), 1);
+        assert_eq!(old[0].line, Some(42));
+
+        let gift = |serial: u32| ReceivedNft {
+            transfer: format!("t{serial}"),
+            contract: "c".into(),
+            model: Some("M".into()),
+            serial: Some(serial),
+            from: "@alice".into(),
+            // Transfers 500 and 501 straddle the batch boundary at the same time.
+            at: 10 + 10 * i64::from(serial / 2),
+        };
+        let import = |page: &[ReceivedNft]| {
+            open()
+                .merge_network(page.iter().map(|g| received_entry(g, "me")).collect())
+                .unwrap()
+        };
+        let gifts: Vec<_> = (1..=503).map(gift).collect();
+        let (first, tail) = gifts.split_at(500);
+        assert!(import(first));
+        assert_eq!(open().entries().len(), 500);
+        assert!(!import(first));
+        assert!(import(tail));
+
+        let kept = open().entries();
+        assert_eq!(kept.len(), 503);
+        assert!(kept.contains(&old[0]));
+        let mut serials = Vec::new();
+        for entry in &kept {
+            let Some(journal::Kind::NftReceived {
+                serial: Some(n), ..
+            }) = &entry.kind
+            else {
+                panic!("expected a numbered gift");
+            };
+            assert_eq!(entry.key, Some(format!("nftrecv:t{n}")));
+            serials.push(*n);
+        }
+        serials.sort_unstable();
+        assert_eq!(serials, (1..=503).collect::<Vec<_>>());
+
+        assert!(!import(first));
+        assert!(!import(&gifts[499..]));
+        assert_eq!(open().entries(), kept);
+    }
+
     fn sale(purchase: &str, model: &str) -> Sale {
         Sale {
             purchase: purchase.into(),

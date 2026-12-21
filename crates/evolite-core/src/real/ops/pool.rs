@@ -6,10 +6,6 @@ impl Real {
     /// Connects the open wallet's shielded pool once per run, in the background. The
     /// first time needs the seed (the viewing keys are saved then), so only an unlocked
     /// wallet; a failure is tried again a minute later.
-    #[allow(
-        clippy::print_stderr,
-        reason = "the pool connection failing, for a developer's console; no wallet data in the message"
-    )]
     pub(in crate::real) fn connect_pool(&self) {
         if !cfg!(feature = "pool") {
             return;
@@ -26,6 +22,7 @@ impl Real {
         }
         let chain = self.chain.clone();
         let slot = self.pool_wallet.clone();
+        let contacts = self.private_sync.clone();
         let db = self.paths.pool.clone();
         let dirty = self.dirty.clone();
         let wake = self.wake.clone();
@@ -39,14 +36,16 @@ impl Real {
                 }
                 None => Err(tr!("the wallet is not loaded").to_owned()),
             };
+            drop(seed);
             drop(working);
             match result {
                 Ok(()) => {
+                    contacts.connected(id);
                     dirty.store(true, Ordering::Relaxed);
                     wake();
                 }
-                Err(e) => {
-                    eprintln!("evolite: the shielded pool did not connect: {e}");
+                Err(_) => {
+                    crate::diag::platform_failed("pool_connect", "failed");
                     tokio::time::sleep(POOL_RETRY).await;
                     let mut connected = slot.lock().unwrap_or_else(|e| e.into_inner());
                     if *connected == Some(id) {
@@ -86,12 +85,17 @@ impl Real {
                 tr!("The private pool is still connecting — try again in a minute").into(),
             ));
         }
-        if self.pool_busy.swap(true, Ordering::Relaxed) {
+        self.claim_pool_operation()?;
+        Ok((open.id, keys, seed))
+    }
+
+    pub(super) fn claim_pool_operation(&self) -> Result<(), CoreError> {
+        if self.pool_busy.swap(true, Ordering::AcqRel) {
             return Err(CoreError::NotAvailable(
                 tr!("A pool operation is already running — wait for it").into(),
             ));
         }
-        Ok((open.id, keys, seed))
+        Ok(())
     }
 
     /// Runs a pool move off the loop: `Progress { what }` about every second while the proof

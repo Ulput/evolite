@@ -334,6 +334,10 @@ impl Core {
 #[cfg(all(test, feature = "real"))]
 mod tests {
     #![allow(clippy::expect_used, clippy::print_stdout, reason = "tests")]
+    #[cfg(feature = "pool")]
+    pub(crate) mod private_contacts {
+        include!("live_private_contacts.rs");
+    }
     use super::*;
     use evolite_api::{DoneWhat, Password, Spend, SyncStage, VaultState};
     use std::time::{Duration, Instant};
@@ -2528,12 +2532,24 @@ mod tests {
         assert!(again.balances.all_credits >= made.balances.all_credits);
     }
 
+    // These scenarios budget identity credits for public requests. Fail before any
+    // paid command, including the profile write, on an unverified or private route.
+    fn require_public_contacts(snapshot: &evolite_api::Snapshot) {
+        assert_eq!(snapshot.network, evolite_api::Network::Testnet);
+        assert_eq!(
+            snapshot.private_contacts.channel,
+            evolite_api::ContactsChannel::Public,
+            "this live scenario requires a confirmed public contact channel"
+        );
+    }
+
     /// Two identities of the test phrase become DashPay contacts and one pays the other, end to
     /// end on testnet: `EVOLITE_TEST_NAME` asked `EVOLITE_TEST_NAME_2` (by `live_dashpay`); working as
     /// the second the request is accepted; back as the first, a Core payment to the new
     /// contact is previewed and signed only to the address shown. A few thousandths of a
     /// DASH in credits and 0.0001 DASH on Core.
     /// `cargo test -p evolite-core live_contacts -- --ignored --nocapture`
+    /// Requires a verified public contact channel on testnet.
     #[test]
     #[ignore = "needs testnet access and a funded test phrase in .env.test.local"]
     fn live_contacts_between_own_identities() {
@@ -2545,7 +2561,10 @@ mod tests {
                 (s.sync.stage == SyncStage::Done
                     && w.identity_search == IdentitySearch::Done
                     && w.identities.len() >= 2)
-                    .then(|| w.clone())
+                    .then(|| {
+                        require_public_contacts(s);
+                        w.clone()
+                    })
             }
             _ => None,
         });
@@ -2569,15 +2588,27 @@ mod tests {
             Event::Snapshot(s) => {
                 let w = s.wallet.as_ref()?;
                 (w.identity.as_ref()?.id == b)
-                    .then(|| w.contacts.iter().find(|c| c.identity_id == a).cloned())
+                    .then(|| {
+                        require_public_contacts(s);
+                        w.contacts.iter().find(|c| c.identity_id == a).cloned()
+                    })
                     .flatten()
             }
             _ => None,
         });
         println!("as B, A is {:?}", from_a.state);
         if from_a.state == ContactState::Incoming {
+            assert!(
+                !from_a.received_privately,
+                "expected a public incoming request"
+            );
             core.send(spend(Spend::AcceptContact {
-                identity_id: a.clone(),
+                terms: evolite_api::ContactTerms::new(
+                    &b,
+                    &a,
+                    evolite_api::ContactsChannel::Public,
+                    Some(false),
+                ),
             }));
             let accepted = wait_for(&core, 5, |e| match e {
                 Event::Done {
@@ -2679,6 +2710,9 @@ mod tests {
             payments: 0,
             last_payment: None,
             channel_broken: false,
+            channel_preparing: false,
+            sent_privately: false,
+            received_privately: false,
             record: Default::default(),
         }
     }
@@ -3162,6 +3196,7 @@ mod tests {
     /// `live_identity_found_and_created`; the profile, its picture and the request show in the
     /// snapshot. Two documents: a few thousandths of a DASH in credits.
     /// `cargo test -p evolite-core live_dashpay -- --ignored --nocapture`
+    /// Requires a verified public contact channel on testnet.
     #[test]
     #[ignore = "needs testnet access and a funded test phrase in .env.test.local"]
     fn live_dashpay_profile_and_request() {
@@ -3170,7 +3205,10 @@ mod tests {
             Event::Snapshot(s) => {
                 assert!(s.sync.error.is_none(), "sync failed: {:?}", s.sync.error);
                 let w = s.wallet.as_ref()?;
-                (s.sync.stage == SyncStage::Done && w.identity.is_some()).then(|| w.clone())
+                (s.sync.stage == SyncStage::Done && w.identity.is_some()).then(|| {
+                    require_public_contacts(s);
+                    w.clone()
+                })
             }
             _ => None,
         });
@@ -3211,8 +3249,20 @@ mod tests {
         });
         println!("profile in the snapshot: {profile:?}");
 
+        let peer_name = test_name("EVOLITE_TEST_NAME_2");
+        let peer = ready
+            .identities
+            .iter()
+            .find(|i| i.name.as_deref() == Some(peer_name.as_str()))
+            .expect("the second local identity");
         core.send(spend(Spend::AddContact {
-            name: format!("@{}", test_name("EVOLITE_TEST_NAME_2")),
+            name: format!("@{peer_name}"),
+            terms: evolite_api::ContactTerms::new(
+                &me.id,
+                &peer.id,
+                evolite_api::ContactsChannel::Public,
+                None,
+            ),
         }));
         let sent = wait_for(&core, 5, |e| match e {
             Event::Done {
@@ -3246,6 +3296,7 @@ mod tests {
     /// snapshot again); back as A — "Act as" empties the snapshot's contacts — the same request
     /// again is refused and costs nothing. One request: about 0.001 DASH of A's credits.
     /// `cargo test -p evolite-core live_request_between_own -- --ignored --nocapture`
+    /// Requires a verified public contact channel on testnet.
     #[test]
     #[ignore = "needs testnet access and a funded test phrase in .env.test.local; spends credits"]
     fn live_request_between_own_identities_is_seen() {
@@ -3257,7 +3308,10 @@ mod tests {
                 (s.sync.stage == SyncStage::Done
                     && w.identity_search == IdentitySearch::Done
                     && w.identities.len() >= 2)
-                    .then(|| w.clone())
+                    .then(|| {
+                        require_public_contacts(s);
+                        w.clone()
+                    })
             }
             _ => None,
         });
@@ -3276,6 +3330,7 @@ mod tests {
                 Event::Snapshot(s) => {
                     let w = s.wallet.as_ref()?;
                     (w.identity.as_ref()?.id == id).then(|| {
+                        require_public_contacts(s);
                         (
                             w.balances.credits,
                             w.contacts.iter().map(|c| c.identity_id.clone()).collect(),
@@ -3319,6 +3374,12 @@ mod tests {
         let (before, _) = shown(&core, &a.id);
         core.send(spend(Spend::AddContact {
             name: format!("@{}", b.name),
+            terms: evolite_api::ContactTerms::new(
+                &a.id,
+                &b.id,
+                evolite_api::ContactsChannel::Public,
+                None,
+            ),
         }));
         let started = Instant::now();
         let sent = wait_for(&core, 5, |e| match e {
@@ -3376,6 +3437,12 @@ mod tests {
         core.send(Command::ChooseIdentity { id: a.id.clone() });
         core.send(spend(Spend::AddContact {
             name: format!("@{}", b.name),
+            terms: evolite_api::ContactTerms::new(
+                &a.id,
+                &b.id,
+                evolite_api::ContactsChannel::Public,
+                None,
+            ),
         }));
         let again = wait_for(&core, 5, |e| match e {
             Event::Done {

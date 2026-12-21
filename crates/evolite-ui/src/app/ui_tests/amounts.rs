@@ -87,6 +87,64 @@ fn hidden_amounts_read_dots_everywhere() {
     assert!(has_text(&kit, "•••• credits\n≈ •••• operations"));
 }
 
+/// Rechecking the same coins changes the Mixed tile's detail, but keeps «Total».
+/// The eye hides both amounts from the screen and the screen reader.
+#[test]
+fn overview_keeps_the_total_while_mixed_coins_are_being_checked() {
+    let (_turn, mut kit) = demo_app("overview-mixed", "en");
+    wait_for(&mut kit, "the unfinished coins", |k| {
+        has_words(k, "not mixed yet ≈ 0.0300")
+    });
+    let before = total(&kit);
+    assert!(has_text(&kit, &before) && painted_has(&kit, &before));
+
+    // Keep the edit identical across frames, even if the demo sends another snapshot.
+    let mut mixed = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.wallet.as_ref())
+        .and_then(|w| w.balances.mixed)
+        .expect("the demo's mixed coins");
+    mixed.checking = std::mem::take(&mut mixed.unfinished);
+    let draw = |kit: &mut Kit, detail: &str| {
+        show_wallet_edited(
+            kit,
+            3,
+            detail,
+            |w| w.balances.mixed = Some(mixed),
+            |k| has_words(k, detail),
+        );
+        assert!(painted_has(kit, detail));
+    };
+    let checking = "being checked ≈ 0.0300";
+    draw(&mut kit, checking);
+    let during = total(&kit);
+    assert!(has_text(&kit, &during) && painted_has(&kit, &during));
+
+    button(&kit, HIDE).click();
+    draw(&mut kit, "being checked ••••");
+    assert!(has_text(&kit, "•••• DASH") && painted_has(&kit, "•••• DASH"));
+    for amount in [during.as_str(), "0.0300"] {
+        assert!(!painted_has(&kit, amount), "{amount} is visible");
+        let spoken = kit.query_all_by(|_| true).any(|n| {
+            let node = n.accesskit_node();
+            [node.label(), node.value(), node.description()]
+                .into_iter()
+                .flatten()
+                .any(|text| text.contains(amount))
+        });
+        assert!(!spoken, "a screen reader still says {amount}");
+    }
+
+    button(&kit, SHOW).click();
+    draw(&mut kit, checking);
+    assert!(
+        has_text(&kit, &before) && painted_has(&kit, &before),
+        "the same coins must keep the same total: {before}, now {during}"
+    );
+}
+
 /// AC-D3: no reveal on hover — the pointer over the hidden total leaves it «••••».
 #[test]
 fn the_pointer_does_not_reveal_a_hidden_amount() {

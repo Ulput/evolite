@@ -102,8 +102,7 @@ pub(super) fn address_preview(
         Some(Err(e)) if typed_address && form.previewed == typed => Some(send_error(e)),
         _ => None,
     }
-    // R-1: a contact whose request points to a disabled key, said before the
-    // password, as the core refuses it.
+    // A channel refusal is shown before the password.
     .or_else(|| {
         (source.source == Source::Core)
             .then(|| broken_channel(cx, typed))

@@ -9,9 +9,8 @@ const TOO_SMALL: &str =
 /// Money that is there but not final yet (R-5).
 const NOT_SETTLED: &str = tr!("Part of your balance is not confirmed yet: try again in a minute");
 
-/// R-1: a contact whose request points to a disabled key has no address to pay to,
-/// now or in a minute: refused before the password, by name when there is one. Only that a
-/// channel is broken goes to the journal (R-6).
+/// The wallet reports a permanent failure without exposing the cause. Refuse before
+/// the password and record only the category, never the contact.
 fn refuse_broken(contact: &Contact, label: Option<&str>) -> Result<(), CoreError> {
     if !contact.channel_broken {
         return Ok(());
@@ -19,10 +18,10 @@ fn refuse_broken(contact: &Contact, label: Option<&str>) -> Result<(), CoreError
     crate::diag::record(crate::diag::Record::ContactChannelBroken);
     Err(CoreError::NotAvailable(match label {
         Some(label) => format!(
-            tr!("You cannot pay @{} by DashPay yet: their contact request points to a disabled key. Payments will work again once they send you a new contact request."),
+            tr!("You cannot pay @{} by DashPay yet: their contact request cannot be used for payments. Payments will work again once they send you a new contact request."),
             label
         ),
-        None => tr!("You cannot pay this contact by DashPay yet: their contact request points to a disabled key. Payments will work again once they send you a new contact request.").into(),
+        None => tr!("You cannot pay this contact by DashPay yet: their contact request cannot be used for payments. Payments will work again once they send you a new contact request.").into(),
     }))
 }
 
@@ -30,6 +29,21 @@ impl Real {
     /// Who a Core payment to `to` goes to: a testnet address, or an established contact by name
     /// or — one without a name — by its identity id.
     pub(in crate::real) fn core_payee(&self, to: &str) -> Result<CorePayee, CoreError> {
+        self.core_payee_or(to, |label| {
+            CoreError::NotAvailable(format!(
+                tr!("@{label} is not in your contacts: a Core payment by name goes only to a DashPay contact"),
+                label = label
+            ))
+        })
+    }
+
+    /// Core and Mixed offer different advice only when the name is known to be
+    /// missing. A broken channel or a pending name lookup keeps its own refusal.
+    pub(super) fn core_payee_or(
+        &self,
+        to: &str,
+        missing: impl FnOnce(&str) -> CoreError,
+    ) -> Result<CorePayee, CoreError> {
         let by_id = self
             .contacts
             .iter()
@@ -74,9 +88,7 @@ impl Real {
                                 .into(),
                         )
                     } else {
-                        CoreError::NotAvailable(format!(
-                            tr!("@{label} is not in your contacts: a Core payment by name goes only to a DashPay contact")
-                        , label = label))
+                        missing(&label)
                     }
                 })?;
             refuse_broken(contact, Some(&label))?;

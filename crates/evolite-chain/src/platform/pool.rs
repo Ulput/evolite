@@ -233,7 +233,10 @@ fn last_spent<K: PartialEq>(
 
 /// The one Orchard account evolite uses.
 #[cfg(feature = "pool")]
-const ACCOUNT: u32 = 0;
+pub(crate) const ACCOUNT: u32 = 0;
+
+#[cfg(feature = "pool")]
+pub(crate) use imp::{POOL_READ_WAIT, prove};
 
 #[cfg(feature = "pool")]
 mod imp {
@@ -315,7 +318,7 @@ mod imp {
     /// How long a snapshot waits for the pool's reads. A scan holds the pool's store for seconds
     /// (the first one for minutes): the snapshot, and with it every line of the history, does not
     /// wait behind it.
-    const POOL_READ_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
+    pub(crate) const POOL_READ_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 
     /// The account's spendable credits by the store's ledger, and when the pool was read: the
     /// time of this run's last SUCCESSFUL pass of the wallet (`passed`), and only
@@ -1013,7 +1016,7 @@ mod imp {
             Ok((id.to_string(Encoding::Base58), credits))
         }
 
-        async fn coordinator(
+        pub(crate) async fn coordinator(
             &self,
         ) -> Result<Arc<platform_wallet::wallet::shielded::NetworkShieldedCoordinator>, String>
         {
@@ -1027,10 +1030,7 @@ mod imp {
 
     /// Runs a move that builds an Orchard proof on a blocking thread of this runtime: the proof
     /// takes the CPU for tens of seconds and must not hold a worker the loop needs.
-    async fn prove<F, T>(work: F) -> Result<T, PoolError>
-    where
-        F: std::future::Future<Output = Result<T, PoolError>>,
-    {
+    pub(crate) async fn prove<F: std::future::Future>(work: F) -> F::Output {
         let handle = tokio::runtime::Handle::current();
         tokio::task::block_in_place(move || handle.block_on(work))
     }
@@ -2105,7 +2105,7 @@ mod to_identity_tests {
 }
 
 #[cfg(all(test, feature = "pool"))]
-mod offline_pool_tests {
+pub(crate) mod offline_pool_tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
     use super::imp::operations;
     use super::*;
@@ -2242,7 +2242,7 @@ mod offline_pool_tests {
         (chain, wallet, dir)
     }
 
-    async fn bound_pool(
+    pub(crate) async fn bound_pool(
         name: &str,
     ) -> (
         Chain,

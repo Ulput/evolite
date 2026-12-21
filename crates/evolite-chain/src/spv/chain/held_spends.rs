@@ -14,9 +14,9 @@
 //! - key-wallet releases the coin for a rescan to find, it does not credit it again: the filters
 //!   are rescanned from the earliest released coin's block, so the coin is back in the same run.
 //!
-//! After a restart platform-wallet 5.1 replays the unconfirmed sends it stored (`load: replayed
-//! unconfirmed outgoing sends`), so they are held and expire as in the run; nothing is held again
-//! here any more. Our own sends never expire here: they may still be live, and are rebroadcast.
+//! The SQLite store restores observed pending payments before the manager is published.
+//! The clock below depends only on the live records and the saved ownership markers.
+//! Restoring an observation gives no permission to resend it.
 
 use super::*;
 use key_wallet::dashcore::{OutPoint, Txid};
@@ -65,7 +65,7 @@ impl Chain {
     }
 
     /// At a wallet's load: `held-since.json` in step, and what has run out expired.
-    /// platform-wallet already held the stored unconfirmed sends again (its load replays them).
+    /// The store has already restored the reversible spend records.
     pub(super) async fn hold_stored_spends(&self, wallet: &PlatformWallet) {
         self.keep_held_since(wallet).await;
     }

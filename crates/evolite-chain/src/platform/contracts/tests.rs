@@ -129,6 +129,127 @@ fn a_token_row_changed_on_the_disk_gives_no_settings() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap().parent().unwrap());
 }
 
+/// Fail the open without holding a file handle: even on Windows a mistaken rename would succeed.
+#[test]
+fn temporary_open_failures_leave_the_contracts_and_search_pass_in_place() {
+    use rusqlite::ffi;
+
+    let path = folder("retry");
+    let cache = ContractCache::new(path.clone());
+    cache
+        .put_with_pass(
+            vec![contract(7, 0)],
+            1_000,
+            Some(("token_search", b"page-1")),
+        )
+        .unwrap();
+    drop(cache);
+    let cache = ContractCache::new(path.clone());
+    for code in [
+        ffi::SQLITE_BUSY,
+        ffi::SQLITE_LOCKED,
+        ffi::SQLITE_FULL,
+        ffi::SQLITE_IOERR,
+        ffi::SQLITE_CANTOPEN,
+        ffi::SQLITE_READONLY,
+    ] {
+        let mut attempts = 0;
+        let result = cache.open_with_recovery(|_| {
+            attempts += 1;
+            Err(rusqlite::Error::SqliteFailure(ffi::Error::new(code), None))
+        });
+        assert_eq!(
+            result.unwrap_err().sqlite_error_code(),
+            Some(ffi::Error::new(code).code)
+        );
+        assert_eq!(attempts, 1);
+        assert!(path.is_file());
+    }
+    for entry in std::fs::read_dir(path.parent().unwrap()).unwrap() {
+        let name = entry.unwrap().file_name();
+        assert!(!name.to_string_lossy().contains(".unreadable-"), "{name:?}");
+    }
+    assert_eq!(cache.pass("token_search").as_deref(), Some(&b"page-1"[..]));
+    assert_eq!(
+        cache.get(&Identifier::from([7; 32])).unwrap().checked_at,
+        1_000
+    );
+    cache.close();
+    let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap().parent().unwrap());
+}
+
+/// Report a corrupt database on the first open and use SQLite for any retry.
+fn report_corruption(cache: &ContractCache) -> rusqlite::Result<Connection> {
+    use rusqlite::ffi;
+
+    let mut first = true;
+    cache.open_with_recovery(|path| {
+        if std::mem::take(&mut first) {
+            let error = ffi::Error::new(ffi::SQLITE_CORRUPT);
+            return Err(rusqlite::Error::SqliteFailure(error, None));
+        }
+        open(path)
+    })
+}
+
+/// The main file is temporarily unavailable at rename time. Its journals must stay with it,
+/// and the same cache must still be able to recover when the file is available again.
+#[test]
+fn a_failed_move_can_be_retried_without_separating_the_journals() {
+    let path = folder("retry-move");
+    let cache = ContractCache::new(path.clone());
+    let dir = path.parent().unwrap();
+    std::fs::create_dir_all(dir).unwrap();
+    let wal = dir.join("contracts.db-wal");
+    let shm = dir.join("contracts.db-shm");
+    std::fs::write(&wal, b"wal").unwrap();
+    std::fs::write(&shm, b"shm").unwrap();
+    // Missing source forces rename to fail even with elevated privileges.
+    assert_eq!(
+        report_corruption(&cache).unwrap_err().sqlite_error_code(),
+        Some(ErrorCode::DatabaseCorrupt)
+    );
+    assert_eq!(std::fs::read(&wal).unwrap(), b"wal");
+    assert_eq!(std::fs::read(&shm).unwrap(), b"shm");
+
+    std::fs::write(&path, b"broken").unwrap();
+    report_corruption(&cache)
+        .unwrap()
+        .execute("INSERT INTO pass VALUES ('search', X'02')", [])
+        .unwrap();
+    drop(report_corruption(&cache).unwrap());
+    assert_eq!(cache.pass("search"), Some(vec![2]));
+    cache.close();
+    let archived: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|file| file.to_string_lossy().contains(".unreadable-"))
+        .map(|file| std::fs::read(file).unwrap())
+        .collect();
+    assert_eq!(archived.len(), 3);
+    for bytes in [b"broken".as_slice(), b"wal", b"shm"] {
+        assert!(archived.iter().any(|data| data == bytes));
+    }
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap().parent().unwrap());
+}
+
+/// Both slots saw the same corruption. The second report must not displace the replacement.
+#[test]
+fn corruption_is_recovered_only_once_across_reader_and_writer() {
+    let path = folder("corrupt");
+    let cache = ContractCache::new(path.clone());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"broken").unwrap();
+    report_corruption(&cache)
+        .unwrap()
+        .execute("INSERT INTO pass VALUES ('search', X'01')", [])
+        .unwrap();
+    drop(report_corruption(&cache).unwrap());
+    assert_eq!(cache.pass("search"), Some(vec![1]));
+    cache.close();
+    let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap().parent().unwrap());
+}
+
 /// A file that is not a database is set aside with what it held, and a new one is made.
 #[test]
 fn a_file_that_does_not_open_is_set_aside() {

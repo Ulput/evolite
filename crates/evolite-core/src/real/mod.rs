@@ -110,37 +110,6 @@ const NAME_RETRY: Duration = Duration::from_secs(30);
 /// How many contacts' names are read at once: less load on DAPI.
 const NAMES_AT_ONCE: usize = 4;
 
-/// Whether Platform refused a transition for a key or its signature: a key disabled or
-/// missing there, a purpose or level it does not allow, a revision behind, a signature that does
-/// not check — what a key set changed in another app looks like. By the consensus errors' names
-/// and their words (rs-dpp 575d961).
-fn about_keys(text: &str) -> bool {
-    const NAMES: [&str; 9] = [
-        "PublicKeyIsDisabled",
-        "IdentityPublicKeyIsDisabled",
-        "InvalidSignaturePublicKeyPurpose",
-        "InvalidSignaturePublicKeySecurityLevel",
-        "InvalidStateTransitionSignature",
-        "MissingPublicKey",
-        "InvalidIdentityRevision",
-        "WrongPublicKeyPurpose",
-        "PublicKeySecurityLevelNotMet",
-    ];
-    const WORDS: [&str; 7] = [
-        " is disabled",
-        "invalid state transition signature",
-        "doesn't exist",
-        "has invalid revision",
-        "invalid public key purpose",
-        "invalid identity key purpose",
-        "invalid public key security level",
-    ];
-    let lower = text.to_lowercase();
-    NAMES.iter().any(|n| text.contains(n))
-        || (lower.contains("key") || lower.contains("signature") || lower.contains("revision"))
-            && WORDS.iter().any(|w| lower.contains(w))
-}
-
 /// Whether an answer is a refusal for a key: then the identities are read again.
 fn refused_for_keys(event: &Event) -> bool {
     matches!(
@@ -176,7 +145,7 @@ pub(in crate::real) fn platform_failure(text: String) -> CoreError {
         evolite_chain::read_failure::ReadFailure::of(&text)
     {
         out_of_date((network, known))
-    } else if about_keys(&text) {
+    } else if chain::about_keys(&text) {
         CoreError::KeysChanged
     } else if text.contains(chain::name_credits_unknown_text()) {
         CoreError::NotAvailable(chain::name_credits_unknown_text().into())
@@ -474,6 +443,8 @@ struct Parked {
     /// A rescan asked and not finished yet: noted after "Back".
     rescan_owed: Option<OwedRescan>,
     pool_wallet: Arc<std::sync::Mutex<Option<WalletId>>>,
+    /// A signed proof can outlive locking and parking the wallet.
+    pool_busy: Arc<AtomicBool>,
     contact_accounts_for: Arc<std::sync::atomic::AtomicUsize>,
     contact_accounts_busy: Arc<AtomicBool>,
     keyed_tasks: ops::keyed::KeyedTasks,
@@ -650,6 +621,8 @@ struct Real {
     names_gate: Arc<tokio::sync::Semaphore>,
     /// The contacts of the last snapshot: who may be paid by name from Core.
     contacts: Vec<Contact>,
+    private_sync: ops::private_contacts::ContactSync,
+    contact_channel: ContactsChannel,
     /// The name suggestions' cache and the search under way.
     name_search: Arc<std::sync::Mutex<ops::name_search::NameSearch>>,
     /// An identity is being made or finished: its lock is not "unfinished" meanwhile.
@@ -866,8 +839,8 @@ enum CorePayee {
 
 /// An answer to someone's contact request.
 enum ContactJob {
-    Accept,
-    Hide,
+    Accept(ContactTerms),
+    Hide(String),
 }
 
 /// How long an import from DashPay waits for the masternode lists before it goes on without

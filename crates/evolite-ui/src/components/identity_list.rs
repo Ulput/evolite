@@ -22,6 +22,7 @@ const LIST_W: f32 = 440.0;
 
 /// A row of the list.
 const ROW_H: f32 = 48.0;
+const ROW_GAP: f32 = 2.0;
 
 /// The pill's widest (the frame at 1024: the name shortened, «10 identities» beside it).
 const BUTTON_MAX: f32 = 380.0;
@@ -318,6 +319,13 @@ fn list_button(
         .on_hover_text(full)
 }
 
+/// R-1.6: count a partly hidden row, but no gap after the last row.
+fn rows_below(rows: &egui::scroll_area::ScrollAreaOutput<()>) -> usize {
+    let max_offset = rows.content_size.y - rows.inner_rect.height();
+    let hidden = (max_offset - rows.state.offset.y).max(0.0);
+    (hidden / (ROW_H + ROW_GAP)).ceil() as usize
+}
+
 /// The list under the button. True when it closes (a choice, Esc, a click elsewhere).
 #[allow(
     clippy::too_many_lines,
@@ -426,7 +434,7 @@ fn list(
                         .max_height(room.min(ROW_H * 6.0))
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.spacing_mut().item_spacing.y = ROW_GAP;
                             for (i, entry) in entries.iter().enumerate() {
                                 let hit = row(ui, a, *entry, (on, i == state.at), inner);
                                 if i == state.at && (down || up) {
@@ -437,11 +445,7 @@ fn list(
                                 }
                             }
                         });
-                    // R-1.6: how many rows are below what is seen.
-                    let seen_to = rows.state.offset.y + rows.inner_rect.height();
-                    let below = entries
-                        .len()
-                        .saturating_sub(((seen_to + 1.0) / (ROW_H + 2.0)).floor() as usize);
+                    let below = rows_below(&rows);
                     if below > 0 {
                         ui.label(muted_txt(
                             &p,
@@ -673,6 +677,41 @@ mod tests {
         assert!(!found(&c, "rd3"), "the id by its start only");
         assert!(!found(&c, "werner"));
         assert!(found(&c, "  "), "nothing searched: all");
+    }
+
+    #[test]
+    fn the_hint_counts_only_rows_extending_below_the_viewport() {
+        let identities = [
+            choice(Some("kestrel1"), None),
+            choice(Some("kestrel2"), None),
+            choice(Some("falcon"), None),
+        ];
+        let below = |query: &str, offset: f32| {
+            let entries = entries_of(&identities, Some(false), query);
+            let mut count = None;
+            egui::Context::default()
+                .run_ui(Default::default(), |ui| {
+                    let rows = egui::ScrollArea::vertical()
+                        .max_height(2.0 * ROW_H + ROW_GAP)
+                        .vertical_scroll_offset(offset)
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = ROW_GAP;
+                            for _ in &entries {
+                                ui.allocate_space(vec2(100.0, ROW_H));
+                            }
+                        });
+                    count = Some(rows_below(&rows));
+                })
+                .drop_without_applying_deltas();
+            count.unwrap()
+        };
+        let step = ROW_H + ROW_GAP;
+        assert_eq!(below("", 0.0), 2, "All and three identities");
+        assert_eq!(below("", step), 1);
+        assert_eq!(below("", 2.0 * step), 0, "last row fully visible");
+        assert_eq!(below("", 2.0 * step - 1.0), 1, "last row clipped");
+        assert_eq!(below("@kes", 0.0), 0, "both matches fit without All");
+        assert_eq!(below("missing", 0.0), 0);
     }
 
     /// A1.7: credits not read are «—», never «0».

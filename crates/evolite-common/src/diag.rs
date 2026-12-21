@@ -143,7 +143,8 @@ pub enum Record {
         step: &'static str,
         ms: u64,
     },
-    /// A core file that did not save: its name only, what was done and the I/O error's kind.
+    /// A storage operation: only a fixed file category, the operation and the error kind
+    /// reach the journal.
     Storage {
         file: String,
         op: &'static str,
@@ -568,7 +569,7 @@ impl Record {
                 json!({"k": "stuck_step", "step": step, "ms": ms})
             }
             Record::Storage { file, op, error } => {
-                json!({"k": "storage", "file": scrub(file), "op": op, "error": error})
+                json!({"k": "storage", "file": storage_file(file), "op": op, "error": error})
             }
             Record::Panic {
                 location,
@@ -928,7 +929,70 @@ pub fn error_kind_of_debug(debug: &str) -> String {
     }
 }
 
-/// A file of the core that did not save: its name only.
+/// Automatic copies carry the wallet name. A manual copy can have any name, even
+/// without an extension. Keep only known labels, including those in newer journals.
+fn storage_file(file: &str) -> &'static str {
+    const FILES: &[&str] = &[
+        "address-book.json",
+        "auto-backup",
+        "auto-backup.json",
+        "backup",
+        "collections.json",
+        "connected-apps.json",
+        "contact-addresses.json",
+        "contact-names.json",
+        "contact-rescans.json",
+        "contact-resend.json",
+        "contracts.db",
+        "core-balance.json",
+        "core-node-mainnet.txt",
+        "core-node.txt",
+        "fund-intents.json",
+        "gap-rescans.json",
+        "held-payments.json",
+        "held-since.json",
+        "hidden-requests.json",
+        "instant-locks.json",
+        "lock-status.json",
+        "mempool-seen.json",
+        "mined.json",
+        "name-requests.json",
+        "nft-search.json",
+        "nft-series.json",
+        "notes.enc",
+        "own-contracts.json",
+        "pending-names.json",
+        "platform-history.json",
+        "platform-sync.json",
+        "pool-history.json",
+        "pool-identity.json",
+        "pool-payouts.json",
+        "registration.json",
+        "settings.json",
+        "token-history.json",
+        "tokens.json",
+        "top-up-credits.json",
+        "trusted-issuers.json",
+        "unlock-attempts.json",
+        "voting.enc",
+        "wallet.json",
+        "wallets.json",
+    ];
+    if file
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("evbackup"))
+    {
+        return "backup";
+    }
+    FILES
+        .iter()
+        .copied()
+        .find(|&name| name == file)
+        .unwrap_or("other")
+}
+
+/// Records a failure without the directory or the error text. As for direct Storage
+/// records, the file name becomes a fixed category when the line is made.
 pub fn storage_failed(path: &Path, op: &'static str, error: &std::io::Error) {
     record(Record::Storage {
         file: path
@@ -1048,14 +1112,110 @@ pub fn dir() -> Option<PathBuf> {
     JOURNAL.get().map(|j| j.dir.clone())
 }
 
-/// The journal's files, oldest first.
-pub fn files() -> Vec<PathBuf> {
-    dir().map(|d| journal_files(&d)).unwrap_or_default()
+/// The report copies files verbatim. Keep the sanitized snapshots alive until it finishes.
+#[derive(Default)]
+pub struct ReportFiles {
+    folder: Option<PathBuf>,
+    paths: Vec<PathBuf>,
+}
+
+impl std::ops::Deref for ReportFiles {
+    type Target = [PathBuf];
+
+    fn deref(&self) -> &Self::Target {
+        &self.paths
+    }
+}
+
+impl Drop for ReportFiles {
+    fn drop(&mut self) {
+        for path in &self.paths {
+            let _ = std::fs::remove_file(path);
+        }
+        if let Some(folder) = &self.folder {
+            let _ = std::fs::remove_dir(folder);
+        }
+    }
+}
+
+/// The journal for a report, oldest first. Never fall back to the originals on failure.
+pub fn files() -> ReportFiles {
+    dir().map(|d| report_files(&d)).unwrap_or_default()
+}
+
+fn report_files(dir: &Path) -> ReportFiles {
+    let mut report = ReportFiles::default();
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let folder = dir.join(format!(".report-{}-{stamp}", std::process::id()));
+    if std::fs::create_dir(&folder).is_err() {
+        return report;
+    }
+    report.folder = Some(folder.clone());
+    for path in journal_files(dir) {
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        if !path
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE)
+        {
+            continue;
+        }
+        let Ok(contents) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let snapshot = folder.join(name);
+        let Ok(mut file) = std::fs::File::create_new(&snapshot) else {
+            continue;
+        };
+        if file
+            .write_all(report_contents(&contents).as_bytes())
+            .is_ok()
+        {
+            report.paths.push(snapshot);
+        } else {
+            drop(file);
+            let _ = std::fs::remove_file(snapshot);
+        }
+    }
+    report
+}
+
+/// Today's file can contain both old and new records after an upgrade. Skip torn lines.
+fn report_contents(contents: &str) -> String {
+    let mut result = String::with_capacity(contents.len());
+    for line in contents.lines() {
+        let Ok(mut fields) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let Some(kind) = fields["k"].as_str() else {
+            continue;
+        };
+        if kind == "storage" {
+            let category = fields["file"].as_str().map(storage_file).unwrap_or("other");
+            fields["file"] = category.into();
+            result.push_str(&fields.to_string());
+        } else {
+            result.push_str(line);
+        }
+        result.push('\n');
+    }
+    result
 }
 
 /// "Clear journal": every file goes; what comes next starts a new one.
 pub fn clear() -> std::io::Result<()> {
-    for file in files() {
+    if let Some(dir) = dir() {
+        clear_journal(&dir)?;
+    }
+    Ok(())
+}
+
+fn clear_journal(dir: &Path) -> std::io::Result<()> {
+    for file in journal_files(dir) {
         std::fs::remove_file(file)?;
     }
     Ok(())
@@ -1531,6 +1691,95 @@ mod tests {
         assert_eq!(fields["k"], "name_search");
         assert_eq!(fields["found"], 7);
         assert_eq!(fields["cached"], true);
+    }
+
+    #[test]
+    fn backup_name_redaction() {
+        let error = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Savings Anna");
+        for (file, category) in [
+            (
+                "evolite-Savings Anna-testnet-2026-12-02-auto.evbackup",
+                "backup",
+            ),
+            ("Копия семьи.EVBACKUP", "backup"),
+            ("Savings Anna", "other"),
+            ("Anna-wallets.json", "other"),
+            ("auto-backup", "auto-backup"),
+            ("wallets.json", "wallets.json"),
+            ("notes.enc", "notes.enc"),
+        ] {
+            let line = Record::Storage {
+                file: file.into(),
+                op: "write",
+                error: io_error_kind(&error),
+            }
+            .line(UNIX_EPOCH);
+            assert_eq!(
+                line,
+                format!(
+                    r#"{{"t":"1970-01-01T00:00:00.000Z","k":"storage","file":"{category}","op":"write","error":"permission_denied"}}"#
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn backup_name_redaction_in_a_report_after_upgrade() {
+        let dir = std::env::temp_dir().join(format!("evolite-diag-report-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let old = dir.join("evolite-2026-12-01.log");
+        let new = dir.join("evolite-2026-12-02.log");
+        let unreadable = dir.join("evolite-2026-12-02.1.log");
+        std::fs::write(&unreadable, [0xff]).unwrap();
+        let legacy = concat!(
+            r#"{"k":"storage","file":"evolite-Savings Anna-testnet-2026-12-01-auto.evbackup","op":"write","error":"storage_full"}"#,
+            "\n",
+            r#"{"k":"storage","file":"Копия семьи","op":"sync dir","error":"read_only"}"#,
+            "\n",
+            r#"{"k":"storage","file":"Torn personal name"#,
+            "\n",
+        );
+        let fresh = Record::Storage {
+            file: "New wallet.evbackup".into(),
+            op: "write",
+            error: "permission_denied",
+        }
+        .line(UNIX_EPOCH);
+        let mixed = format!("{legacy}{fresh}\n");
+        std::fs::write(&old, &mixed).unwrap();
+        let safe = format!(
+            "{fresh}\n{}\n",
+            Record::SyncError {
+                text: "timeout".into()
+            }
+            .line(UNIX_EPOCH)
+        );
+        std::fs::write(&new, &safe).unwrap();
+
+        let report = report_files(&dir);
+        let paths: &[PathBuf] = &report;
+        assert_eq!(paths.len(), 2);
+        assert_eq!(paths[0].file_name(), old.file_name());
+        assert_eq!(paths[1].file_name(), new.file_name());
+        let expected = concat!(
+            r#"{"k":"storage","file":"backup","op":"write","error":"storage_full"}"#,
+            "\n",
+            r#"{"k":"storage","file":"other","op":"sync dir","error":"read_only"}"#,
+            "\n",
+        );
+        assert_eq!(
+            std::fs::read_to_string(&paths[0]).unwrap(),
+            format!("{expected}{fresh}\n")
+        );
+        assert_eq!(std::fs::read_to_string(&paths[1]).unwrap(), safe);
+        let snapshot = paths[0].clone();
+        drop(report);
+        assert!(!snapshot.exists());
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), mixed);
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), safe);
+        assert_eq!(std::fs::read(&unreadable).unwrap(), [0xff]);
+        clear_journal(&dir).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

@@ -261,7 +261,11 @@ fn row(
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
         // No answer goes without DashPay's keys.
         let no_keys = *label == tr!("Accept") && state.keys_missing;
-        let enabled = !state.waiting() && !no_keys;
+        let blocked_payment = *label == tr!("Send") && (c.channel_broken || c.channel_preparing);
+        let enabled = !state.waiting()
+            && !no_keys
+            && !blocked_payment
+            && !(*label == tr!("Accept") && state.replies_blocked);
         let mut resp = button_enabled(&mut child, a, label, *kind, Some(*w), enabled);
         if no_keys {
             resp = resp.on_disabled_hover_text(
@@ -269,13 +273,12 @@ fn row(
             );
         }
         if *label == tr!("Hide") {
-            resp = hide_hint(&child, resp);
+            resp = hide_hint(&child, resp, c.received_privately);
         }
         if resp.clicked() {
             clicked_button = true;
             match *label {
-                // The answer is public for good: "Accept the request" says so first, and asks
-                // for the password when the wallet wants it.
+                // Confirm the channel and payer before the spend.
                 tr!("Accept") => {
                     state.flow.password.forget();
                     state.accepting = Some(c.identity_id.clone());

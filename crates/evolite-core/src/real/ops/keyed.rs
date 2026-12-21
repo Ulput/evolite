@@ -36,6 +36,7 @@ impl KeyedTasks {
 
 /// What the tasks are.
 pub(in crate::real) const IDENTITIES: &str = "identities";
+pub(in crate::real) const PRIVATE_CONTACTS: &str = "private_contacts";
 pub(in crate::real) const POOL: &str = "pool";
 pub(in crate::real) const CONTACT_COINS: &str = "contact_coins";
 pub(in crate::real) const CONTACT_ACCOUNTS: &str = "contact_accounts";

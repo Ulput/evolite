@@ -718,7 +718,7 @@ impl App {
                 Screen::Overview => self.draw_overview(ui, cx),
                 Screen::Budget => screens::budget::budget(ui, a, cx, &mut self.budget),
                 Screen::Activity => screens::activity(ui, a, cx, &mut self.history),
-                Screen::Send => screens::send::send(ui, a, cx, &mut self.send),
+                Screen::Send => screens::send::send(ui, a, cx, &mut self.send, &mut self.contacts),
                 Screen::Receive => {
                     screens::receive::receive(ui, a, cx, &mut self.receive, &mut self.message)
                 }
@@ -944,6 +944,16 @@ impl App {
                 self.identity.open_for(id);
             }
         }
+        if let Some(name) = cx.take_add_contact()
+            && !self.contacts.waiting()
+        {
+            self.contacts.result = None;
+            self.contacts.flow.password.forget();
+            self.contacts.adding = Some(screens::contacts::AddContact {
+                name,
+                ..Default::default()
+            });
+        }
         if cx.take_add_name() {
             self.identity.open_add_name();
         }
@@ -1019,6 +1029,10 @@ impl App {
             if self.dev.names_offline && matches!(command, Command::SuggestNames { .. }) {
                 continue;
             }
+            if let Command::ResolveName { name } = &command {
+                self.tokens.on_resolving(name);
+            }
+            self.contacts.track_public_request(&command);
             self.core.send(command);
         }
     }

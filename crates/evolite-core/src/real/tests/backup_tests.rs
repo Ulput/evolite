@@ -203,6 +203,8 @@ fn every_file_of_the_wallet_folder_is_decided_for_the_backup() {
         .collect();
     // Beside the journal (`with_file_name`), and the interface's own half of the settings.
     in_folder.extend(["top-up-credits.json", "settings.json"]);
+    // The scan cursor lives beside the wallet database.
+    in_folder.push("private-contacts.json");
     let decided: Vec<&str> = evolite_local::backup::FOLDER_FILES
         .iter()
         .map(|(name, _, _)| *name)
@@ -231,6 +233,8 @@ fn every_file_of_the_wallet_folder_is_decided_for_the_backup() {
         "pool-identity.json",
         "registration.json",
         "platform-wallet.db",
+        "private-contacts.json",
+        "shielded-pool.db",
     ] {
         assert!(!taken(never), "{never}");
     }

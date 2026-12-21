@@ -1714,7 +1714,16 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
         ui.data_mut(|d| d.insert_temp(body_of_id(), act.id));
         crate::components::dialog_middle_to_top(ui.ctx(), "activity-card");
     }
-    let closed = Dialog::headed("activity-card", 464.0, |ui, a| {
+    let width = if text::private_contact(act) {
+        if ui.ctx().content_rect().width() >= 1280.0 {
+            568.0
+        } else {
+            504.0
+        }
+    } else {
+        464.0
+    };
+    let closed = Dialog::headed("activity-card", width, |ui, a| {
         card_header(ui, a, act, now, book);
     })
     .held(held)
@@ -1727,7 +1736,7 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
             ui.horizontal(|ui| {
                 crate::components::amount_label(
                     ui,
-                    &if text::cost_unknown(act) {
+                    &if text::private_contact(act) || text::cost_unknown(act) {
                         "—".to_owned()
                     } else {
                         text::signed_amount(act.amount)
@@ -1749,6 +1758,15 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
                     crate::components::proof_seal(ui, a, act.proof);
                 });
             });
+            if text::private_contact(act) {
+                let words = match act.kind {
+                    ActivityKind::ContactRequest { accepting: true, .. }
+                    | ActivityKind::ContactRequestIn { state: evolite_api::RequestState::TheyAccepted, .. } =>
+                        tr!("The reply was private and paid from the Private pool."),
+                    _ => tr!("Paid from the Private pool, not from identity credits. The request is private: only you and the person you add see it."),
+                };
+                crate::components::info_notice(ui, a, words);
+            }
             if let Some(detail) = card_detail(act) {
                 // (Mockups 01-08): from where to where, the parts of the amount,
                 // when, and what proved it in words. The chain is in the header and the block

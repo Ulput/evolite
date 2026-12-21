@@ -714,7 +714,7 @@ fn from_rows(
             ),
         }
     };
-    let others: Vec<TopUpFrom> = [TopUpFrom::Pool, TopUpFrom::Mixed, TopUpFrom::Core]
+    let others = [TopUpFrom::Pool, TopUpFrom::Mixed, TopUpFrom::Core]
         .into_iter()
         .filter(|f| {
             *f != from
@@ -723,24 +723,15 @@ fn from_rows(
                     TopUpFrom::Mixed => mixed_has(w) > 0,
                     TopUpFrom::Core => true,
                 }
-        })
-        .collect();
-    // The pool connected but holding less than a top-up from it needs — shown in the
-    // list, off, with why, so the list opens and says it (it did nothing before).
-    // On 5.1 (QA): the pool not read yet (connecting, or connected and never read) — in
-    // the list too, off, «Reading the pool…»: the arrow never promises a choice and does nothing.
-    let pool_reading =
-        w.pool.connecting || (w.pool.address.is_some() && w.pool.checked_at.is_none());
-    let pool_short =
-        from != TopUpFrom::Pool && (w.pool.address.is_some() || pool_reading) && !pool_has(w);
+        });
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         field_label(ui, &p, tr!("From"));
         let (icon, title, value) = row(from);
-        if crate::components::select_row(ui, a, icon, title, Some(&value)).clicked()
-            && !busy
-            && (!others.is_empty() || pool_short)
-        {
+        let clicked = crate::components::select_row(ui, a, icon, title, Some(&value)).clicked();
+        if busy {
+            form.sources_open = false;
+        } else if clicked {
             form.sources_open = !form.sources_open;
         }
         if form.sources_open {
@@ -752,12 +743,21 @@ fn from_rows(
                     form.sources_open = false;
                 }
             }
-            if pool_short {
+            // Even before the first pool read starts, the list opens and explains why
+            // the pool cannot pay. An unknown balance is not a shortfall.
+            if from != TopUpFrom::Pool && !pool_has(w) {
                 let (icon, title, value) = row(TopUpFrom::Pool);
+                let waiting = w.pool.address.is_none() && !w.pool.connecting;
+                let reading =
+                    w.pool.connecting || (w.pool.address.is_some() && w.pool.checked_at.is_none());
                 ui.add_enabled_ui(false, |ui| {
-                    crate::components::select_row(ui, a, icon, title, Some(&value));
+                    let balance = if waiting || reading { "—" } else { &value };
+                    crate::components::select_row(ui, a, icon, title, Some(balance));
                 });
-                let why = if pool_reading {
+                let why = if waiting {
+                    tr!("The pool connects after syncing with Platform — usually a minute")
+                        .to_owned()
+                } else if reading {
                     tr!("Reading the pool on Platform — the first time takes a few minutes")
                         .to_owned()
                 } else {
@@ -1008,4 +1008,103 @@ pub(super) fn top_up_blocked(wallet: &Wallet, state: &IdentityState) -> Option<&
 
 pub(super) fn open_top_up(state: &mut IdentityState) {
     state.open_top_up();
+}
+
+#[cfg(all(test, feature = "dev-tools"))]
+mod tests {
+    use super::*;
+    use egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    struct Sources {
+        wallet: Wallet,
+        form: TopUpForm,
+        busy: bool,
+    }
+
+    fn click(kit: &mut Harness<'_, Sources>, source: &str) {
+        kit.query_all_by(|n| {
+            n.role() == Role::ComboBox && n.label().is_some_and(|l| l.starts_with(source))
+        })
+        .next()
+        .expect("source row")
+        .click();
+        kit.run_steps(3);
+    }
+
+    #[test]
+    fn sources_open_before_the_pool_connects_and_stay_locked_during_a_top_up() {
+        let now = chrono::Local::now();
+        let mut wallet = evolite_core::scenario::Scenario::default()
+            .snapshot(now.timestamp())
+            .wallet
+            .expect("demo wallet");
+        wallet.balances.mixed = None;
+        wallet.balances.shielded = 0;
+        wallet.pool.address = None;
+        wallet.pool.checked_at = None;
+        wallet.pool.connecting = false;
+        let mut assets = Assets {
+            p: crate::theme::DARK,
+            icons: crate::icons::Icons::load(),
+            avatars: Default::default(),
+        };
+        let mut kit = Harness::new_ui_state(
+            |ui, s: &mut Sources| {
+                if ui.ctx().cumulative_frame_nr() == 0 {
+                    crate::theme::install_fonts(ui.ctx(), crate::i18n::Lang::En, false);
+                    return;
+                }
+                let from = top_up_from(&s.form, &s.wallet);
+                from_rows(ui, &mut assets, &mut s.form, &s.wallet, from, s.busy, now);
+            },
+            Sources {
+                wallet,
+                form: TopUpForm::default(),
+                busy: false,
+            },
+        );
+        kit.run_steps(3);
+        let says = |kit: &Harness<'_, Sources>, words: &str| {
+            kit.query_all_by(|n| n.value().is_some_and(|v| v.contains(words)))
+                .next()
+                .is_some()
+        };
+        click(&mut kit, "From the Core wallet");
+        assert!(kit.state().form.sources_open);
+        assert!(says(&kit, "The pool connects after syncing with Platform"));
+        click(&mut kit, "From the pool");
+        assert_eq!(kit.state().form.from, None);
+
+        kit.state_mut().wallet.pool.connecting = true;
+        kit.run_steps(2);
+        assert!(says(&kit, "Reading the pool on Platform"));
+        let w = &mut kit.state_mut().wallet;
+        w.pool.connecting = false;
+        w.pool.address = Some("tdash1zexample".into());
+        kit.run_steps(2);
+        assert!(says(&kit, "Reading the pool on Platform"));
+        click(&mut kit, "From the pool");
+        assert_eq!(kit.state().form.from, None);
+
+        let s = kit.state_mut();
+        s.form.from = Some(TopUpFrom::Core);
+        s.wallet.pool.checked_at = Some(now.timestamp());
+        s.wallet.balances.shielded = pool_needed(&s.wallet);
+        kit.run_steps(2);
+        click(&mut kit, "From the pool");
+        assert_eq!(kit.state().form.from, Some(TopUpFrom::Pool));
+        assert!(!kit.state().form.sources_open);
+
+        click(&mut kit, "From the pool");
+        assert!(kit.state().form.sources_open);
+        kit.state_mut().form.sent_from = Some(TopUpFrom::Pool);
+        kit.state_mut().busy = true;
+        kit.run_steps(2);
+        assert!(!kit.state().form.sources_open);
+        click(&mut kit, "From the pool");
+        assert!(!kit.state().form.sources_open);
+        assert_eq!(kit.state().form.sent_from, Some(TopUpFrom::Pool));
+    }
 }

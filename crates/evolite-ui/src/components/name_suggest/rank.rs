@@ -236,6 +236,9 @@ mod tests {
             payments: u32::from(paid.is_some()),
             last_payment: paid,
             channel_broken: false,
+            channel_preparing: false,
+            sent_privately: false,
+            received_privately: false,
             record: Default::default(),
         }
     }

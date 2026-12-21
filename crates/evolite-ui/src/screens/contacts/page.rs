@@ -77,10 +77,18 @@ pub(super) fn intro(
     state: &mut ContactsState,
 ) {
     let p = a.p;
-    ui.add(
-        crate::components::muted_para(&p, tr!("DashPay contacts: you exchanged requests. The requests themselves are public; the payment keys inside them are encrypted. Each payment goes to a new address from the contact's keys. A request is a write to Platform paid for by the identity's credits."), 14.0)
-        .line_height(21.0),
-    );
+    let channel = cx.snap.private_contacts.channel;
+    let intro = match channel {
+        ContactsChannel::Private => tr!(
+            "DashPay contacts: old public requests and new private ones are in one list. A private request is paid from your Private pool; each payment goes to a new address from the contact's keys."
+        ),
+        ContactsChannel::Unknown => tr!("Contact request"),
+        ContactsChannel::Public => tr!(
+            "DashPay contacts: you exchanged requests. The requests themselves are public; the payment keys inside them are encrypted. Each payment goes to a new address from the contact's keys. A request is a write to Platform paid for by the identity's credits."
+        ),
+    };
+    ui.add(crate::components::muted_para(&p, intro, 14.0).line_height(21.0));
+    private::banners(ui, a, cx, wallet);
     // П2: what contacts need, in place of K7's card and 's warning; the
     // list stays under it, its buttons off without the keys (R-2.2).
     state.keys_missing = wallet.identity.as_ref().is_some_and(keys_missing);
@@ -97,7 +105,11 @@ pub(super) fn intro(
         known_credits(wallet),
         wallet.identity.as_ref().map(|i| i.id.as_str()),
     );
-    if let Some(Err(e)) = &state.result {
+    if let Some(Err(e)) = &state.result
+        && state.adding.is_none()
+        && state.accepting.is_none()
+        && !matches!(e, CoreError::PrivateContact(_))
+    {
         crate::components::error_notice(
             ui,
             a,
@@ -135,7 +147,7 @@ pub(super) fn no_contacts_card(ui: &mut Ui, a: &mut Assets, total: f32) {
 
 /// Three explanations side by side from about 760 px, else one under another. The
 /// cards of a row are as tall as the tallest (item 6), as on Apps.
-pub(super) fn how_it_works(ui: &mut Ui, a: &mut Assets) {
+pub(super) fn how_it_works(ui: &mut Ui, a: &mut Assets, channel: ContactsChannel) {
     let p = a.p;
     let spec = crate::components::GridSpec {
         // 3 × 242 + 2 × 16 = 758: three a row from about 760 px, as before.
@@ -146,6 +158,15 @@ pub(super) fn how_it_works(ui: &mut Ui, a: &mut Assets) {
     };
     crate::components::grid(ui, HOW.len(), spec, |ui, i, w, cell| {
         let (icon, title, body) = HOW[i];
+        let body = if i == 0 && channel == ContactsChannel::Unknown {
+            tr!("Wait for the sync: the masternode lists and the identity are needed.")
+        } else if i == 0 && channel == ContactsChannel::Private {
+            tr!(
+                "New contact requests on this network are private: only you and the person you add see them. They are paid from your Private pool. Old public contacts and requests stay in the list."
+            )
+        } else {
+            body
+        };
         cell.card(ui, card(&p, Margin::same(18)), |ui| {
             ui.set_width(inner(w, 18));
             ui.spacing_mut().item_spacing.y = 8.0;
@@ -175,8 +196,21 @@ pub(super) fn contact_dialogs(
     if state.my_qr {
         my_qr(ui, a, wallet, &mut state.my_qr);
     }
-    accept_dialog(ui, a, wallet, state, asked);
-    privacy_dialog(ui, a, state);
+    accept_dialog(ui, a, cx, wallet, state, asked);
+    if let Some(terms) = &state.already_answered
+        && (wallet
+            .identity
+            .as_ref()
+            .is_none_or(|id| id.id != terms.owner)
+            || !wallet
+                .contacts
+                .iter()
+                .any(|c| c.identity_id == terms.peer && c.state != ContactState::Outgoing)
+            || private::already_answered(ui, a))
+    {
+        state.already_answered = None;
+    }
+    privacy_dialog(ui, a, state, cx.snap.private_contacts.channel);
     if let Some(id) = state.profile.clone() {
         match wallet.contacts.iter().find(|c| c.identity_id == id) {
             Some(contact) => profile_dialog(

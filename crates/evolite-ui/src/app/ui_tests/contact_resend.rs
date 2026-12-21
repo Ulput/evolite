@@ -19,6 +19,9 @@ fn established_contact(n: u8) -> Contact {
         payments: 0,
         last_payment: None,
         channel_broken: false,
+        channel_preparing: false,
+        sent_privately: false,
+        received_privately: false,
         record: Default::default(),
     }
 }

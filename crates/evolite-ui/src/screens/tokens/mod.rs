@@ -48,6 +48,9 @@ pub struct TokensState {
     /// The token page of a row (T-3), and its issuer window.
     pub page: Option<manage::PageState>,
     pub issuer: Option<manage::IssuerForm>,
+    /// NameResolved has no request number. An issuer waits out any earlier
+    /// lookup of the same name, even one from another screen.
+    name_lookups: manage::NameLookups,
     agreed: Option<u64>,
     /// The first search was asked for when the screen first opened (design §3).
     asked_first: bool,
@@ -112,10 +115,15 @@ impl TokensState {
         }
     }
 
-    /// [`evolite_api::Event::NameResolved`]: the send dialog's recipient, before «Check».
+    /// [`evolite_api::Event::NameResolved`]: a transfer or issuer action's recipient.
     pub fn on_resolved(&mut self, name: &str, result: &Result<ResolvedName, CoreError>) {
         if let Some(send) = &mut self.sending {
             send.on_resolved(name, result);
+        }
+        if self.name_lookups.issuer_answer(name, result)
+            && let Some(form) = &mut self.issuer
+        {
+            form.on_resolved(name, result);
         }
     }
 
@@ -130,7 +138,15 @@ impl TokensState {
         if let Some(buy) = &mut self.buying {
             buy.flow.forget();
         }
-        *self = TokensState::default();
+        if let Some(issuer) = &mut self.issuer {
+            issuer.flow.forget();
+        }
+        // Only the markers that reject outstanding replies survive the reset.
+        self.name_lookups.forget_issuer();
+        *self = TokensState {
+            name_lookups: std::mem::take(&mut self.name_lookups),
+            ..Default::default()
+        };
     }
 }
 

@@ -318,7 +318,7 @@ impl Real {
                 result: Err(CoreError::NotAvailable(NO_GIFTS.into())),
                 ask: None,
             },
-            Spend::AddContact { name } => match self.add_contact(&name) {
+            Spend::AddContact { name, terms } => match self.add_contact(&name, terms) {
                 Ok(()) => return (None, false),
                 Err(e) => Event::Done {
                     what: DoneWhat::Contact,
@@ -326,16 +326,14 @@ impl Real {
                     ask: None,
                 },
             },
-            Spend::AcceptContact { identity_id } => {
-                match self.contact_job(&identity_id, ContactJob::Accept) {
-                    Ok(()) => return (None, false),
-                    Err(e) => Event::Done {
-                        what: DoneWhat::Contact,
-                        result: Err(e),
-                        ask: None,
-                    },
-                }
-            }
+            Spend::AcceptContact { terms } => match self.contact_job(ContactJob::Accept(terms)) {
+                Ok(()) => return (None, false),
+                Err(e) => Event::Done {
+                    what: DoneWhat::Contact,
+                    result: Err(e),
+                    ask: None,
+                },
+            },
             Spend::SaveProfile {
                 display,
                 about,
@@ -560,7 +558,9 @@ impl Real {
         {
             return (Some(op.refused(why)), true);
         }
-        self.prices.begin(&op, now());
+        if self.has_price_quote(&op) {
+            self.prices.begin(&op, now());
+        }
         let (event, changed) = self.spend(op).await;
         if let Some(event) = &event {
             self.prices.finish(event);
@@ -1006,7 +1006,7 @@ impl Real {
                 },
             },
             Command::HideRequest { identity_id } => {
-                match self.contact_job(&identity_id, ContactJob::Hide) {
+                match self.contact_job(ContactJob::Hide(identity_id)) {
                     Ok(()) => return (None, false),
                     Err(e) => Event::Done {
                         what: DoneWhat::Contact,
@@ -1181,6 +1181,13 @@ impl Real {
                 result: self.forget_issuer(&issuer),
                 ask: None,
             },
+            Command::RefreshContacts => {
+                if self.chain.platform_ready() {
+                    self.build_contact_accounts();
+                    self.sync_private_contacts();
+                }
+                return (None, false);
+            }
             // Every identity's credits at the next round.
             Command::ReadAllCredits => {
                 // Woken only when that round reads them all — once a minute.

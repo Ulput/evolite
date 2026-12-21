@@ -495,18 +495,110 @@ mod proposals;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use platform_wallet::masternode::MasternodeListSummary;
 
-    async fn voter(name: &str) -> (Real, String) {
+    async fn voting_key_fixture(name: &str) -> (Real, Password, [u8; 20]) {
         let mut core = crate::real::tests::core_with_vault(name, "pw");
         core.unlock(&Password::new("pw".to_owned())).await.unwrap();
         let network = crate::network::dash();
         let keys = core.unlocked.as_ref().unwrap().keys.as_ref().unwrap();
         let key = evolite_chain::voting::phrase_voting_key(keys, network, 0).unwrap();
         let wif = evolite_chain::voting::wif_of(&key, network).unwrap();
-        let supplied = Password::new(wif.to_string());
-        core.store_matched_voting_key(&supplied, key.hash, Some(true))
+        (core, Password::new(wif.to_string()), key.hash)
+    }
+
+    fn listed_node(id: u8, voting_key_id: [u8; 20]) -> MasternodeListSummary {
+        MasternodeListSummary {
+            pro_tx_hash: [id; 32],
+            service_address: None,
+            platform_http_port: None,
+            operator_public_key: [0; 48],
+            voting_key_id,
+            platform_node_id: None,
+            is_valid: true,
+            is_evonode: false,
+            has_extended_net_info: false,
+        }
+    }
+
+    async fn voter(name: &str) -> (Real, String) {
+        let (mut core, supplied, hash) = voting_key_fixture(name).await;
+        core.add_voting_key_from_list(&supplied, hash, Some(&[listed_node(1, hash)]))
             .unwrap();
-        (core, evolite_chain::voting::address_of(key.hash, network))
+        (
+            core,
+            evolite_chain::voting::address_of(hash, crate::network::dash()),
+        )
+    }
+
+    #[tokio::test]
+    async fn add_voting_key_requires_a_matching_node_before_storage() {
+        let (mut core, supplied, hash) = voting_key_fixture("voting-key-match").await;
+        // The offline core has no chain manager yet.
+        let (reply, _) = core
+            .handle(Command::AddVotingKey {
+                wif: supplied.clone(),
+            })
+            .await;
+        assert!(matches!(
+            reply,
+            Some(Event::VotingKeyChanged(Err(VotingKeyError::ListLoading)))
+        ));
+        assert!(core.typed_voting_hashes().is_empty());
+
+        let list = [listed_node(1, [0x33; 20]), listed_node(2, hash)];
+        for (rows, error) in [
+            (None, VotingKeyError::ListLoading),
+            (Some(&list[..0]), VotingKeyError::NoNode),
+            (Some(&list[..1]), VotingKeyError::NoNode),
+        ] {
+            assert_eq!(
+                core.add_voting_key_from_list(&supplied, hash, rows),
+                Err(error)
+            );
+            assert!(core.typed_voting_hashes().is_empty());
+        }
+        assert_eq!(
+            core.add_voting_key_from_list(&supplied, hash, Some(&list)),
+            Ok(())
+        );
+        assert_eq!(
+            core.add_voting_key_from_list(&supplied, hash, Some(&list)),
+            Err(VotingKeyError::AlreadyAdded)
+        );
+        assert_eq!(core.typed_voting_hashes(), [hash].into_iter().collect());
+    }
+
+    #[tokio::test]
+    async fn voting_rows_keep_the_voting_key_until_explicit_removal() {
+        use evolite_demo::scenario::{Scenario, State};
+
+        let (mut core, address) = voter("voting-key-rows").await;
+        let mut nodes = Scenario {
+            state: &[State::Masternodes { statuses: false }],
+            ..Default::default()
+        }
+        .snapshot(0)
+        .wallet
+        .unwrap()
+        .masternodes;
+        nodes[0].voting_key = core.typed_voting_hashes().into_iter().next();
+        let row = |nodes| VotingKeyRow {
+            address: address.clone(),
+            nodes,
+        };
+        core.voting_list_loaded = false;
+        assert_eq!(core.voting_rows(&nodes), [row(None)]);
+        core.voting_list_loaded = true;
+        assert_eq!(core.voting_rows(&nodes), [row(Some(1))]);
+        nodes.remove(0);
+        assert_eq!(core.voting_rows(&nodes), [row(Some(0))]);
+        assert_eq!(core.typed_voting_hashes().len(), 1);
+
+        let (reply, _) = core.handle(Command::RemoveVotingKey { address }).await;
+        assert!(matches!(reply, Some(Event::VotingKeyChanged(Ok(())))));
+        assert!(core.typed_voting_hashes().is_empty());
+        assert!(core.voting_rows(&nodes).is_empty());
     }
 
     #[tokio::test]

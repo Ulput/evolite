@@ -149,9 +149,29 @@ fn screen_opening(open: crate::presets::Open) -> Option<(Read, Option<&'static s
         AppsRenew => (Read::Budget, Some("app-renew")),
         AppsDisconnect => (Read::Budget, Some("app-disconnect")),
         AppsRemove => (Read::Budget, Some("app-remove")),
-        Contacts | ContactsSetAside | ContactsNoDecryption | ContactsNoEncryption => {
-            (Read::Contact, None)
-        }
+        ActivityContacts => (Read::Snapshot, None),
+        ContactsPrivate
+        | ContactsLegacyReply
+        | ContactsLegacyBlocked
+        | ContactsAdopted
+        | ContactsUnsupported
+        | ContactsDisconnected
+        | ContactsUnfunded
+        | ContactsRestoring
+        | ContactsRestoreFailed
+        | ContactsUnread
+        | ContactsUnsaved
+        | ContactsMissingKeys
+        | ContactsMismatch
+        | ContactsNetwork
+        | ContactsUnresolved
+        | ContactsPending
+        | ContactsChannels
+        | ContactsLegacy
+        | Contacts
+        | ContactsSetAside
+        | ContactsNoDecryption
+        | ContactsNoEncryption => (Read::Contact, None),
         ContactProfile => (Read::Contact, Some("contact-profile")),
         MyQr => (Read::Contact, Some("my-qr")),
         ContactAccept => (Read::Contact, Some("accept-contact")),
