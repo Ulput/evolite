@@ -106,6 +106,31 @@ pub struct ChainPaths {
     pub held_since: PathBuf,
 }
 
+#[derive(Clone)]
+enum Client {
+    Spv(Arc<platform_wallet::SpvRuntime>),
+    #[cfg(any(test, feature = "test-support", feature = "credit-demo"))]
+    Offline(Arc<AtomicBool>),
+}
+
+impl Client {
+    fn running(&self) -> bool {
+        match self {
+            Self::Spv(runtime) => runtime.is_running(),
+            #[cfg(any(test, feature = "test-support", feature = "credit-demo"))]
+            Self::Offline(running) => running.load(Ordering::Relaxed),
+        }
+    }
+
+    async fn stop(&self) -> Result<(), String> {
+        match self {
+            Self::Spv(runtime) => runtime.stop().await.map_err(|e| e.to_string()),
+            #[cfg(any(test, feature = "test-support", feature = "credit-demo"))]
+            Self::Offline(_) => Ok(()),
+        }
+    }
+}
+
 pub struct Chain {
     reward_payout_cache: tokio::sync::Mutex<masternodes::PayoutCache>,
     #[cfg(feature = "credit-demo")]
@@ -115,8 +140,8 @@ pub struct Chain {
     /// time, and a stop waits for a start under way. [`Chain::manager`] waits for neither
     /// (: every command stood in line for the whole start).
     starting: tokio::sync::Mutex<()>,
-    /// The SPV client runs (the manager in `manager` syncs): read without waiting for its lock.
-    running: AtomicBool,
+    /// The last spawned client, queryable without waiting for the manager lock.
+    client: Mutex<Option<Client>>,
     /// The store is open and its wallets are loaded: a manager is in `manager`, maybe before
     /// its SPV client starts (: that took 12 s in a release build and half a minute or
     /// more in a debug one, and the wallet's identities, balance and history waited for it).
@@ -259,7 +284,7 @@ impl Default for Chain {
             reward_payout_cache: Default::default(),
             manager: tokio::sync::Mutex::new(None),
             starting: tokio::sync::Mutex::new(()),
-            running: AtomicBool::new(false),
+            client: Mutex::new(None),
             store_open: AtomicBool::new(false),
             #[cfg(feature = "pool")]
             last_pool: Mutex::new(None),
@@ -1099,14 +1124,13 @@ impl Chain {
             opened.map_err(|e| e.to_string())?,
             store.to_path_buf(),
         ));
-        *self.persister.lock().unwrap_or_else(|e| e.into_inner()) = Some(persister.clone());
         *self.held_since.lock().unwrap_or_else(|e| e.into_inner()) = Some(paths.held_since.clone());
         if let Some(dir) = store.parent() {
             self.set_registration_claims_path(dir.join("registration-claims.json"));
         }
         let manager = Arc::new(PlatformWalletManager::new(
             Arc::new(sdk),
-            persister,
+            persister.clone(),
             handler,
         ));
         // C5: the network's contracts, shared by its wallets, beside the SPV data.
@@ -1136,40 +1160,70 @@ impl Chain {
         contracts.set_protocol(protocol);
         // Platform 5.1: refused (another network, or proofs off), the SDK would keep its earlier
         // provider and check proofs against it — the store does not open then.
-        manager
-            .sdk()
-            .set_context_provider(SpvContextProvider::new(
-                manager.spv_arc(),
-                self.status.clone(),
-                Some(contracts),
-            ))
-            .map_err(|e| e.to_string())?;
-        manager
-            .load_from_persistor()
-            .await
-            .map_err(|e| e.to_string())?;
+        let loaded = async {
+            manager
+                .sdk()
+                .set_context_provider(SpvContextProvider::new(
+                    manager.spv_arc(),
+                    self.status.clone(),
+                    Some(contracts),
+                ))
+                .map_err(|e| e.to_string())?;
+            manager
+                .load_from_persistor()
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await;
+        if let Err(error) = loaded {
+            // Only this attempt owns the file. The SDK may retain handles after the
+            // manager drops, so release the SQLite persister explicitly.
+            tear_down(&manager).await;
+            close(Some(persister));
+            return Err(error);
+        }
         // What the store has is shown at once: the SPV client opens the stored headers and
         // filters next, which takes far longer. What needs the client waits for
         // [`Self::running`]; what needs proofs, for the masternode lists.
-        *self.manager.lock().await = Some(manager.clone());
+        let mut slot = self.manager.lock().await;
+        *self.persister.lock().unwrap_or_else(|e| e.into_inner()) = Some(persister);
+        *slot = Some(manager.clone());
         self.store_open.store(true, Ordering::Relaxed);
         Ok(manager)
     }
 
     /// Opens the store (unless [`Self::open`] did) and starts the SPV client; does nothing when
-    /// already running. A failure is in the status and can be retried; it lets the store go.
+    /// already running. A failed start releases the store. An unfinished stop keeps its
+    /// runtime and store until the next try can finish joining it.
     pub async fn start(
         &self,
         paths: &ChainPaths,
         publish: Arc<dyn Fn(&SyncStatus) + Send + Sync>,
     ) -> Result<(), String> {
         let _one = self.starting.lock().await;
-        if self.running() {
+        let previous = self
+            .client
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if previous.as_ref().is_some_and(Client::running) {
             return Ok(());
         }
         let reporter = Reporter::new(self.status.clone(), publish)
             .with_instant_locks(self.instant_locks.clone())
             .with_pool_retry(self.pool_retry.clone());
+        if let Some(previous) = previous {
+            // Background sync has ended, but the SDK still owns the client. A timed-out
+            // stop must be joined on this same runtime before any replacement starts.
+            if let Err(error) = previous.stop().await {
+                reporter.update(|s| {
+                    s.phase = Phase::Error;
+                    s.error = Some(error.clone());
+                });
+                return Err(error);
+            }
+            *self.client.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
         reporter.update(|s| {
             s.phase = Phase::Starting;
             s.error = None;
@@ -1199,18 +1253,19 @@ impl Chain {
                 None => self.open_store(paths, handler).await?,
             };
             let config = client_config(crate::network::dash(), paths.spv.clone(), peer);
-            manager
-                .spv_arc()
+            let runtime = manager.spv_arc();
+            let spawned = runtime
                 .start_and_spawn(config, || true)
                 .await
                 .map_err(|e| e.to_string())?;
-            Ok::<_, String>(manager)
+            spawned
+                .then_some(runtime)
+                .ok_or_else(|| "SPV client owner released".to_owned())
         }
         .await;
         match result {
-            Ok(manager) => {
-                *self.manager.lock().await = Some(manager);
-                self.running.store(true, Ordering::Relaxed);
+            Ok(runtime) => {
+                *self.client.lock().unwrap_or_else(|e| e.into_inner()) = Some(Client::Spv(runtime));
                 // How long the start took: the store opened and the client spawned.
                 crate::diag::record(crate::diag::Record::SpvStart {
                     storage_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
@@ -1230,7 +1285,11 @@ impl Chain {
 
     /// Started: the store is open and the SPV client runs.
     pub fn running(&self) -> bool {
-        self.running.load(Ordering::Relaxed)
+        self.client
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(Client::running)
     }
 
     /// The store is open and its wallets loaded, the SPV client maybe still starting: what the
@@ -1243,9 +1302,12 @@ impl Chain {
     /// wallets and all: the next try opens it anew (one persister per file), and the open
     /// wallet goes into that one.
     pub async fn let_store_go(&self) {
-        if self.store_open.swap(false, Ordering::Relaxed)
-            && let Some(manager) = self.manager.lock().await.take()
-        {
+        if !self.store_open.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        let manager = self.manager.lock().await.take();
+        *self.client.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        if let Some(manager) = manager {
             let store = self.let_persister_go();
             tear_down(&manager).await;
             close(store);
@@ -1293,10 +1355,18 @@ impl Chain {
         change(&mut self.status.lock().unwrap_or_else(|e| e.into_inner()));
     }
 
-    /// Marks the wallet store as running for headless tests that start no SPV client.
+    #[cfg(any(test, feature = "test-support", feature = "credit-demo"))]
+    fn mark_offline_running(&self) -> Arc<AtomicBool> {
+        let running = Arc::new(AtomicBool::new(true));
+        *self.client.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(Client::Offline(running.clone()));
+        running
+    }
+
+    /// A headless client's liveness, independent of the status its callbacks report.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn mark_running_for_test(&self) {
-        self.running.store(true, Ordering::Relaxed);
+    pub fn mark_running_for_test(&self) -> Arc<AtomicBool> {
+        self.mark_offline_running()
     }
 
     /// Makes [`Chain::registration_listed`] answer as the checked list would (tests only).
@@ -2057,7 +2127,7 @@ impl Chain {
         #[cfg(any(test, feature = "test-support"))]
         self.stops.fetch_add(1, Ordering::Relaxed);
         let manager = self.manager.lock().await.take();
-        self.running.store(false, Ordering::Relaxed);
+        *self.client.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.store_open.store(false, Ordering::Relaxed);
         if let Some(manager) = manager {
             let store = self.let_persister_go();

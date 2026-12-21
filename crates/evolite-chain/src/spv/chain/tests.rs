@@ -210,6 +210,71 @@ fn consumed_locks_of_a_real_store() {
     }
 }
 
+/// A malformed wallet id fails hydration after SQLite has successfully opened.
+/// The same chain must be able to retry without a stop or a process restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_restore_releases_only_its_own_store() {
+    let dir = std::env::temp_dir().join(format!("evolite-restore-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    crate::folders::create(&dir).unwrap();
+    let paths = ChainPaths {
+        spv: dir.join("spv"),
+        store: dir.join("platform-wallet.db"),
+        core_node: dir.join("core-node.txt"),
+        held_since: dir.join("held-since.json"),
+    };
+    let open = || SqlitePersister::open(SqlitePersisterConfig::new(paths.store.clone()));
+    let owner = open().unwrap();
+    let chain = Chain::default();
+    assert!(chain.open_store_only(&paths).await.is_err());
+    assert!(open().is_err(), "another owner's file must stay taken");
+    drop(owner);
+
+    let db = rusqlite::Connection::open(&paths.store).unwrap();
+    db.execute(
+        "INSERT INTO wallets (wallet_id, network, birth_height) VALUES (x'01', 'testnet', 0)",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let error = chain.open_store_only(&paths).await.unwrap_err();
+    assert!(
+        error.contains("failed to load persisted client state"),
+        "{error}"
+    );
+    assert!(!chain.store_open() && !chain.running());
+    assert!(chain.manager().await.is_err());
+    assert!(chain.persister.lock().unwrap().is_none());
+    drop(open().expect("SQLite is immediately available after the failed load"));
+
+    // Error callbacks can precede the end of the client. A direct start is then a
+    // no-op. After exit it must reach the same failing load, never the network.
+    let live = chain.mark_running_for_test();
+    chain.set_status(|s| s.phase = Phase::Error);
+    chain
+        .start(&paths, Arc::new(|_| panic!("duplicate start")))
+        .await
+        .unwrap();
+    live.store(false, Ordering::Relaxed);
+    let retried = chain.start(&paths, Arc::new(|_| {})).await.unwrap_err();
+    assert_eq!(retried, error);
+    assert_eq!(chain.status().phase, Phase::Error);
+    assert!(chain.client.lock().unwrap().is_none());
+    assert!(chain.persister.lock().unwrap().is_none());
+
+    let db = rusqlite::Connection::open(&paths.store).unwrap();
+    assert_eq!(
+        db.execute("DELETE FROM wallets WHERE wallet_id = x'01'", [])
+            .unwrap(),
+        1
+    );
+    drop(db);
+    chain.open_store_only(&paths).await.unwrap();
+    assert!(chain.store_open() && !chain.running());
+    chain.stop().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The chain started again (a failed start, a switch, a lock): the stages count
 /// from where the new client begins, not from where the last one left them.
 #[tokio::test(flavor = "multi_thread")]

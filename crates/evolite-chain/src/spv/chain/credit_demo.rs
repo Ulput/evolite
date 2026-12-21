@@ -294,7 +294,7 @@ impl Chain {
         let mut status = self.status.lock().unwrap_or_else(|e| e.into_inner());
         // The offline peer has completed its startup. Real::loaded checks this
         // latch as well as the reported sync stages before it will sign.
-        self.running.store(true, Ordering::Relaxed);
+        self.mark_offline_running();
         status.phase = Phase::Synced;
         let stage = Some(crate::sync::Stage {
             height: 1,

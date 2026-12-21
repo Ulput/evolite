@@ -1,5 +1,34 @@
 use super::*;
 
+#[tokio::test]
+async fn an_error_retries_once_the_client_exits() {
+    let dir = fresh_dir("client-exit");
+    let mut core = core_at(&dir, TEST_WALLET);
+    core.start_tried = true;
+    let due = tokio::time::Instant::now() - RETRY_START * 2;
+    core.last_start = due;
+    let live = core.chain.mark_running_for_test();
+    core.chain.set_status(|s| s.phase = Phase::Error);
+    core.retry_start();
+    assert_eq!(count(&core.chain.starts), 0, "the client is still running");
+    assert_eq!(core.chain.status().phase, Phase::Error);
+
+    // The background task exits without Chain::stop. As in the parked-chain test,
+    // retire before the scheduled start runs so no network client is constructed.
+    live.store(false, Ordering::Relaxed);
+    assert!(!core.chain.running());
+    core.chain.retire();
+    core.retry_start();
+    assert_eq!(count(&core.chain.starts), 1);
+    assert_eq!(core.chain.status().phase, Phase::Starting);
+    core.last_start = due;
+    core.chain.set_status(|s| s.phase = Phase::Error);
+    core.retry_start();
+    assert_eq!(count(&core.chain.starts), 1, "the retry is still in flight");
+    assert_eq!(core.starting.take().unwrap().await.ok(), Some(false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// "Add a wallet" → "Create": the new wallet is born at the tip the wallet before saw, and
 /// is made while this core's chain still starts; platform-wallet gets it later.
 #[tokio::test]
