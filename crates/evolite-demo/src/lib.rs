@@ -166,6 +166,7 @@ mod answers;
 mod budget_demo;
 mod contacts;
 mod demo;
+mod proposals;
 pub mod scenario;
 /// (Г): the 300 coins of the many-coins presets.
 pub use demo::{MANY_COINS, MANY_COINS_MIXING, MANY_COINS_ROUNDS, many_coin_outpoint, many_coins};
@@ -182,6 +183,7 @@ pub fn example_wallet(t: Timestamp) -> Wallet {
 }
 
 struct Mock {
+    polls: proposals::Session,
     budget: budget_demo::Session,
     platform_finish: Option<Instant>,
     scenario: scenario::Scenario,
@@ -1083,6 +1085,33 @@ impl Mock {
                 result: check_name(&label),
                 label,
             },
+            // FEAT-0069: as the real core answers, by the preset's protocol.
+            Command::ReadProposalVotes {
+                ask, proposal_id, ..
+            } => Event::ProposalVotes {
+                ask,
+                result: if self.snapshot.platform_protocol < Some(15) {
+                    Err(CoreError::NotSynced)
+                } else {
+                    self.snapshot
+                        .wallet
+                        .as_ref()
+                        .map(|w| self.polls.rows(w, &proposal_id))
+                        .ok_or(CoreError::NotSynced)
+                },
+            },
+            Command::ReadProposals {
+                ask, ended, after, ..
+            } => {
+                let shown = self.shown();
+                Event::Proposals {
+                    retries: Vec::new(),
+                    ask,
+                    result: self.polls.page(&shown, ended, after.as_deref(), now()),
+                    ended,
+                    after,
+                }
+            }
             // The demo identity is always found.
             Command::FindIdentities => return changed,
             Command::RefreshContacts => {
@@ -1422,7 +1451,13 @@ impl Mock {
             } => {
                 self.spend_ask = ask;
                 // FR-7 (AC-T8): the real core's threshold, before the password.
-                let gate = if let Spend::CreateBudgetProposal { draft, ticket } = &op
+                let gate = if matches!(
+                    op,
+                    Spend::CreateProposal { .. } | Spend::ProposalVote { .. }
+                ) && self.snapshot.platform_protocol < Some(15)
+                {
+                    Err(CoreError::NotSynced)
+                } else if let Spend::CreateBudgetProposal { draft, ticket } = &op
                     && let Err(error) = self.check_budget_plan(draft, ticket)
                 {
                     Err(error)
@@ -1439,6 +1474,59 @@ impl Mock {
                 };
                 let event = match gate {
                     Err(why) => op.refused(why),
+                    Ok(())
+                        if matches!(
+                            op,
+                            Spend::CreateProposal { .. } | Spend::ProposalVote { .. }
+                        ) =>
+                    {
+                        let what = op.what();
+                        let result = self
+                            .snapshot
+                            .wallet
+                            .as_mut()
+                            .ok_or(CoreError::NotSynced)
+                            .and_then(|wallet| match op {
+                                Spend::CreateProposal {
+                                    resume: Some(_), ..
+                                } => Err(CoreError::Unclear),
+                                Spend::CreateProposal {
+                                    resume: None,
+                                    question,
+                                    fund_understood,
+                                } => self.polls.create(wallet, question, fund_understood, now()),
+                                Spend::ProposalVote {
+                                    proposal_id,
+                                    choice,
+                                    nodes,
+                                    last_ok,
+                                } => {
+                                    for node in nodes {
+                                        let outcome = self.polls.cast(
+                                            wallet,
+                                            &proposal_id,
+                                            &node,
+                                            choice,
+                                            last_ok,
+                                            now(),
+                                        );
+                                        let _ = out.send(Event::ProposalOutcome {
+                                            ask: Some(ask),
+                                            node,
+                                            outcome,
+                                        });
+                                    }
+                                    Ok(())
+                                }
+                                _ => unreachable!(),
+                            });
+                        changed |= result.is_ok();
+                        Event::Done {
+                            what,
+                            result,
+                            ask: Some(ask),
+                        }
+                    }
                     // W2: the collection is «registered» at once, under a new id; the
                     // Workshop lists it from now on.
                     Ok(()) if matches!(op, Spend::RegisterContract { .. }) => {
@@ -3763,6 +3851,7 @@ pub fn run(
 ) {
     let mut mock = Mock {
         budget: Default::default(),
+        polls: Default::default(),
         scenario,
         platform_finish: matches!(
             scenario.stall,
@@ -4081,12 +4170,14 @@ mod tests {
         let (tx, rx) = channel();
         let m = Mock {
             budget: Default::default(),
+            polls: Default::default(),
             scenario: Default::default(),
             reward_history: Default::default(),
             platform_finish: None,
             snapshot: Snapshot {
                 private_contacts: Default::default(),
                 network: evolite_common::network::current(),
+                platform_protocol: Some(15),
                 core_budget: Default::default(),
                 sync: synced(),
                 core_v24: Default::default(),

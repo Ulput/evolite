@@ -260,6 +260,11 @@ pub(in crate::real) fn payment_on_its_way() -> CoreError {
 /// What a read that shows an unclear write done looks for.
 #[derive(Clone, Debug)]
 pub(in crate::real) enum Watch {
+    YesNoVote {
+        proposal_id: String,
+        pro_tx_hash: String,
+        choice: evolite_api::proposals::Answer,
+    },
     /// A key change: the identity read again shows the plan.
     Keys(key_plan::KeyPlan),
     /// A contact request sent again after the DashPay pair was replaced:
@@ -1241,6 +1246,7 @@ impl Watch {
             Watch::TokenUnread { .. } => "token_unread",
             Watch::Answer => "answer",
             Watch::Name { .. } => "name",
+            Watch::YesNoVote { .. } => "yes-no-vote",
             Watch::Link { .. } => "link",
             Watch::Profile => "profile",
             Watch::Contract { .. } => "contract",

@@ -1004,6 +1004,9 @@ pub fn activity_title(a: &Activity) -> String {
             format!(tr!("Contact request from {from}"), from = from)
         }
         ActivityKind::ProfileSaved => tr!("DashPay profile written").into(),
+        ActivityKind::ProposalCreated { title } => {
+            format!(tr!("Poll created · {}"), crate::i18n::own(title))
+        }
         ActivityKind::NameRegistered { label } => {
             format!(tr!("The name @{label} is registered"), label = label)
         }
@@ -1311,6 +1314,7 @@ pub fn activity_icon(a: &Activity) -> &'static str {
         | ActivityKind::ContactRequestIn { .. }
         | ActivityKind::ContactsResent { .. } => "contacts",
         ActivityKind::ProfileSaved => "identity",
+        ActivityKind::ProposalCreated { .. } => "vote",
         ActivityKind::NameRegistered { .. } | ActivityKind::NameLinkWritten { .. } => "identity",
         ActivityKind::NameClaimed { .. } | ActivityKind::NameContestEnded { .. } => "vote",
     }

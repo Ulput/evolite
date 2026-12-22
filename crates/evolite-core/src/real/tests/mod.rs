@@ -279,6 +279,25 @@ fn every_spend() -> Vec<Spend> {
             contest_fund: None,
             link: None,
         },
+        // FEAT-0069 stage 3: a question to the masternodes, its fund understood.
+        Spend::ProposalVote {
+            proposal_id: "poll".into(),
+            choice: evolite_api::proposals::Answer::Yes,
+            nodes: vec!["node".into()],
+            last_ok: false,
+        },
+        Spend::CreateProposal {
+            resume: None,
+            question: evolite_api::proposals::Question {
+                title: "Raise the evonode count?".into(),
+                description: "More load for the beta.".into(),
+                url: None,
+                pass_percent: 60,
+                min_turnout_percent: 20,
+                ends_in_days: 14,
+            },
+            fund_understood: true,
+        },
         Spend::Shield {
             from: ShieldSource::Core,
             amount: 10_000,

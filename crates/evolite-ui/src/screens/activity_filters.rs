@@ -101,7 +101,8 @@ pub fn kind_of(a: &Activity) -> u8 {
         | NftSeries { .. }
         | CollectionCreated { .. }
         | ModelCreated { .. } => kind::IDENTITY,
-        NameRegistered { .. }
+        ProposalCreated { .. }
+        | NameRegistered { .. }
         | NameClaimed { .. }
         | NameLinkWritten { .. }
         | NameContestEnded { .. } => kind::NAMES,

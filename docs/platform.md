@@ -56,6 +56,39 @@ first entry into mainnet shut: the switch and Settings › Network say why (`MAI
 data folder was already on it, else testnet) and prints the reason to the console. A data folder
 already on mainnet keeps working.
 
+### Masternode polls
+
+The wallet uses the same proved Platform protocol and activation timer for polls and
+other version-gated features. Polls stay hidden until protocol 15. The proof-enabled
+SDK obtains the DecisionProposals contract and the wallet checks its id before
+registration. A cached contract cannot enable polls on protocol 14.
+
+A question is advisory. Publishing it requires the identity’s HIGH key, the wallet
+password and explicit confirmation of a non-refundable 0.5 DASH fund plus the
+network fee. The wallet saves the owner and transaction hash in local history,
+together with an encrypted copy of the signed transaction and its original terms.
+A separate durable update marks the attempt as possibly sent before the first
+broadcast. A crash before that update leaves a preparation that can be replaced
+by a new, explicitly authorized question.
+
+After that update, even a crash just before the first network call leaves a hold.
+Open Polls and choose **Send again** to review the saved terms and absolute deadline,
+confirm the fund and enter the password. This retransmits the same bytes with the
+original nonce and signature. It never signs a replacement. No automatic resend
+occurs. The original deadline must still fit the network’s creation window.
+
+Opening or refreshing the list checks the exact transaction. Proved execution
+updates one history entry with the fund and fee. Proved rejection records only the
+fee. Neither a timeout nor a node reporting an unknown hash releases the hold.
+If the proof never arrives, new questions by that identity remain blocked, even
+after the resend window closes. Older records with only a hash can be checked but
+cannot be retransmitted. Other identities remain available.
+
+Voting attempts and receipts stay in the encrypted voting journal. The wallet can
+check a pending transaction after reopening or from the poll’s results, including
+after Platform removes individual answers at closing. Closing disables new votes.
+An absent answer alone leaves the result unknown.
+
 ## Moving the pins
 
 The last move (PV15, November 2026) took the stack to Platform `v5.1.0` / rust-dashcore

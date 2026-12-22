@@ -80,6 +80,7 @@ impl Real {
     /// write must not create a diagnostic identity-credit quote for it.
     pub(in crate::real) fn has_price_quote(&self, op: &Spend) -> bool {
         match op {
+            Spend::CreateProposal { .. } | Spend::ProposalVote { .. } => false,
             Spend::AddContact { terms, .. } => {
                 self.contact_channel == ContactsChannel::Public
                     && terms.channel == self.contact_channel

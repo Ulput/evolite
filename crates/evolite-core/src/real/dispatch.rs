@@ -32,8 +32,43 @@ impl Real {
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
-    async fn spend(&mut self, op: Spend) -> (Option<Event>, bool) {
+    async fn spend(&mut self, op: Spend, password: Option<Password>) -> (Option<Event>, bool) {
         let event = match op {
+            Spend::CreateProposal {
+                resume,
+                question,
+                fund_understood,
+            } => {
+                let result = self
+                    .create_proposal(question, fund_understood, resume)
+                    .await;
+                if result.is_ok() {
+                    return (None, true);
+                }
+                Event::Done {
+                    what: DoneWhat::Proposal,
+                    result,
+                    ask: self.spend_ask,
+                }
+            }
+            Spend::ProposalVote {
+                proposal_id,
+                choice,
+                nodes,
+                last_ok,
+            } => {
+                let result = self
+                    .start_proposal_vote(proposal_id, choice, nodes, last_ok, password.as_ref())
+                    .await;
+                if result.is_ok() {
+                    return (None, false);
+                }
+                Event::Done {
+                    what: DoneWhat::ProposalVote,
+                    result,
+                    ask: self.spend_ask,
+                }
+            }
             Spend::CreateBudgetProposal { draft, ticket } => {
                 let result = self.create_budget_proposal(draft, ticket).await;
                 if result.is_ok() {
@@ -490,6 +525,15 @@ impl Real {
         password: Option<Password>,
         large_confirmed: bool,
     ) -> (Option<Event>, bool) {
+        if let Spend::CreateProposal {
+            question,
+            fund_understood,
+            ..
+        } = &op
+            && let Err(error) = ops::proposals::validate(question, *fund_understood)
+        {
+            return (Some(op.refused(error)), false);
+        }
         if !op.enabled_on(crate::network::current()) {
             if matches!(op, Spend::CreateBudgetProposal { .. }) {
                 let error = CoreError::BudgetProposal(BudgetProposalError::DisabledOnMainnet);
@@ -552,16 +596,18 @@ impl Real {
         {
             return (Some(op.refused(fee_rate_refusal())), true);
         }
-        if let Err(why) = self
-            .spend_gate(password.as_ref(), op.asks_password_always())
-            .await
+        // Voting opens the counted vault once in voting_signers, as for DPNS votes.
+        if !matches!(op, Spend::ProposalVote { .. })
+            && let Err(why) = self
+                .spend_gate(password.as_ref(), op.asks_password_always())
+                .await
         {
             return (Some(op.refused(why)), true);
         }
         if self.has_price_quote(&op) {
             self.prices.begin(&op, now());
         }
-        let (event, changed) = self.spend(op).await;
+        let (event, changed) = self.spend(op, password).await;
         if let Some(event) = &event {
             self.prices.finish(event);
         }
@@ -944,6 +990,23 @@ impl Real {
                     pro_tx,
                     result,
                 }
+            }
+            Command::ReadProposals {
+                ask,
+                ended,
+                after,
+                refresh,
+            } => {
+                self.read_proposals(ask, ended, after, refresh);
+                return (None, false);
+            }
+            Command::ReadProposalVotes {
+                ask,
+                proposal_id,
+                closed,
+            } => {
+                self.read_proposal_votes(ask, proposal_id, closed);
+                return (None, false);
             }
             Command::ReadNodeVotes { ask, nodes } => {
                 self.read_node_votes(ask, nodes);

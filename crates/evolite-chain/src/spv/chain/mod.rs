@@ -27,6 +27,8 @@ mod identities;
 mod masternodes;
 pub mod mixed_lock;
 mod nft_series;
+mod proposals;
+pub use proposals::ProposalError;
 pub mod rebroadcast;
 mod registration;
 pub(crate) use registration::PendingAddressWrite;
@@ -1589,6 +1591,29 @@ impl Chain {
             use dash_sdk::platform::fetch_current_no_parameters::FetchCurrent;
             // Failed: still unknown, and the caller says so.
             let _ = dpp::block::extended_epoch_info::ExtendedEpochInfo::fetch_current(sdk).await;
+        }
+        sdk.protocol_version_info().verified_version
+    }
+
+    /// FEAT-0068: the network's Platform protocol as a proved answer showed it this run;
+    /// `None` before any, or with no SDK yet. Nothing is asked.
+    pub async fn proven_protocol(&self) -> Option<u32> {
+        self.sdk()
+            .await
+            .ok()?
+            .protocol_version_info()
+            .verified_version
+    }
+
+    /// FEAT-0068 §3: while the network is not shown at `needs` yet, one look (the SDK's
+    /// `network_proven_below`: inside an epoch its hold answers without a query, past it one
+    /// proved read), so a feature of `needs` turns on soon after the network moves. Answers the
+    /// protocol known after it.
+    pub async fn look_for_protocol(&self, needs: u32) -> Option<u32> {
+        let sdk = self.sdk().await.ok()?;
+        if sdk.protocol_version_info().verified_version < Some(needs) && self.ready().is_ok() {
+            // Failed: still what it was; the next round looks again.
+            let _ = sdk.network_proven_below(needs).await;
         }
         sdk.protocol_version_info().verified_version
     }

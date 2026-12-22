@@ -354,6 +354,7 @@ wallet-unlock-wait	Welcome
 wallet-switch-wait	Overview
 coins-collateral	Send
 send-collateral	Send
+polls	Proposals
 budget	Budget
 budget-vote	Budget
 budget-unverified	Budget

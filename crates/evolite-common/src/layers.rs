@@ -88,7 +88,7 @@ pub fn of(kind: &ActivityKind, chain: Chain) -> (u8, Flow) {
         | AppSpent { .. }
         | ContactRequest { .. }
         | ProfileSaved
-        | NameRegistered { .. }
+        | ProposalCreated { .. } | NameRegistered { .. }
         | NameClaimed { .. }
         | NameLinkWritten { .. }
         // Refused, only its fee left the identity.

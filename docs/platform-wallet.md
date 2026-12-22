@@ -4,7 +4,8 @@ evolite's core runs on `platform-wallet` and `platform-wallet-storage` from dash
 the same crates Dash Evo Tool runs on, from Dash Platform 5.1 (tag `v5.1.0`; rust-dashcore
 `v0.46.1`). The network: `--network`, else the last one chosen (`last-network`), else testnet;
 mainnet is locked for now (TECH-mainnet-lock, `network_choice::MAINNET_LOCKED`). The pins and what
-the machine needs: `docs/platform.md`.
+the machine needs: `docs/platform.md`. See [Masternode polls](platform.md#masternode-polls)
+for the protocol gate, non-refundable fund and recovery of a signed question.
 
 On `v0.46.1` dash-spv checks the Dark Gravity Wave header difficulty itself (#1304), and the
 Platform 5.0.1 fixes for a network with mixed versions are in 5.1.0. `dash-spv` and

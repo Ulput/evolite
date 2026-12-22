@@ -7,7 +7,7 @@
 //! and merged in by the document's key ([`merge`]), so a wallet restored elsewhere shows them
 //! too. An entry written here is never removed.
 //! Public data only (names, addresses, amounts, times). A missing or unreadable file is no
-//! entries; it is never a reason to refuse anything. New fields are all `serde(default)`: an
+//! entries for display. A reservation must be saved before broadcast. New fields are `serde(default)`: an
 //! older build reads a newer file and the other way round.
 
 use crate::json_file::{Entries, State, Store};
@@ -38,6 +38,7 @@ pub fn finished(line: &Entry) -> bool {
         line.status,
         Some(WithdrawalStatus::Queued | WithdrawalStatus::Pooled | WithdrawalStatus::Broadcasted)
     ) && line.reply != Some(Reply::Waiting)
+        && !pending_question(line)
 }
 
 /// A withdrawal document's `status` (the Withdrawals system contract).
@@ -109,6 +110,12 @@ const SAME_TIME: Timestamp = 10 * 60;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum What {
+    ProposalCreated {
+        title: String,
+        /// Encrypted signed bytes and the reviewed terms. Cleared on finality.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sealed: Option<String>,
+    },
     /// Credits to an identity (`@name`) or a Platform address.
     Credits {
         to: String,
@@ -873,6 +880,199 @@ impl Journal {
         self.store.path().parent().is_some_and(|dir| dir.is_dir())
     }
 
+    /// Commit the exact signed attempt before it can leave this wallet. A deferred
+    /// in-memory write would lose the hold on restart, so use the rollback store.
+    pub fn reserve_proposal(
+        &self,
+        owner: &str,
+        hash: [u8; 32],
+        title: &str,
+        at: Timestamp,
+        sealed: String,
+    ) -> bool {
+        if !self.folder_there() {
+            return false;
+        }
+        let key = proposal_key(hash);
+        self.store
+            .update(|history| {
+                if history.known.iter().any(|line| {
+                    line.key.as_ref() == Some(&key)
+                        || (pending_question(line) && line.identity.as_deref() == Some(owner))
+                }) {
+                    return (false, false);
+                }
+                history.known.push(Entry {
+                    at,
+                    key: Some(key),
+                    identity: Some(owner.into()),
+                    what: What::ProposalCreated {
+                        title: title.into(),
+                        sealed: Some(sealed),
+                    },
+                    // No transport call is allowed until begin_proposal commits.
+                    kind: Some(Kind::Unsettled { not_known: false }),
+                    cost_known: false,
+                    ..Default::default()
+                });
+                give_lines(&mut history.known);
+                (true, true)
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn proposal_payload(&self, owner: &str, hash: [u8; 32]) -> Option<(String, bool)> {
+        let key = proposal_key(hash);
+        self.store.read(|history| {
+            history.known.iter().find_map(|line| {
+                if line.key.as_ref() != Some(&key)
+                    || line.identity.as_deref() != Some(owner)
+                    || !pending_question(line)
+                {
+                    return None;
+                }
+                match &line.what {
+                    What::ProposalCreated { sealed, .. } => Some((
+                        sealed.clone()?,
+                        matches!(line.kind, Some(Kind::Unsettled { not_known: true })),
+                    )),
+                    _ => None,
+                }
+            })
+        })
+    }
+
+    /// The durable boundary. No broadcast is allowed unless this update succeeds.
+    /// A retry must already have authenticated the recorded bytes.
+    pub fn begin_proposal(&self, owner: &str, hash: [u8; 32], retry: bool) -> bool {
+        if !self.folder_there() {
+            return false;
+        }
+        let key = proposal_key(hash);
+        self.store
+            .update(|history| {
+                let Some(line) = history.known.iter_mut().find(|line| {
+                    line.key.as_ref() == Some(&key)
+                        && line.identity.as_deref() == Some(owner)
+                        && matches!(
+                            line.what,
+                            What::ProposalCreated {
+                                sealed: Some(_),
+                                ..
+                            }
+                        )
+                }) else {
+                    return (false, false);
+                };
+                match line.kind {
+                    Some(Kind::Unsettled { not_known: false }) => {
+                        line.kind = Some(Kind::Unsettled { not_known: true });
+                        (true, true)
+                    }
+                    Some(Kind::Unsettled { not_known: true }) => (retry, false),
+                    _ => (false, false),
+                }
+            })
+            .unwrap_or(false)
+    }
+
+    /// A fresh, password-authorized request may replace a preparation only while
+    /// the transport fence is still down. Older, hash-only records remain held.
+    pub fn discard_unsubmitted_proposal(&self, owner: &str, hash: [u8; 32]) -> bool {
+        if !self.folder_there() {
+            return false;
+        }
+        let key = proposal_key(hash);
+        self.store
+            .update(|history| {
+                let Some(index) = history.known.iter().position(|line| {
+                    line.key.as_ref() == Some(&key)
+                        && line.identity.as_deref() == Some(owner)
+                        && matches!(
+                            line.what,
+                            What::ProposalCreated {
+                                sealed: Some(_),
+                                ..
+                            }
+                        )
+                        && matches!(line.kind, Some(Kind::Unsettled { not_known: false }))
+                }) else {
+                    return (false, false);
+                };
+                history.known.remove(index);
+                (true, true)
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn pending_proposals(&self) -> Vec<(String, [u8; 32])> {
+        self.store.read(|history| {
+            history
+                .known
+                .iter()
+                .filter(|line| pending_question(line))
+                .filter_map(|line| {
+                    let text = line.key.as_deref()?.strip_prefix("proposal:")?;
+                    if !text.is_ascii() || text.len() != 64 {
+                        return None;
+                    }
+                    let mut hash = [0; 32];
+                    for (i, b) in hash.iter_mut().enumerate() {
+                        *b = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).ok()?;
+                    }
+                    Some((line.identity.clone()?, hash))
+                })
+                .collect()
+        })
+    }
+
+    /// The same mutation handles both immediate and late proofs. Never insert a
+    /// second row, or let a stale reply settle another attempt by this identity.
+    pub fn finish_proposal(&self, owner: &str, hash: [u8; 32], executed: bool, fee: Duffs) -> bool {
+        if !self.folder_there() || fee < 0 {
+            return false;
+        }
+        let key = proposal_key(hash);
+        self.store
+            .update(|history| {
+                let Some(line) = history.known.iter_mut().find(|line| {
+                    line.key.as_ref() == Some(&key)
+                        && line.identity.as_deref() == Some(owner)
+                        && matches!(line.what, What::ProposalCreated { .. })
+                }) else {
+                    return (false, false);
+                };
+                let moved = if executed {
+                    evolite_api::proposals::QUESTION_FUND
+                } else {
+                    0
+                };
+                let Some(spent) = moved.checked_add(fee) else {
+                    return (false, false);
+                };
+                if !pending_question(line) {
+                    return (
+                        line.kind.is_none() == executed && line.spent == spent,
+                        false,
+                    );
+                }
+                if matches!(line.kind, Some(Kind::Unsettled { not_known: false })) {
+                    return (false, false);
+                }
+                if let What::ProposalCreated { sealed, .. } = &mut line.what {
+                    *sealed = None;
+                }
+                line.kind = (!executed).then(|| Kind::NotDone {
+                    token: "DASH".into(),
+                });
+                line.moved = moved;
+                line.spent = spent;
+                line.cost_known = true;
+                (true, true)
+            })
+            .unwrap_or(false)
+    }
+
     pub fn entries(&self) -> Vec<Entry> {
         let mut all = self.store.read(|e| e.known.clone());
         all.extend(self.pending().iter().cloned());
@@ -1400,6 +1600,9 @@ fn base_kind(entry: &Entry) -> ActivityKind {
                 outcome: evolite_api::NameOutcome::Won,
             }
         }
+        What::ProposalCreated { title, .. } => ActivityKind::ProposalCreated {
+            title: title.clone(),
+        },
         What::Name { label } => ActivityKind::NameRegistered {
             label: label.clone(),
         },
@@ -1511,7 +1714,7 @@ fn fee_of(entry: &Entry) -> Option<Duffs> {
     if entry.spent <= 0 {
         return None;
     }
-    if moves_money(&entry.what) {
+    if moves_money(&entry.what) && !matches!(entry.kind, Some(Kind::NotDone { .. })) {
         (entry.moved > 0 && entry.spent > entry.moved).then(|| entry.spent - entry.moved)
     } else {
         Some(entry.spent)
@@ -1543,11 +1746,21 @@ pub fn won_by_contest(entry: &Entry, entries: &[Entry]) -> bool {
         })
 }
 
+fn proposal_key(hash: [u8; 32]) -> String {
+    format!("proposal:{}", evolite_common::hex(&hash))
+}
+
+fn pending_question(line: &Entry) -> bool {
+    matches!(line.what, What::ProposalCreated { .. })
+        && matches!(line.kind, Some(Kind::Unsettled { .. }))
+}
+
 fn moves_money(what: &What) -> bool {
     matches!(
         what,
         // A claim moves its fund into the vote; its fee is the writes.
         What::NameClaim { .. }
+            | What::ProposalCreated { .. }
             | What::Credits { .. }
             | What::Withdrawal { .. }
             | What::Shield { .. }
@@ -2763,6 +2976,81 @@ mod tests {
         };
         let written = serde_json::to_string(&unknown).unwrap();
         assert!(written.contains("\"cost_known\":false"), "{written}");
+    }
+
+    #[test]
+    fn proposal_only_an_unsubmitted_preparation_can_be_replaced() {
+        let dir = journal_dir("proposal-not-sent");
+        let path = dir.join("history.json");
+        let journal = Journal::new(path.clone());
+        assert!(journal.reserve_proposal("me", [1; 32], "Same", 1, "sealed".into()));
+        drop(journal);
+        let journal = Journal::new(path);
+        assert!(!journal.finish_proposal("me", [1; 32], true, 8));
+        assert!(!journal.discard_unsubmitted_proposal("other", [1; 32]));
+        assert!(journal.discard_unsubmitted_proposal("me", [1; 32]));
+        assert!(!journal.begin_proposal("me", [1; 32], false));
+        assert!(journal.reserve_proposal("me", [2; 32], "Same", 2, "sealed".into()));
+        assert!(journal.begin_proposal("me", [2; 32], false));
+        assert!(!journal.discard_unsubmitted_proposal("me", [2; 32]));
+        assert!(!journal.begin_proposal("me", [2; 32], false));
+        assert!(journal.begin_proposal("me", [2; 32], true));
+        assert_eq!(journal.entries().len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn proposal_reservation_requires_a_durable_write() {
+        let dir = journal_dir("proposal-storage");
+        let file = dir.join("history.json");
+        std::fs::write(&file, b"{invalid").unwrap();
+        let journal = Journal::new(file);
+        assert!(!journal.reserve_proposal("me", [1; 32], "Same", 1, "sealed".into()));
+        assert!(journal.pending_proposals().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn proposal_lost_reply_holds_owner_across_restart_and_settles_exactly_once() {
+        let dir = journal_dir("proposal");
+        let path = dir.join("history.json");
+        let journal = Journal::new(path.clone());
+        assert!(journal.reserve_proposal("me", [1; 32], "Same title", 10, "sealed".into()));
+        assert!(journal.reserve_proposal("other", [2; 32], "Same title", 11, "sealed".into()));
+        assert!(journal.begin_proposal("me", [1; 32], false));
+        assert!(journal.begin_proposal("other", [2; 32], false));
+        let id = journal.entries()[0].line;
+        assert!(id.is_some());
+        assert!(journal.finished_entries().is_empty());
+        drop(journal);
+
+        let journal = Journal::new(path.clone());
+        assert!(!journal.reserve_proposal("me", [3; 32], "Another", 9999, "sealed".into()));
+        assert!(!journal.finish_proposal("other", [1; 32], true, 5));
+        assert!(!journal.finish_proposal("me", [2; 32], true, 5));
+        assert_eq!(journal.pending_proposals().len(), 2);
+        assert!(journal.finish_proposal("me", [1; 32], true, 7));
+        assert!(journal.finish_proposal("me", [1; 32], true, 7));
+        assert!(journal.finish_proposal("other", [2; 32], false, 4));
+        drop(journal);
+
+        let journal = Journal::new(path);
+        assert!(journal.pending_proposals().is_empty());
+        let rows = journal.finished_entries();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].line, id);
+        assert!(rows[0].cost_known);
+        let done = activity(&rows[0]);
+        assert!(matches!(done.kind, ActivityKind::ProposalCreated { .. }));
+        assert_eq!(done.amount, -evolite_api::proposals::QUESTION_FUND - 7);
+        assert_eq!(done.fee, Some(7));
+        assert_eq!(activity(&rows[1]).fee, Some(4));
+        assert_eq!(rows[1].moved, 0);
+        assert!(!journal.reserve_proposal("me", [1; 32], "Same title", 15, "sealed".into()));
+        assert!(journal.reserve_proposal("me", [3; 32], "Same title", 16, "sealed".into()));
+        assert!(journal.finish_proposal("me", [1; 32], true, 7));
+        assert_eq!(journal.pending_proposals(), vec![("me".into(), [3; 32])]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn journal_dir(name: &str) -> PathBuf {

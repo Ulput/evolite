@@ -558,3 +558,55 @@ fn live_token_lookup_matches_the_proved_issuer_contract() {
         f.stop().await;
     });
 }
+
+/// Compare the app's page with a separately proved document and vote poll.
+/// The stand supplies a stable open question on the first page. Never log its contents.
+#[test]
+#[ignore = "testnet read only, requires EVOLITE_LIVE_ROOT and EVOLITE_LIVE_POLL"]
+fn live_proposals_match_proved_document_and_poll() {
+    use dash_sdk::platform::decision_proposals::DecisionProposal;
+    use dash_sdk::platform::yes_no_vote_polls::{YesNoVotePollState, YesNoVotePollStateQuery};
+    use dash_sdk::platform::{Fetch, Identifier};
+    use dpp::platform_value::string_encoding::Encoding;
+    use evolite_api::proposals::{ProposalState, plain};
+    run(|| async {
+        let f = Fixture::reader("proposal-read").await;
+        let known = required("EVOLITE_LIVE_POLL");
+        let id = checked(Identifier::from_string(&known, Encoding::Base58), "poll id");
+        let sdk = checked(f.chain.sdk().await, "SDK");
+        assert!(f.chain.look_for_protocol(15).await >= Some(15));
+        let contract = checked(sdk.fetch_decision_proposals_contract().await, "contract");
+        use dpp::data_contract::accessors::v0::DataContractV0Getters;
+        assert!(contract.id() == dpp::data_contracts::SystemDataContract::DecisionProposals.id());
+        let page = checked(
+            f.chain.proposals(false, None, evolite_common::now()).await,
+            "page",
+        );
+        let row = page
+            .items
+            .iter()
+            .find(|p| p.id == known)
+            .expect("known open poll on the first page");
+        let doc = checked(sdk.fetch_decision_proposal(id).await, "document").expect("known poll");
+        let direct = checked(DecisionProposal::from_document(doc), "question");
+        assert!(
+            row.title == plain(&direct.title)
+                && row.pass_percent == direct.pass_percent
+                && row.min_turnout_percent == direct.minimum_turnout_percent
+                && row.end_date as u64 == direct.end_date / 1000
+        );
+        let poll = checked(
+            YesNoVotePollState::fetch(
+                &sdk,
+                YesNoVotePollStateQuery::new(direct.vote_poll_purpose()),
+            )
+            .await,
+            "tallies",
+        )
+        .expect("active poll");
+        assert!(
+            matches!(row.state,ProposalState::Open {yes,no,abstain,..} if yes==u64::from(poll.yes_voting_power) && no==u64::from(poll.no_voting_power) && abstain==u64::from(poll.abstain_voting_power))
+        );
+        f.stop().await;
+    });
+}

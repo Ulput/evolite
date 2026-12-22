@@ -34,6 +34,8 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::SetLargeSpend { .. } => "set_large_spend",
         Command::ReadAppBudgets { .. } => "read_app_budgets",
         Command::ForgetApp { .. } => "forget_app",
+        Command::ReadProposals { .. } => "read_proposals",
+        Command::ReadProposalVotes { .. } => "read_proposal_votes",
         Command::Vote { .. } => "vote",
         Command::BudgetRead { .. } => "budget_read",
         Command::BudgetRefresh { .. } => "budget_refresh",
@@ -168,6 +170,8 @@ fn spend(op: &Spend) -> &'static str {
         Spend::ShieldFromMixed { .. } => "shield_from_mixed",
         Spend::ResumeIdentity => "resume_identity",
         Spend::AddName { .. } => "add_name",
+        Spend::CreateProposal { .. } => "create_proposal",
+        Spend::ProposalVote { .. } => "proposal_vote",
         Spend::SetNameLink { .. } => "set_name_link",
         Spend::Shield { .. } => "shield",
         Spend::Unshield { .. } => "unshield",
@@ -475,6 +479,9 @@ pub fn answer(event: &Event) -> Option<Record> {
                 "unavailable"
             },
         ),
+        Event::Proposals { result, .. } => ("proposals", outcome(result)),
+        Event::ProposalVotes { result, .. } => ("proposal_votes", outcome(result)),
+        Event::ProposalOutcome { .. } => return None,
         Event::NodeVotesRead { votes, .. } => {
             ("node_votes", if votes.read { "read" } else { "unread" })
         }
@@ -673,6 +680,68 @@ mod tests {
     use super::*;
     use evolite_api::DoneWhat;
     use evolite_api::{NoteText, Password, Source};
+
+    #[test]
+    fn proposal_diagnostics_hide_the_question_node_and_fund() {
+        let spends = [
+            Spend::CreateProposal {
+                resume: Some([17; 32]),
+                question: evolite_api::proposals::Question {
+                    title: "sensitive-title".into(),
+                    description: "sensitive-detail".into(),
+                    url: Some("https://sensitive.invalid".into()),
+                    ends_in_days: 14,
+                    pass_percent: 67,
+                    min_turnout_percent: 23,
+                },
+                fund_understood: true,
+            },
+            Spend::ProposalVote {
+                proposal_id: "sensitive-poll".into(),
+                nodes: vec!["sensitive-node".into()],
+                choice: evolite_api::proposals::Answer::Yes,
+                last_ok: false,
+            },
+        ];
+        for op in spends {
+            let json = command(&Command::Spend {
+                op,
+                password: None,
+                ask: 31415,
+                large_confirmed: false,
+            })
+            .fields()
+            .to_string();
+            assert!(
+                !json.contains("sensitive")
+                    && !json.contains("31415")
+                    && !json.contains("50000000")
+                    && !json.contains("0.5")
+            );
+        }
+        let event = Event::Proposals {
+            retries: vec![evolite_api::proposals::ProposalRetry {
+                owner: "sensitive-owner".into(),
+                hash: [17; 32],
+                may_have_sent: true,
+                end_date: 12345,
+                question: evolite_api::proposals::Question {
+                    title: "sensitive-title".into(),
+                    description: "sensitive-body".into(),
+                    url: None,
+                    ends_in_days: 14,
+                    pass_percent: 67,
+                    min_turnout_percent: 23,
+                },
+            }],
+            ask: 31415,
+            ended: false,
+            after: Some("sensitive-id".into()),
+            result: Err(CoreError::Failed("sensitive-error".into())),
+        };
+        let json = answer(&event).unwrap().fields().to_string();
+        assert!(!json.contains("sensitive") && !json.contains("31415"));
+    }
 
     #[test]
     fn budget_diagnostics_do_not_serialize_inputs_or_identifiers() {

@@ -246,6 +246,11 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
             of("add_name", price, covers(seen.credits, 0, price))
         }
         // A link's document write; removing one costs the same write.
+        Spend::CreateProposal { .. } => {
+            let price = evolite_api::proposals::QUESTION_FUND + fees.document_write;
+            of("create_proposal", price, covers(seen.credits, 0, price))
+        }
+        Spend::ProposalVote { .. } => of("proposal_vote", 0, true),
         Spend::SetNameLink { .. } => {
             let price = fees.document_write;
             of("set_name_link", price, covers(seen.credits, 0, price))

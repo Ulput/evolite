@@ -761,6 +761,7 @@ struct Real {
     fund_resume_failed: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
     /// When the next pass is due; `None`: as soon as the identities are known.
     history_next: Option<std::time::Instant>,
+    proposal_pages: Arc<ops::proposals::ProposalPages>,
     /// The withdrawals on their way the journal of diag last heard of.
     withdrawals_said: usize,
     /// Addresses of contacts' keys already paid: never paid again, after a restart too.

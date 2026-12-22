@@ -94,6 +94,8 @@ pub fn outgoing(op: &Spend, fees: &Fees) -> Option<Duffs> {
         Spend::ResumeTopUp
         | Spend::ResumeFundAddress
         | Spend::ResumeIdentity
+        | Spend::CreateProposal { .. }
+        | Spend::ProposalVote { .. }
         | Spend::SetNameLink { .. }
         | Spend::AddContact { .. }
         | Spend::AcceptContact { .. }

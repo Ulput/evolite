@@ -95,6 +95,7 @@ mod plain_statuses;
 mod pool_levels;
 mod pool_moves;
 mod pool_progress;
+mod proposals;
 mod qr;
 mod receive_label;
 mod resend;

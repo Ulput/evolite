@@ -35,6 +35,7 @@ pub mod masternode_update;
 mod masternode_withdrawal;
 pub mod message;
 pub mod passphrase;
+pub mod proposals;
 pub mod receive;
 pub mod registration;
 pub mod retry;
@@ -136,6 +137,9 @@ pub enum Chain {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum ActivityKind {
+    ProposalCreated {
+        title: String,
+    },
     /// `from` is a DPNS name or an exchange label when known.
     Received {
         from: Option<String>,
@@ -2561,6 +2565,7 @@ pub struct SavedAddress {
 /// Everything the screens show. Sent whole whenever something changes.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Snapshot {
+    pub platform_protocol: Option<u32>,
     pub private_contacts: PrivateContacts,
     pub network: Network,
     pub core_budget: CoreBudget,
@@ -3437,6 +3442,21 @@ pub enum Command {
     CheckName {
         label: String,
     },
+    /// FEAT-0069: a page of the masternode proposals, read with proof — the open ones
+    /// (`ended: false`, ending soonest first) or the closed ones; `after`: the `next` of the page
+    /// before. On a network below Platform protocol 15 refused, nothing read. Answered with
+    /// [`Event::Proposals`].
+    ReadProposals {
+        ask: u64,
+        refresh: bool,
+        ended: bool,
+        after: Option<String>,
+    },
+    ReadProposalVotes {
+        closed: bool,
+        ask: u64,
+        proposal_id: String,
+    },
     /// Hide a lost or blocked name from the identity's names, in this wallet on this computer
     /// only; History keeps its lines (R-12). No password: nothing changes on the network.
     /// `Done { what: DoneWhat::Name }`; hiding it again is no error.
@@ -3868,6 +3888,18 @@ pub enum Command {
 /// no spend can go past the password gate (R-27).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Spend {
+    CreateProposal {
+        /// Only this saved attempt may be retransmitted. Never sign a replacement.
+        resume: Option<[u8; 32]>,
+        question: proposals::Question,
+        fund_understood: bool,
+    },
+    ProposalVote {
+        proposal_id: String,
+        choice: proposals::Answer,
+        nodes: Vec<String>,
+        last_ok: bool,
+    },
     /// Authorize exactly one reviewed, irreversible proposal fee.
     CreateBudgetProposal {
         draft: ProposalDraft,
@@ -4156,7 +4188,7 @@ impl Spend {
             | Spend::UpdateKeys { .. }
             // A readonly contract: it cannot be undone or changed, and costs ≥ 0.19 DASH.
             | Spend::RegisterContract { .. }
-            | Spend::ResendRequests { .. } => true,
+            | Spend::CreateProposal { .. } | Spend::ProposalVote { .. } | Spend::ResendRequests { .. } => true,
             Spend::Send {
                 coins: Some(choice),
                 ..
@@ -4184,6 +4216,7 @@ impl Spend {
             | Spend::ResumeFundAddress
             | Spend::AddName { .. }
             | Spend::SetNameLink { .. }
+            | Spend::CreateProposal { .. }
             | Spend::UpdateKeys { .. }
             | Spend::ResendRequests { .. }
             | Spend::DisconnectApp { .. }
@@ -4193,6 +4226,7 @@ impl Spend {
             | Spend::CreateModel { .. }
             | Spend::ApproveApp { grant: Some(_), .. } => true,
             Spend::ApproveApp { grant: None, .. }
+            | Spend::ProposalVote { .. }
             | Spend::CreateBudgetProposal { .. }
             | Spend::WithdrawRewards { .. }
             | Spend::Send { .. }
@@ -4250,6 +4284,8 @@ impl Spend {
             Spend::DisconnectApp { .. } => DoneWhat::Disconnect,
             Spend::UpdateKeys { .. } => DoneWhat::Keys,
             Spend::ResendRequests { .. } => DoneWhat::Resend,
+            Spend::CreateProposal { .. } => DoneWhat::Proposal,
+            Spend::ProposalVote { .. } => DoneWhat::ProposalVote,
         }
     }
 
@@ -4397,6 +4433,9 @@ pub enum DoneWhat {
     ContactAlreadyAnswered,
     /// `Spend::RegisterContract`: a contract registered (or not).
     Contract,
+    /// FEAT-0069: `Spend::CreateProposal` — a question to the masternodes asked (or not).
+    Proposal,
+    ProposalVote,
     /// `Spend::NftBatch` or `ContinueSeries`: a series finished or stopped. The reading core
     /// reads its model again on it (the boundary of the two cores).
     Series,
@@ -4461,6 +4500,8 @@ impl DoneWhat {
             Self::Contact => "contact",
             Self::ContactAlreadyAnswered => "contact-already-answered",
             Self::Contract => "contract",
+            Self::Proposal => "proposal",
+            Self::ProposalVote => "proposal-vote",
             Self::Collection => "collection",
             Self::Series => "series",
             Self::CoreNode => "core-node",
@@ -4680,6 +4721,23 @@ pub enum Event {
     NameChecked {
         label: String,
         result: Result<NameCheck, CoreError>,
+    },
+    /// FEAT-0069: the answer to [`Command::ReadProposals`].
+    Proposals {
+        ask: u64,
+        ended: bool,
+        after: Option<String>,
+        retries: Vec<proposals::ProposalRetry>,
+        result: Result<proposals::ProposalsPage, CoreError>,
+    },
+    ProposalVotes {
+        ask: u64,
+        result: Result<Vec<proposals::Node>, CoreError>,
+    },
+    ProposalOutcome {
+        ask: Option<u64>,
+        node: String,
+        outcome: voting::Outcome,
     },
     /// A masternode vote on one of the wallet's name requests ended: `result` is `Won`, `Lost` or
     /// `Locked`, proved by the network (R-11: the Windows note and the History line).

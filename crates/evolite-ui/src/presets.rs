@@ -419,6 +419,7 @@ presets! {
     WalletSwitchWait "wallet-switch-wait", "Switch to paused wallet" => Screen::Overview => { Stall::Pause(Pause::Savings) },
     CoinsCollateral "coins-collateral", "Collateral and a matching-value coin" => Screen::Send => [State::CollateralCoins],
     SendCollateral "send-collateral", "Payment with registered collateral in wallet" => Screen::Send => [State::CollateralCoins],
+    Polls "polls", "Platform polls and masternode answers" => Screen::Proposals => [State::Voting(VotingFixture::Contests)],
     Budget "budget", "Core budget proposals and vote weights" => Screen::Budget => [State::Budget("budget")],
     BudgetVote "budget-vote", "Vote with the wallet's nodes" => Screen::Budget => [State::Budget("budget-vote")],
     BudgetUnverified "budget-unverified", "A proposal with unverified collateral" => Screen::Budget => [State::Budget("budget-unverified")],

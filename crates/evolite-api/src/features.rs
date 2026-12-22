@@ -6,6 +6,7 @@ use crate::Network;
 /// A part of evolite that a network may not have yet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Feature {
+    Proposals,
     GovernanceRead,
     GovernanceVote,
     BudgetProposal,
@@ -29,7 +30,8 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Feature; 11] = [
+    pub const ALL: [Feature; 12] = [
+        Feature::Proposals,
         Feature::GovernanceRead,
         Feature::GovernanceVote,
         Feature::BudgetProposal,
@@ -42,6 +44,24 @@ impl Feature {
         Feature::PlatformAddressTopUp,
         Feature::MasternodeWithdraw,
     ];
+}
+
+pub const PROTOCOL_15: u32 = 15;
+
+impl Feature {
+    pub fn needs_protocol(self) -> Option<u32> {
+        match self {
+            Self::Proposals => Some(PROTOCOL_15),
+            _ => None,
+        }
+    }
+}
+
+pub fn active(feature: Feature, network: Network, protocol: Option<u32>) -> bool {
+    on(feature, network)
+        && feature
+            .needs_protocol()
+            .is_none_or(|n| protocol.is_some_and(|p| p >= n))
 }
 
 /// Whether `feature` works on `network`. Testnet has everything; the first mainnet release has
@@ -66,7 +86,7 @@ pub fn on(feature: Feature, network: Network) -> bool {
             Feature::MasternodeUpdate => {
                 UPDATE_TESTNET_REPORT.is_some_and(|url| !url.trim().is_empty())
             }
-            Feature::Tokens | Feature::Collection => true,
+            Feature::Tokens | Feature::Collection | Feature::Proposals => true,
             Feature::MasternodeWithdraw => MASTERNODE_WITHDRAWAL_TESTNET_REPORT.is_some(),
             Feature::Apps | Feature::PlatformAddressPayments | Feature::PlatformAddressTopUp => {
                 false
@@ -85,6 +105,17 @@ const GOVERNANCE_VOTE_TESTNET_REPORT: Option<&str> = None;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn proposals_wait_for_a_proof_of_protocol_15() {
+        for network in [Network::Testnet, Network::Mainnet] {
+            for protocol in [None, Some(14), Some(15), Some(16)] {
+                assert_eq!(
+                    active(Feature::Proposals, network, protocol),
+                    protocol >= Some(15)
+                );
+            }
+        }
+    }
 
     #[test]
     fn mainnet_budget_stages_require_independent_evidence_and_creation_stays_closed() {

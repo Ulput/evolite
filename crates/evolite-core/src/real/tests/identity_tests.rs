@@ -252,3 +252,52 @@ async fn a_link_write_waits_for_the_one_running() {
     );
     assert!(!core.identity_busy.is_busy(), "let go when it cannot start");
 }
+
+/// FEAT-0069 R-5: a question whose 0.5 DASH are not marked as understood sends nothing, and one
+/// outside the contract's limits neither — refused before anything else; within them and
+/// understood it goes on (here: no keys to sign). Mutant: the fund's check gone → red.
+#[tokio::test]
+async fn a_question_takes_its_fund_understood_and_its_limits() {
+    let core = opened("question-fund", "pw");
+    let question = |pass| evolite_api::proposals::Question {
+        title: "Raise the evonode count?".into(),
+        description: "More load for the beta.".into(),
+        url: None,
+        pass_percent: pass,
+        min_turnout_percent: 20,
+        ends_in_days: 14,
+    };
+    let refused = |r: &Result<(), CoreError>, text: &str| matches!(r, Err(CoreError::NotAvailable(why)) if why == text);
+    let fund = "Confirm that the 0.5 DASH are not returned";
+    let limits = "The question does not fit the network's limits";
+    assert!(refused(
+        &core.create_proposal(question(60), false, None).await,
+        fund
+    ));
+    assert!(refused(
+        &core.create_proposal(question(90), true, None).await,
+        limits
+    ));
+    let goes = core.create_proposal(question(60), true, None).await;
+    assert!(!refused(&goes, fund) && !refused(&goes, limits), "{goes:?}");
+}
+
+#[tokio::test]
+async fn question_reservation_survives_wallet_lock_and_reopen() {
+    let mut core = opened("question-lock", "pw");
+    let path = core.journal.stores().0.path().to_path_buf();
+    assert!(
+        core.journal
+            .reserve_proposal("owner", [7; 32], "Same", 1, "sealed".into())
+    );
+    assert!(core.journal.begin_proposal("owner", [7; 32], false));
+    core.lock().await.unwrap();
+    let reopened = journal::Journal::new(path);
+    assert_eq!(
+        reopened.pending_proposals(),
+        vec![("owner".into(), [7; 32])]
+    );
+    assert!(!reopened.reserve_proposal("owner", [8; 32], "Same", 100000, "sealed".into()));
+    assert!(reopened.finish_proposal("owner", [7; 32], true, 17));
+    assert_eq!(reopened.finished_entries().len(), 1);
+}

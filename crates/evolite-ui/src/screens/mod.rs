@@ -17,6 +17,7 @@ pub mod mixed_lock;
 pub mod no_identity;
 pub mod onboarding;
 pub mod pause;
+pub(crate) mod proposals;
 pub mod receive;
 pub mod send;
 pub mod settings;
@@ -80,6 +81,7 @@ pub enum Screen {
     /// wallet has some.
     Masternodes,
     Budget,
+    Proposals,
     Settings,
     /// 07: opened from Identity; the sidebar keeps Identity lit.
     CreateIdentity,
@@ -96,7 +98,7 @@ pub enum Screen {
     Probe,
 }
 
-pub const NAV: [(Screen, &str, &str); 11] = [
+pub const NAV: [(Screen, &str, &str); 12] = [
     (Screen::Overview, "home", tr!("Overview")),
     (Screen::Send, "send", tr!("Send")),
     (Screen::Receive, "receive", tr!("Receive")),
@@ -109,6 +111,7 @@ pub const NAV: [(Screen, &str, &str); 11] = [
     (Screen::Collection, "nft", tr!("Collection")),
     (Screen::Tokens, "token", tr!("Tokens")),
     (Screen::Budget, "vote", tr!("DAO")),
+    (Screen::Proposals, "vote", tr!("Polls")),
 ];
 
 /// What a menu item needs of the network matrix; `None`: every network has it.
@@ -117,6 +120,7 @@ pub fn feature_of(screen: Screen) -> Option<evolite_api::features::Feature> {
     match screen {
         Screen::Tokens | Screen::TokenPage => Some(Feature::Tokens),
         Screen::Apps => Some(Feature::Apps),
+        Screen::Proposals => Some(Feature::Proposals),
         Screen::Collection => Some(Feature::Collection),
         _ => None,
     }

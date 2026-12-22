@@ -703,6 +703,9 @@ impl App {
             if self.drawn == Screen::Receive {
                 self.receive.leave();
             }
+            if self.drawn == Screen::Proposals {
+                self.proposals.leave();
+            }
             if self.drawn == Screen::Budget {
                 self.budget.leave_screen();
             }
@@ -716,6 +719,7 @@ impl App {
             let a = &mut self.a;
             match self.screen {
                 Screen::Overview => self.draw_overview(ui, cx),
+                Screen::Proposals => screens::proposals::show(ui, a, cx, &mut self.proposals),
                 Screen::Budget => screens::budget::budget(ui, a, cx, &mut self.budget),
                 Screen::Activity => screens::activity(ui, a, cx, &mut self.history),
                 Screen::Send => screens::send::send(ui, a, cx, &mut self.send, &mut self.contacts),

@@ -18,6 +18,7 @@ pub mod pool_payout;
 pub mod token_history;
 pub mod workshop_read;
 // The real core is to ask the network with these once tokens are read from it; this goes then.
+pub mod proposal_vote;
 #[allow(dead_code)]
 pub mod tokens;
 pub mod voting;

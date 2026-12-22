@@ -140,6 +140,9 @@ impl App {
                 self.masternode_updates
                     .on_read(*ask, pro_tx, result.as_ref());
             }
+            Event::Proposals { .. }
+            | Event::ProposalVotes { .. }
+            | Event::ProposalOutcome { .. } => self.proposals.event(event),
             Event::VoteOutcome { ask, node, outcome } => {
                 self.voting.on_vote_outcome(*ask, node, outcome);
             }
@@ -395,6 +398,7 @@ impl App {
                     self.core.send(evolite_api::Command::RefreshContacts);
                 }
             }
+            DoneWhat::Proposal | DoneWhat::ProposalVote => self.proposals.done(what, ask, result),
             DoneWhat::AddressBook => self.send.on_book_done(result),
             DoneWhat::Profile => self.identity.on_profile_saved(ask, result),
             DoneWhat::Note => screens::activity::on_note_done(ctx, result),

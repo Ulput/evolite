@@ -95,6 +95,7 @@ impl Scenario {
         use super::{VaultState, demo_wallet, demo_wallets, synced};
         let now = self.frozen_now.unwrap_or(now);
         let mut snapshot = Snapshot {
+            platform_protocol: Some(15),
             private_contacts: evolite_api::PrivateContacts {
                 channel: evolite_api::ContactsChannel::Public,
                 ..Default::default()
