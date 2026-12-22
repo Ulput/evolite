@@ -388,6 +388,9 @@ budget-proposal-unconfirmed	Budget
 budget-proposal-conflict	Budget
 masternodes	Masternodes
 masternode-share	Masternodes
+masternode-share-dissolved	Masternodes
+masternode-share-history	Activity
+masternode-share-exit	Masternodes
 masternodes-statuses	Masternodes
 masternode-rewards	Masternodes
 masternode-actions	Masternodes

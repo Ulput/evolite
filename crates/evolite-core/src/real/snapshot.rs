@@ -345,6 +345,7 @@ type ShownIdentity = (Identity, Duffs, Vec<Contact>);
 /// What one read of a wallet's own state gives its snapshot: empty while the wallet is not open.
 #[derive(Default)]
 struct WalletRead {
+    masternodes: Vec<evolite_api::Masternode>,
     balance: Option<Duffs>,
     /// The addresses holding the coins (the overview counts those).
     addresses: usize,
@@ -700,6 +701,7 @@ impl Real {
         // Read before the coins are counted, and again after ([`count_checked`]).
         let status_before = self.chain.status();
         let WalletRead {
+            mut masternodes,
             balance,
             addresses,
             coin_values,
@@ -722,7 +724,7 @@ impl Real {
             own_core,
             mixed,
             unlocks,
-        } = self.read_wallet(id).await;
+        } = self.read_wallet(id, snapshot_status).await;
         // The height its coins were read at: the «after» of [`count_checked`] sees it.
         self.chain.note_wallet_synced(Some(synced));
         // default-ok: not read: `platform_address_read` says «—», not 0
@@ -892,7 +894,6 @@ impl Real {
             count_checked(balance.is_some(), &status_before, &self.chain.status()),
             now(),
         );
-        let mut masternodes = self.shown_masternodes(&id, snapshot_status).await;
         self.confirm_pending_registrations(&masternodes).await;
         let pending_registrations = self.registration.pending_view();
         masternodes.retain(|node| {
@@ -995,7 +996,11 @@ impl Real {
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
-    async fn read_wallet(&mut self, id: WalletId) -> WalletRead {
+    async fn read_wallet(
+        &mut self,
+        id: WalletId,
+        snapshot_status: &sync::SyncStatus,
+    ) -> WalletRead {
         let found = turn::timed("wallet_lookup", self.chain.wallet(&id)).await;
         let Some(wallet) = found else {
             return WalletRead::default();
@@ -1097,6 +1102,9 @@ impl Real {
             self.adopt_past_the_gap(id, &wallet, live_count),
         )
         .await;
+        // Read after refreshing stored records, before taking the wallet state guard.
+        // Cards and History must use the same registration data on the first frame too.
+        let masternodes = self.shown_masternodes(&id, snapshot_status).await;
         let state = turn::timed("state_history", wallet.state()).await;
         let _building = turn::begin("history_build");
         let synced = state.core_wallet.synced_height();
@@ -1128,7 +1136,7 @@ impl Real {
             .recall(&mut all, self.chain.status().chainlock_height);
         let unlocks = convert::asset_unlocks(&all);
         let coinjoin = convert::coinjoin_addresses(&state.core_wallet);
-        let mut records = self.activity_lines(&all, &coinjoin);
+        let mut records = self.activity_lines(&all, &coinjoin, &masternodes);
         // A payment from one of this wallet's identities to another, one line.
         let own_identities: HashMap<String, String> = state
             .identity_manager
@@ -1227,6 +1235,7 @@ impl Real {
         let holding: std::collections::HashSet<_> =
             utxos.iter().map(|u| u.address.clone()).collect();
         WalletRead {
+            masternodes,
             // Each coin once, not platform-wallet's sum of the accounts.
             balance: Some(convert::core_balance(&state.core_wallet)),
             addresses: holding.len(),
@@ -1359,12 +1368,12 @@ impl Real {
         &self,
         all: &[TransactionRecord],
         coinjoin: &std::collections::HashSet<key_wallet::dashcore::Address>,
+        nodes: &[evolite_api::Masternode],
     ) -> Vec<(String, Activity)> {
         let now = now();
         let tip = self.chain.status().headers.map_or(0, |h| h.height);
-        // The payout addresses of the wallet's nodes, as they were last read.
-        let payouts =
-            convert::reward_addresses(self.masternodes.iter().flat_map(|(_, nodes)| nodes));
+        let payouts = convert::reward_addresses(nodes.iter().filter(|n| n.share.is_none()));
+        let shares = chain::ShareRewards::from_history(nodes, all);
         all.iter()
             .map(|r| {
                 let txid = r.txid.to_string();
@@ -1378,7 +1387,8 @@ impl Real {
                 let mut line = activity(r, seen, verified);
                 // A3: mixing rounds, the preparation, payments from «Mixed».
                 convert::mark_mixing(&mut line, r, coinjoin);
-                convert::mark_reward(&mut line, r, &payouts, tip);
+                convert::mark_reward_with_shares(&mut line, r, &payouts, &shares, tip);
+                convert::mark_share_refund(&mut line, r, nodes);
                 (txid, line)
             })
             .collect()
@@ -2080,7 +2090,7 @@ impl Real {
                 for line in history.iter_mut().filter(|a| !a.key.is_empty()) {
                     line.note = notes.get(&line.key).map(str::to_owned);
                     line.rate = notes.rate(&line.key);
-                    line.tax_transfer = notes.transfer(&line.key);
+                    line.tax_transfer = notes.transfer_or(&line.key, line.tax_transfer);
                 }
                 notes.trouble()
             }

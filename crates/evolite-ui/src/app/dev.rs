@@ -292,6 +292,7 @@ impl App {
         self.preset_history_notes(ctx, dev);
         self.preset_send_confirm(dev);
         if demo {
+            self.shared_exit.demo_exit = dev.preset("masternode-share-exit");
             self.preset_send_form(dev);
             self.preset_send_from_address(dev);
             self.preset_send_coins(dev);
@@ -517,6 +518,7 @@ impl App {
                     self.core.send(Command::SetTaxTransfer {
                         key: format!("demo:{line}"),
                         transfer: true,
+                        default_transfer: false,
                     });
                 }
             }

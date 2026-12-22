@@ -719,6 +719,9 @@ pub fn activity_title(a: &Activity) -> String {
             from = crate::i18n::own(&crate::i18n::t(from))
         ),
         ActivityKind::Received { from: None } => tr!("Received").into(),
+        ActivityKind::ShareRefund { pro_tx } => {
+            format!(tr!("Share refund {}"), short_pro_tx(pro_tx))
+        }
         ActivityKind::MasternodeReward {
             pro_tx: Some(id), ..
         } => format!(tr!("Masternode reward {}"), short_pro_tx(id)),
@@ -1284,7 +1287,7 @@ pub fn activity_icon(a: &Activity) -> &'static str {
         return "key";
     }
     match &a.kind {
-        ActivityKind::MasternodeReward { .. } => "masternode",
+        ActivityKind::MasternodeReward { .. } | ActivityKind::ShareRefund { .. } => "masternode",
         ActivityKind::Received { .. }
         | ActivityKind::PlatformReceived
         | ActivityKind::PoolReceived

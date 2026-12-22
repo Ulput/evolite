@@ -1449,8 +1449,12 @@ impl Real {
                     changed,
                 );
             }
-            Command::SetTaxTransfer { key, transfer } => {
-                let result = self.set_tax_transfer(key, transfer).await;
+            Command::SetTaxTransfer {
+                key,
+                transfer,
+                default_transfer,
+            } => {
+                let result = self.set_tax_transfer(key, transfer, default_transfer).await;
                 let changed = result.is_ok();
                 return (
                     Some(Event::Done {

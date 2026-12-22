@@ -1875,7 +1875,7 @@ impl Mock {
                 Event::BackupRestored(result)
             }
             // In memory only, as the notes (FR-11).
-            Command::SetTaxTransfer { key, transfer } => {
+            Command::SetTaxTransfer { key, transfer, .. } => {
                 let line = self.snapshot.wallet.as_mut().and_then(|w| {
                     w.activity
                         .iter_mut()

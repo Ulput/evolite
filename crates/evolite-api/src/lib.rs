@@ -396,6 +396,10 @@ pub enum ActivityKind {
         pro_tx: Option<String>,
         matures_in: Option<u32>,
     },
+    /// A confirmed ProDisTx returned our share to our own refund address.
+    ShareRefund {
+        pro_tx: String,
+    },
 }
 
 /// Whether the DASH of an asset lock became credits on Platform, as far as the wallet knows.
@@ -3836,6 +3840,8 @@ pub enum Command {
     SetTaxTransfer {
         key: String,
         transfer: bool,
+        /// A share refund is a transfer unless the person explicitly chooses Income.
+        default_transfer: bool,
     },
     /// «Try again» on a file set aside: it goes back under its name and is read
     /// again; one that still does not read is set aside again. Answered with

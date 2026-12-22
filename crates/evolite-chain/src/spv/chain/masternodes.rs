@@ -270,9 +270,28 @@ fn masternodes_of(
     };
     let mut shown: Vec<Masternode> = records
         .iter()
-        .map(|r| {
+        .filter_map(|r| {
+            let share = share_of(txs, &r.pro_tx_hash, mine.scripts, network, list_height);
+            let voting_key = list
+                .and_then(|rows| rows.iter().find(|row| row.pro_tx_hash == r.pro_tx_hash))
+                .map(|row| row.voting_key_id);
+            // Seeing a shared registration (e.g. funding it) does not give us a share.
+            // A separate voting key still entitles us to a voting-only row.
+            let voting_only = if share.is_some() {
+                false
+            } else if shared_terms(txs, &r.pro_tx_hash).is_some() {
+                if !voting_key
+                    .or(r.voting_key_hash)
+                    .is_some_and(|key| voting.contains(&key))
+                {
+                    return None;
+                }
+                true
+            } else {
+                only_votes(r, mine)
+            };
             let payout = r.payout_script.as_deref();
-            Masternode {
+            Some(Masternode {
                 pro_tx: crate::voting::pro_tx_of(r.pro_tx_hash).to_string(),
                 kind: if r.is_evonode {
                     MasternodeKind::Evonode
@@ -299,13 +318,11 @@ fn masternodes_of(
                         None => evolite_api::LastReward::NoPayments,
                     },
                 },
-                voting_only: only_votes(r, mine),
-                voting_key: list
-                    .and_then(|rows| rows.iter().find(|row| row.pro_tx_hash == r.pro_tx_hash))
-                    .map(|row| row.voting_key_id),
+                voting_only,
+                voting_key,
                 can_vote: evolite_api::VotingKeySource::No,
-                share: share_of(txs, &r.pro_tx_hash, mine.scripts, network, list_height),
-            }
+                share,
+            })
         })
         .map(|mut m| {
             // A shared node dissolved by a ProDisTx of it.
@@ -510,18 +527,25 @@ type Terms =
 /// The ProRegTx of `pro_tx` among `txs`, with its sharing terms: its height and the terms.
 fn shared_terms<'a>(txs: &'a ProviderTxs, pro_tx: &[u8; 32]) -> Option<(u32, &'a Terms)> {
     use dashcore::transaction::TransactionPayload;
-    txs.values()
-        .find_map(|(height, _, tx)| match &tx.special_transaction_payload {
-            Some(TransactionPayload::ProviderRegistrationPayloadType(p))
-                if AsRef::<[u8]>::as_ref(&tx.txid()) == pro_tx.as_slice() =>
-            {
-                p.shared_collateral
-                    .as_ref()
-                    .filter(|s| !s.shares.is_empty())
-                    .map(|s| (*height, s))
-            }
-            _ => None,
-        })
+    let (height, location, tx) = txs.get(&dashcore::Txid::from_byte_array(*pro_tx))?;
+    let Some(TransactionPayload::ProviderRegistrationPayloadType(p)) =
+        &tx.special_transaction_payload
+    else {
+        return None;
+    };
+    let terms = p
+        .shared_collateral
+        .as_ref()
+        .filter(|s| !s.shares.is_empty())?;
+    if tx.txid().to_byte_array() != *pro_tx {
+        return None;
+    }
+    let registered = if matches!(location, Location::Block(..)) {
+        *height
+    } else {
+        0
+    };
+    Some((registered, terms))
 }
 
 /// A share's reward script: empty is its refund script.
@@ -542,12 +566,26 @@ fn latest_reward(
     index: usize,
     tip: Option<u32>,
 ) -> Result<Option<dashcore::ScriptBuf>, evolite_api::SharedError> {
+    Ok(reward_changes(txs, pro_tx, index, tip)?
+        .into_values()
+        .next_back()
+        .cloned())
+}
+
+type RewardChanges<'a> = BTreeMap<(u32, Option<u32>), &'a dashcore::ScriptBuf>;
+
+fn reward_changes<'a>(
+    txs: &'a ProviderTxs,
+    pro_tx: &[u8; 32],
+    index: usize,
+    tip: Option<u32>,
+) -> Result<RewardChanges<'a>, evolite_api::SharedError> {
     use dashcore::transaction::TransactionPayload;
     use evolite_api::SharedError::RegistrationConflicting;
     let mut blocks = BTreeMap::new();
     let mut positions: BTreeMap<u32, BTreeSet<Option<u32>>> = BTreeMap::new();
     let mut registration = None;
-    let mut latest = None;
+    let mut changes = BTreeMap::new();
     for (height, location, tx) in txs.values() {
         let update = match &tx.special_transaction_payload {
             Some(TransactionPayload::ProviderUpdateSharePayloadType(u))
@@ -583,10 +621,7 @@ fn latest_reward(
         if (!seen.is_empty() && (pos.is_none() || seen.contains(&None))) || !seen.insert(pos) {
             return Err(RegistrationConflicting);
         }
-        let at = (*height, pos);
-        if latest.as_ref().is_none_or(|(best, _)| at > *best) {
-            latest = Some((at, &update.script_reward));
-        }
+        changes.insert((*height, pos), &update.script_reward);
     }
     // The map is keyed by txid. Even a superseded update must follow registration.
     if let (Some((registered, reg_pos)), Some((&first, seen))) =
@@ -599,7 +634,83 @@ fn latest_reward(
             return Err(RegistrationConflicting);
         }
     }
-    Ok(latest.map(|(_, script)| script.clone()))
+    Ok(changes)
+}
+
+/// A coinbase is the first transaction in its block. Its recipients are the ones
+/// effective after the preceding block, even if a share changes later in this block.
+#[derive(Default)]
+pub struct ShareRewards {
+    timelines: Vec<(String, BTreeMap<u32, dashcore::ScriptBuf>)>,
+}
+
+impl ShareRewards {
+    pub fn from_history(nodes: &[Masternode], history: &[TransactionRecord]) -> Self {
+        use dashcore::transaction::TransactionPayload::*;
+        if !nodes.iter().any(|node| node.share.is_some()) {
+            return Self::default();
+        }
+        let txs = provider_txs(history.iter().filter(|r| {
+            matches!(
+                &r.transaction.special_transaction_payload,
+                Some(
+                    ProviderRegistrationPayloadType(_)
+                        | ProviderUpdateSharePayloadType(_)
+                        | ProviderDissolvePayloadType(_)
+                )
+            )
+        }));
+        let timelines = nodes
+            .iter()
+            .filter_map(|node| Some((node.pro_tx.clone(), Self::timeline(node, &txs)?)))
+            .collect();
+        Self { timelines }
+    }
+
+    fn timeline(
+        node: &Masternode,
+        txs: &ProviderTxs,
+    ) -> Option<BTreeMap<u32, dashcore::ScriptBuf>> {
+        use dashcore::transaction::TransactionPayload::ProviderDissolvePayloadType;
+        let share = node.share.as_ref()?;
+        // Do not infer a destination from a merged record if the two sources
+        // disagreed on confirmation or ordering when the card was read.
+        share.reward_address.as_ref()?;
+        let hash = node.pro_tx.parse::<dashcore::Txid>().ok()?;
+        let id = hash.to_byte_array();
+        let (height, terms) = shared_terms(txs, &id)?;
+        if height == 0 {
+            return None;
+        }
+        let index = usize::from(share.index);
+        let participant = terms.shares.get(index)?;
+        let refund = &participant.script_refund;
+        let initial = reward_or_refund(&participant.script_reward, refund);
+        let mut epochs = BTreeMap::from([(height, initial)]);
+        for ((at, _), script) in reward_changes(txs, &id, index, None).ok()? {
+            epochs.insert(at, reward_or_refund(script, refund));
+        }
+        for (at, location, tx) in txs.values() {
+            if matches!(location, Location::Block(..))
+                && matches!(&tx.special_transaction_payload, Some(ProviderDissolvePayloadType(d)) if d.pro_tx_hash == hash)
+            {
+                epochs.retain(|height, _| height < at);
+                epochs.insert(*at, dashcore::ScriptBuf::new());
+            }
+        }
+        Some(epochs)
+    }
+
+    pub(crate) fn recipients<'a>(
+        &'a self,
+        script: &'a dashcore::ScriptBuf,
+        height: u32,
+    ) -> impl Iterator<Item = &'a str> {
+        self.timelines.iter().filter_map(move |(node, epochs)| {
+            let (_, active) = epochs.range(..height).next_back()?;
+            (!active.is_empty() && active == script).then_some(node.as_str())
+        })
+    }
 }
 
 pub(super) fn confirmed_share_reward<'a>(
@@ -669,7 +780,7 @@ fn share_of(
         total: terms.shares.iter().map(|s| s.amount).sum(),
         index: index as u16,
         of: terms.shares.len() as u16,
-        early_until: (terms.early_period_blocks > 0)
+        early_until: (height > 0 && terms.early_period_blocks > 0)
             .then(|| height.saturating_add(terms.early_period_blocks)),
         penalty: terms.early_penalty,
         reward_address: reward_address(index),
@@ -684,7 +795,8 @@ fn share_of(
 /// Whether a ProDisTx of `pro_tx` (shown hex) is among `txs`.
 fn dissolved(txs: &ProviderTxs, pro_tx: &str) -> bool {
     use dashcore::transaction::TransactionPayload;
-    txs.values().any(|(_, _, tx)| {
+    txs.values().any(|(_, location, tx)| {
+        matches!(location, Location::Block(..)) &&
         matches!(&tx.special_transaction_payload,
             Some(TransactionPayload::ProviderDissolvePayloadType(d)) if d.pro_tx_hash.to_string() == pro_tx)
     })
@@ -1623,7 +1735,39 @@ mod tests {
         assert_eq!(share.others.len(), 2);
         // Another's shared node: no share of ours.
         let nobodys = masternodes_of(&txs, None, None, &nobody(), &[], dashcore::Network::Testnet);
-        assert!(nobodys[0].share.is_none());
+        assert!(
+            nobodys.is_empty(),
+            "a foreign share cannot become an ordinary node"
+        );
+    }
+
+    #[test]
+    fn no_early_deadline_without_a_period_or_confirmed_registration_height() {
+        use dashcore::transaction::TransactionPayload;
+        for (blocks, location) in [
+            (0, placed(1)),
+            (1000, Location::Pending),
+            (1000, Location::Conflict),
+        ] {
+            let mut reg = shared(p2pkh(42), p2pkh(43));
+            let Some(TransactionPayload::ProviderRegistrationPayloadType(p)) =
+                &mut reg.special_transaction_payload
+            else {
+                unreachable!()
+            };
+            p.shared_collateral.as_mut().unwrap().early_period_blocks = blocks;
+            let hash = reg.txid();
+            let txs = ProviderTxs::from([(hash, (100, location, reg))]);
+            let share = share_of(
+                &txs,
+                &hash.to_byte_array(),
+                &ours(&[p2pkh(43)]),
+                dashcore::Network::Testnet,
+                None,
+            )
+            .unwrap();
+            assert_eq!(share.early_until, None);
+        }
     }
 
     fn share_update(
@@ -1649,6 +1793,93 @@ mod tests {
         dashcore::Address::from_script(&p2pkh(tag), dashcore::Network::Testnet)
             .unwrap()
             .to_string()
+    }
+
+    #[test]
+    fn historical_share_rewards_follow_the_address_at_the_start_of_each_block() {
+        use dashcore::blockdata::transaction::special_transaction::provider_dissolve::ProviderDissolvePayload;
+        use dashcore::transaction::TransactionPayload;
+        use key_wallet::managed_account::transaction_record::{OutputDetail, OutputRole};
+        use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
+        let registration = shared(p2pkh(42), p2pkh(43));
+        let hash = registration.txid();
+        let at = |tx, height, position| {
+            let mut r = stored(tx);
+            r.context = TransactionContext::InBlock(
+                BlockInfo::new(
+                    height,
+                    dashcore::BlockHash::from_byte_array([1; 32]),
+                    1_700_000_000,
+                )
+                .with_position(position),
+            );
+            r
+        };
+        let records = [
+            stored(registration),
+            at(share_update(hash, 1, p2pkh(45)), 200, 3),
+            at(share_update(hash, 1, p2pkh(44)), 200, 1),
+            at(share_update(hash, 1, dashcore::ScriptBuf::new()), 300, 1),
+            at(
+                special(TransactionPayload::ProviderDissolvePayloadType(
+                    ProviderDissolvePayload {
+                        version: 1,
+                        pro_tx_hash: hash,
+                        actor_index: 0,
+                        signatures: Vec::new(),
+                    },
+                )),
+                400,
+                1,
+            ),
+        ];
+        let mine = Mine {
+            voting: &HashSet::new(),
+            scripts: &ours(&[p2pkh(43)]),
+        };
+        let network = dashcore::Network::Testnet;
+        let nodes = wallet_masternodes(&[], &records, None, &mine, network);
+        let shares = ShareRewards::from_history(&nodes, &records);
+        for (height, tag, matched) in [
+            (100, 42, false),
+            (101, 42, true),
+            (200, 42, true),
+            (200, 45, false),
+            (201, 42, false),
+            (201, 44, false),
+            (201, 45, true),
+            (300, 45, true),
+            (301, 43, true),
+            (400, 43, true),
+            (401, 43, false),
+            (150, 11, false),
+        ] {
+            let script = p2pkh(tag);
+            let mut payment = at(
+                reward(script.as_bytes(), 100, 1_700_000_000).transaction,
+                height,
+                0,
+            );
+            payment.output_details.push(OutputDetail {
+                index: 0,
+                role: OutputRole::Received,
+                address: Some(dashcore::Address::from_script(&script, network).unwrap()),
+                value: 100,
+            });
+            let mut line = crate::convert::activity(&payment, 0, false);
+            crate::convert::mark_reward_with_shares(
+                &mut line,
+                &payment,
+                &HashMap::new(),
+                &shares,
+                500,
+            );
+            assert_eq!(
+                matches!(line.kind, evolite_api::ActivityKind::MasternodeReward { pro_tx: Some(ref id), .. } if id == &hash.to_string()),
+                matched,
+                "height {height}, destination {tag}"
+            );
+        }
     }
 
     #[test]
@@ -1790,12 +2021,22 @@ mod tests {
         ));
         let mut txs = ProviderTxs::new();
         txs.insert(reg.txid(), (100, placed(1), reg));
-        txs.insert(gone.txid(), (500, placed(1), gone));
+        let id = gone.txid();
+        txs.insert(id, (0, Location::Pending, gone));
+        let mine = Mine {
+            voting: &HashSet::new(),
+            scripts: &ours(&[p2pkh(43)]),
+        };
+        let pending = masternodes_of(&txs, None, None, &mine, &[], dashcore::Network::Testnet);
+        assert_ne!(pending[0].status, MasternodeStatus::Dissolved);
+        let row = txs.get_mut(&id).unwrap();
+        row.0 = 500;
+        row.1 = placed(1);
         let found = masternodes_of(
             &txs,
             Some(&[]),
             Some(1_000),
-            &nobody(),
+            &mine,
             &[],
             dashcore::Network::Testnet,
         );

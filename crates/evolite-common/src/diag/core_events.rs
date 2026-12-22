@@ -1052,6 +1052,7 @@ mod tests {
         let tax = command(&Command::SetTaxTransfer {
             key: "core:cd34QZ".into(),
             transfer: true,
+            default_transfer: false,
         });
         assert_eq!(
             tax,

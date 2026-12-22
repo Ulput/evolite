@@ -64,8 +64,8 @@ pub use contracts::WriteToken;
 pub use identities::*;
 pub use masternodes::{
     MasternodesRead, Mine, PHRASE_VOTING_KEYS, RewardWithdrawalError, RewardWithdrawalOutcome,
-    fork_v24, held_collateral, list_has_v3, lists_in, our_voting_keys, same_masternode_history,
-    wallet_masternodes,
+    ShareRewards, fork_v24, held_collateral, list_has_v3, lists_in, our_voting_keys,
+    same_masternode_history, wallet_masternodes,
 };
 pub use name_give_up::{
     GiveUpChoices, GiveUpError, GiveUpTarget, NameNow, give_up_failure, name_now_of,

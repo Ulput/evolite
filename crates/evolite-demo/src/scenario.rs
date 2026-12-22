@@ -29,7 +29,7 @@ pub enum State {
     Contacts(ContactFixture),
     Budget(&'static str),
     CollateralCoins,
-    SharedExit,
+    SharedMasternode { dissolved: bool },
     Masternodes { statuses: bool },
     Voting(VotingFixture),
     MasternodeRewards,
@@ -154,22 +154,32 @@ impl Scenario {
                         collateral_wallet(wallet, now);
                     }
                 }
-                State::SharedExit => {
+                State::SharedMasternode { dissolved } => {
                     snapshot.network = evolite_api::Network::Testnet;
                     if let Some(wallet) = snapshot.wallet.as_mut() {
                         let mut nodes = demo_masternodes(false, now);
                         nodes.truncate(1);
-                        nodes[0].share = Some(evolite_api::MasternodeShare {
+                        let node = &mut nodes[0];
+                        node.collateral = None;
+                        node.last_reward = evolite_api::LastReward::Unknown;
+                        if dissolved {
+                            node.status = evolite_api::MasternodeStatus::Dissolved;
+                        }
+                        node.share = Some(evolite_api::MasternodeShare {
                             mine: 25_000_000_000,
                             total: 100_000_000_000,
                             index: 0,
-                            of: 2,
-                            early_until: Some(1_800_000),
+                            of: 3,
+                            early_until: Some(snapshot.sync.headers_height.saturating_add(1000)),
                             penalty: 500_000_000,
-                            refund_address: nodes[0].payout.clone(),
-                            reward_address: None,
-                            others: vec![],
+                            refund_address: node.payout.take(),
+                            reward_address: Some("yReward8RkT2vW6nX4mB9cJ3hL7sD5fG1a".into()),
+                            others: vec![
+                                "yPeer1W6nX4mB9cJ3hL7sD5fG1aZ8e4kT2".into(),
+                                "yPeer2W6nX4mB9cJ3hL7sD5fG1aZ8e4kT2".into(),
+                            ],
                         });
+                        wallet.activity = share_history(node, now, snapshot.sync.headers_height);
                         wallet.masternodes = nodes;
                     }
                 }
@@ -1230,6 +1240,71 @@ fn demo_masternode(t: evolite_api::Timestamp) -> evolite_api::Masternode {
         voting_only: false,
         share: None,
     }
+}
+
+fn share_history(node: &evolite_api::Masternode, now: i64, tip: u32) -> Vec<evolite_api::Activity> {
+    use evolite_api::{Activity, ActivityKind, Chain, Confirm, Detail, Flow, Proof, layer};
+    let Some(share) = &node.share else {
+        return Vec::new();
+    };
+    let line = |id: u64, kind, amount, address: &str, age: u32, transfer| {
+        let txid = format!("{id:064x}");
+        let block = tip.saturating_sub(age);
+        Activity {
+            id,
+            kind,
+            chain: Chain::Core,
+            at: now - i64::from(age) * 157,
+            amount,
+            proof: Proof::ChainLock,
+            key: format!("core:{txid}"),
+            txid: Some(txid),
+            fee: None,
+            block: Some(block),
+            address: Some(address.to_owned()),
+            layers: layer::CORE,
+            flow: Flow::In,
+            detail: Some(Box::new(Detail {
+                confirm: Some(Confirm::ChainLock { block }),
+                own_to: vec![(address.to_owned(), amount)],
+                ..Default::default()
+            })),
+            note: None,
+            rate: None,
+            tax_transfer: transfer,
+        }
+    };
+    let mut history = Vec::new();
+    if node.status == evolite_api::MasternodeStatus::Dissolved
+        && let Some(address) = &share.refund_address
+    {
+        history.push(line(
+            7102,
+            ActivityKind::ShareRefund {
+                pro_tx: node.pro_tx.clone(),
+            },
+            share.mine,
+            address,
+            6,
+            true,
+        ));
+    }
+    if let Some(address) = &share.reward_address {
+        for (id, age, amount) in [(7101, 120, 44_310_000), (7100, 360, 42_750_000)] {
+            history.push(line(
+                id,
+                ActivityKind::MasternodeReward {
+                    pro_tx: Some(node.pro_tx.clone()),
+                    matures_in: None,
+                },
+                amount,
+                address,
+                age,
+                false,
+            ));
+        }
+    }
+    history
 }
 
 /// S1, S2: the masternodes of `preset` — `masternodes`: a working masternode with

@@ -301,6 +301,7 @@ async fn the_tax_category_is_kept_by_the_key_and_refused_when_it_cannot_be() {
     let tax = |key: &str, transfer: bool| Command::SetTaxTransfer {
         key: key.into(),
         transfer,
+        default_transfer: false,
     };
     let (event, changed) = core.handle(tax("core:TAX-QZX-51", true)).await;
     assert!(changed);

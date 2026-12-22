@@ -8,7 +8,7 @@ fn note(text: &str, updated: i64) -> Note {
     Note {
         text: text.into(),
         rate: None,
-        transfer: false,
+        transfer: None,
         updated,
         deleted: false,
     }
@@ -18,7 +18,7 @@ fn gone(updated: i64) -> Note {
     Note {
         text: String::new(),
         rate: None,
-        transfer: false,
+        transfer: None,
         updated,
         deleted: true,
     }

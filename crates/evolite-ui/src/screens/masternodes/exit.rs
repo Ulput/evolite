@@ -28,6 +28,8 @@ enum Step {
 
 #[derive(Default)]
 pub struct Flow {
+    /// Only the dedicated dev-tools demo preset exposes the existing exit pilot.
+    pub(crate) demo_exit: bool,
     step: Step,
     node: String,
     service: String,
@@ -49,6 +51,7 @@ fn ticket() -> u64 {
 impl Flow {
     pub(super) fn begin(&mut self, node: String, index: u16, service: String) {
         *self = Self {
+            demo_exit: self.demo_exit,
             step: Step::Share,
             node,
             service,
