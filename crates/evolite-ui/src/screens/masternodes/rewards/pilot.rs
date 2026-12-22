@@ -28,6 +28,13 @@ struct Quote {
     maximum_duffs: i64,
 }
 
+/// One consistent quote and step across all parts of the dialog in this frame.
+struct WithdrawalView<'a> {
+    step: Step,
+    quote: &'a Quote,
+    allowed: bool,
+}
+
 impl From<&MasternodeRewards> for Quote {
     fn from(q: &MasternodeRewards) -> Self {
         Self {
@@ -456,9 +463,12 @@ impl Rewards {
         } else {
             shell
         };
-        let closed = shell.show(ui, a, |ui, a, part| {
-            self.draw_step(ui, a, cx, part, step, &q, allowed)
-        });
+        let view = WithdrawalView {
+            step,
+            quote: &q,
+            allowed,
+        };
+        let closed = shell.show(ui, a, |ui, a, part| self.draw_step(ui, a, cx, part, &view));
         if closed {
             self.close_pilot();
         }
@@ -478,17 +488,19 @@ impl Rewards {
     }
 
     #[allow(clippy::too_many_lines, reason = "one dialog layout match")]
-    #[allow(clippy::too_many_arguments, reason = "one dialog layout match")]
     fn draw_step(
         &mut self,
         ui: &mut Ui,
         a: &mut Assets,
         cx: &mut Ctx,
         part: Part,
-        step: Step,
-        q: &Quote,
-        allowed: bool,
+        view: &WithdrawalView<'_>,
     ) -> bool {
+        let WithdrawalView {
+            step,
+            quote: q,
+            allowed,
+        } = *view;
         let fee = cx.wallet().fees.credit_withdrawal;
         let p = a.p;
         let reviewed = self.pilot.amount_and_address();

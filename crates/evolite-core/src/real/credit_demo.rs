@@ -73,6 +73,17 @@ pub(crate) fn run(
                     )));
                     run::answer(&out, &*wake, Some(event));
                 }
+                // The dialog waits for this answer; the training wallet has no protocol-15 peer.
+                Ok(Command::GiveUpChoices { ask, label }) => {
+                    let event = Event::GiveUpChoices {
+                    ask,
+                        label,
+                        result: Err(CoreError::NotAvailable(
+                            tr!("This action is unavailable in the training wallet").into(),
+                        )),
+                    };
+                    run::answer(&out, &*wake, Some(event));
+                }
                 // The deletion dialog waits for `Done`; without this arm the filter would
                 // drop the command and the dialog would never leave its waiting state.
                 Ok(Command::DeleteWallet { wallet, .. }) => {

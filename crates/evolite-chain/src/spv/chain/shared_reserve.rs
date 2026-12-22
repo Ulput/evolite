@@ -268,7 +268,17 @@ impl Chain {
                 return Ok(());
             }
             for record in records.iter().filter(|r| r.context.is_chain_locked()) {
-                for input in &record.transaction.input {
+                let tx = &record.transaction;
+                // The store decodes the txid separately. Check it before trusting any
+                // input, but only hash transactions that could release a reservation.
+                let spends_reserved = tx
+                    .input
+                    .iter()
+                    .any(|i| reserved.contains_key(&i.previous_output));
+                if !spends_reserved || tx.txid() != record.txid {
+                    continue;
+                }
+                for input in &tx.input {
                     reserved.remove(&input.previous_output);
                 }
             }
@@ -402,6 +412,7 @@ impl Chain {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use key_wallet::managed_account::transaction_record::TransactionRecord;
 
     fn coin(n: u8) -> OutPoint {
         OutPoint::new(
@@ -419,6 +430,138 @@ mod tests {
             .load_shared_reserve(&dir.join("held-since.json"))
             .unwrap();
         (chain, dir)
+    }
+
+    fn locked_spend(point: OutPoint) -> TransactionRecord {
+        use key_wallet::dashcore::{BlockHash, ScriptBuf, Transaction, TxIn, TxOut};
+        use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
+        TransactionRecord::new(
+            Transaction {
+                version: 2,
+                lock_time: 0,
+                input: vec![TxIn {
+                    previous_output: point,
+                    ..Default::default()
+                }],
+                output: vec![TxOut {
+                    value: 30_000_042_000,
+                    script_pubkey: ScriptBuf::from_bytes(vec![0x51]),
+                }],
+                special_transaction_payload: None,
+            },
+            key_wallet::account::AccountType::ProviderOwnerKeys,
+            TransactionContext::InChainLockedBlock(BlockInfo::new(
+                120,
+                BlockHash::from_byte_array([3; 32]),
+                1_700_000_000,
+            )),
+            key_wallet::transaction_checking::transaction_router::TransactionType::Standard,
+            key_wallet::managed_account::transaction_record::TransactionDirection::Outgoing,
+            vec![],
+            vec![],
+            0,
+        )
+    }
+
+    fn two_sessions(name: &str) -> (Chain, PathBuf) {
+        let (chain, dir) = chain_in(name);
+        chain
+            .reserve_shared("sibling", &BTreeSet::from([coin(0)]))
+            .unwrap();
+        chain
+            .reserve_shared("participant", &BTreeSet::from([coin(1)]))
+            .unwrap();
+        drop(chain);
+        let reopened = Chain::default();
+        reopened
+            .load_shared_reserve(&dir.join("held-since.json"))
+            .unwrap();
+        assert_eq!(
+            reopened.shared_reserved(),
+            Some(BTreeSet::from([coin(0), coin(1)]))
+        );
+        (reopened, dir)
+    }
+
+    #[test]
+    fn mismatched_history_identity_cannot_release_an_input() {
+        let (chain, dir) = two_sessions("mismatched-txid");
+        let path = dir.join(FILE);
+        let original = std::fs::read(&path).unwrap();
+        let spend = locked_spend(coin(1));
+        let mut bad = spend.clone();
+        bad.txid = coin(2).txid;
+        assert_ne!(bad.txid, bad.transaction.txid());
+        chain.set_stored_history(Arc::new(vec![bad]));
+        assert_eq!(
+            chain.shared_reserved(),
+            Some(BTreeSet::from([coin(0), coin(1)]))
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(
+            chain
+                .collateral()
+                .allowing([coin(1)])
+                .guards_outpoint(&coin(1), 1)
+        );
+
+        // The same spend with its original identity releases only its own input.
+        assert_eq!(spend.txid, spend.transaction.txid());
+        chain.set_stored_history(Arc::new(vec![spend]));
+        assert_eq!(chain.shared_reserved(), Some(BTreeSet::from([coin(0)])));
+        assert!(!chain.collateral().reserved(&coin(1)));
+        assert!(chain.collateral().reserved(&coin(0)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn stored_history_releases_only_the_input_of_a_matching_transaction() {
+        let (chain, dir) = two_sessions("stored-txid");
+        let path = dir.join(FILE);
+        let mut expected = read(&path).unwrap();
+        assert_eq!(expected.remove(&coin(1)).unwrap().session, "participant");
+        assert_eq!(expected[&coin(0)].session, "sibling");
+
+        let db = dir.join("platform-wallet.db");
+        let wallet: WalletId = [7; 32];
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE core_transactions (wallet_id BLOB, txid BLOB, record_blob BLOB);",
+        )
+        .unwrap();
+        let mut bad = locked_spend(coin(0));
+        bad.txid = coin(2).txid;
+        for record in [bad, locked_spend(coin(1))] {
+            conn.execute(
+                "INSERT INTO core_transactions VALUES (?1, ?2, ?3)",
+                rusqlite::params![
+                    wallet.as_slice(),
+                    record.txid.to_byte_array().as_slice(),
+                    bincode::serde::encode_to_vec(&record, bincode::config::standard()).unwrap()
+                ],
+            )
+            .unwrap();
+        }
+        drop(conn);
+        let mut records = stored_history(&db, &wallet).unwrap();
+        assert_eq!(records.len(), 2);
+        assert!(records.iter().all(|r| r.context.is_chain_locked()));
+        // Put the bad row first regardless of SQLite's row order. It must not
+        // prevent the later, consistent spend from being reconciled.
+        records.sort_by_key(|r| r.txid == r.transaction.txid());
+        assert_ne!(records[0].txid, records[0].transaction.txid());
+        assert_eq!(records[0].transaction.input[0].previous_output, coin(0));
+        assert_eq!(records[1].txid, records[1].transaction.txid());
+        assert_eq!(records[1].transaction.input[0].previous_output, coin(1));
+        chain.set_stored_history(Arc::new(records));
+        drop(chain);
+        assert_eq!(read(&path).unwrap(), expected);
+        let reopened = Chain::default();
+        reopened
+            .load_shared_reserve(&dir.join("held-since.json"))
+            .unwrap();
+        assert_eq!(reopened.shared_reserved(), Some(BTreeSet::from([coin(0)])));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A coin reserved for a shared registration is held as a collateral —

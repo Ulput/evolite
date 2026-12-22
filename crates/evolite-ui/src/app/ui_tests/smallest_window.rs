@@ -15,8 +15,8 @@ const SMALLEST: [f32; 2] = [800.0, 440.0];
 /// Every dialog built with `Dialog::summary`, by the id written in its code, and whether it
 /// spends (a spend's row of buttons or password field). Each must be seen by the presets with its
 /// summary, spending where it spends; and the code holds no other
-/// (`the_summary_dialogs_are_all_listed`)., the architect.
-const SUMMARY_DIALOGS: [(&str, bool); 33] = [
+/// (`the_summary_dialogs_are_all_listed`), the architect.
+const SUMMARY_DIALOGS: [(&str, bool); 34] = [
     ("accept-contact", true),
     ("add-contact", true),
     ("add-name", true),
@@ -32,6 +32,8 @@ const SUMMARY_DIALOGS: [(&str, bool); 33] = [
     ("fund-address", true),
     ("fund-address-resume", true),
     ("gift-dialog", true),
+    // «Give up the name»; freeing and closing's own step take the password.
+    ("give-up", true),
     ("key-change", true),
     ("resend", true),
     ("reward-withdrawal", true),

@@ -34,6 +34,8 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::SetLargeSpend { .. } => "set_large_spend",
         Command::ReadAppBudgets { .. } => "read_app_budgets",
         Command::ForgetApp { .. } => "forget_app",
+        Command::ReadProposals { .. } => "read_proposals",
+        Command::ReadProposalVotes { .. } => "read_proposal_votes",
         Command::Vote { .. } => "vote",
         Command::BudgetRead { .. } => "budget_read",
         Command::BudgetRefresh { .. } => "budget_refresh",
@@ -52,6 +54,7 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::RemoveVotingKey { .. } => "remove_voting_key",
         Command::ReadContenderLink { .. } => "read_contender_link",
         Command::CheckName { .. } => "check_name",
+        Command::GiveUpChoices { .. } => "give_up_choices",
         Command::HideNameRequest { .. } => "hide_name_request",
         Command::CloseNameNotice { .. } => "close_name_notice",
         Command::OpenAppLink { .. } => "open_app_link",
@@ -168,7 +171,11 @@ fn spend(op: &Spend) -> &'static str {
         Spend::ShieldFromMixed { .. } => "shield_from_mixed",
         Spend::ResumeIdentity => "resume_identity",
         Spend::AddName { .. } => "add_name",
+        Spend::CreateProposal { .. } => "create_proposal",
+        Spend::ProposalVote { .. } => "proposal_vote",
         Spend::SetNameLink { .. } => "set_name_link",
+        Spend::GiveUpName { close: false, .. } => "give_up_name_free",
+        Spend::GiveUpName { close: true, .. } => "give_up_name_close",
         Spend::Shield { .. } => "shield",
         Spend::Unshield { .. } => "unshield",
         Spend::UnshieldToCore { .. } => "unshield_to_core",
@@ -203,6 +210,7 @@ pub fn error_kind(error: &CoreError) -> &'static str {
         CoreError::WrongPassword => "wrong_password",
         CoreError::BadPhrase => "bad_phrase",
         CoreError::NameNotFound => "name_not_found",
+        CoreError::NetworkNotReady { .. } => "network_not_ready",
         CoreError::BadName => "bad_name",
         CoreError::BadAmount => "bad_amount",
         CoreError::BadAddress => "bad_address",
@@ -475,6 +483,9 @@ pub fn answer(event: &Event) -> Option<Record> {
                 "unavailable"
             },
         ),
+        Event::Proposals { result, .. } => ("proposals", outcome(result)),
+        Event::ProposalVotes { result, .. } => ("proposal_votes", outcome(result)),
+        Event::ProposalOutcome { .. } => return None,
         Event::NodeVotesRead { votes, .. } => {
             ("node_votes", if votes.read { "read" } else { "unread" })
         }
@@ -502,6 +513,7 @@ pub fn answer(event: &Event) -> Option<Record> {
             },
         ),
         Event::NameChecked { result, .. } => ("name_checked", outcome(result)),
+        Event::GiveUpChoices { result, .. } => ("give_up_choices", outcome(result)),
         // How it ended only: no label, no identity.
         Event::NameContestEnded { result, .. } => (
             "name_contest_ended",
@@ -673,6 +685,68 @@ mod tests {
     use super::*;
     use evolite_api::DoneWhat;
     use evolite_api::{NoteText, Password, Source};
+
+    #[test]
+    fn proposal_diagnostics_hide_the_question_node_and_fund() {
+        let spends = [
+            Spend::CreateProposal {
+                resume: Some([17; 32]),
+                question: evolite_api::proposals::Question {
+                    title: "sensitive-title".into(),
+                    description: "sensitive-detail".into(),
+                    url: Some("https://sensitive.invalid".into()),
+                    ends_in_days: 14,
+                    pass_percent: 67,
+                    min_turnout_percent: 23,
+                },
+                fund_understood: true,
+            },
+            Spend::ProposalVote {
+                proposal_id: "sensitive-poll".into(),
+                nodes: vec!["sensitive-node".into()],
+                choice: evolite_api::proposals::Answer::Yes,
+                last_ok: false,
+            },
+        ];
+        for op in spends {
+            let json = command(&Command::Spend {
+                op,
+                password: None,
+                ask: 31415,
+                large_confirmed: false,
+            })
+            .fields()
+            .to_string();
+            assert!(
+                !json.contains("sensitive")
+                    && !json.contains("31415")
+                    && !json.contains("50000000")
+                    && !json.contains("0.5")
+            );
+        }
+        let event = Event::Proposals {
+            retries: vec![evolite_api::proposals::ProposalRetry {
+                owner: "sensitive-owner".into(),
+                hash: [17; 32],
+                may_have_sent: true,
+                end_date: 12345,
+                question: evolite_api::proposals::Question {
+                    title: "sensitive-title".into(),
+                    description: "sensitive-body".into(),
+                    url: None,
+                    ends_in_days: 14,
+                    pass_percent: 67,
+                    min_turnout_percent: 23,
+                },
+            }],
+            ask: 31415,
+            ended: false,
+            after: Some("sensitive-id".into()),
+            result: Err(CoreError::Failed("sensitive-error".into())),
+        };
+        let json = answer(&event).unwrap().fields().to_string();
+        assert!(!json.contains("sensitive") && !json.contains("31415"));
+    }
 
     #[test]
     fn budget_diagnostics_do_not_serialize_inputs_or_identifiers() {
@@ -1386,6 +1460,108 @@ mod tests {
             reviewed.line(std::time::UNIX_EPOCH),
         ] {
             for secret in ["secret-", "123456", "1000", "88", "89"] {
+                assert!(!line.contains(secret), "{line}");
+            }
+        }
+    }
+
+    /// AC-T9: a name's give-up, its choices and its outcome are journalled by kind and outcome
+    /// only - never the label, identity, document id, amount or password.
+    #[test]
+    fn a_name_give_up_is_journalled_without_its_name_or_documents() {
+        let asked = command(&Command::GiveUpChoices {
+            ask: 47,
+            label: "AliceQZ".into(),
+        });
+        assert_eq!(
+            asked,
+            Record::Command {
+                name: "give_up_choices"
+            }
+        );
+        let free = command(&Command::Spend {
+            op: Spend::GiveUpName {
+                label: "AliceQZ".into(),
+                document_id: "DocQZ5".into(),
+                close: false,
+                close_confirmed: false,
+            },
+            password: Some(Password::new("hunter2".into())),
+            ask: 0,
+            large_confirmed: false,
+        });
+        assert_eq!(
+            free,
+            Record::Command {
+                name: "give_up_name_free"
+            }
+        );
+        let close = command(&Command::Spend {
+            op: Spend::GiveUpName {
+                label: "AliceQZ".into(),
+                document_id: "DocQZ5".into(),
+                close: true,
+                close_confirmed: true,
+            },
+            password: Some(Password::new("hunter2".into())),
+            ask: 0,
+            large_confirmed: false,
+        });
+        assert_eq!(
+            close,
+            Record::Command {
+                name: "give_up_name_close"
+            }
+        );
+        let read = answer(&Event::GiveUpChoices {
+            ask: 47,
+            label: "AliceQZ".into(),
+            result: Ok(evolite_api::GiveUpChoices {
+                document_id: "DocQZ5".into(),
+                can_free: true,
+                can_close: true,
+                next_primary: Some("BobQZ".into()),
+                last_name: false,
+                fee: Some(20_000),
+            }),
+        })
+        .expect("an answer");
+        assert_eq!(
+            read,
+            Record::Answer {
+                what: "give_up_choices",
+                outcome: "ok"
+            }
+        );
+        let failed = answer(&Event::GiveUpChoices {
+            ask: 47,
+            label: "AliceQZ".into(),
+            result: Err(CoreError::NetworkNotReady { needs: 15 }),
+        })
+        .expect("an answer");
+        assert_eq!(
+            failed,
+            Record::Answer {
+                what: "give_up_choices",
+                outcome: "network_not_ready"
+            }
+        );
+        let done = answer(&Event::Done {
+            what: DoneWhat::Name,
+            result: Ok(()),
+            ask: None,
+        })
+        .expect("an answer");
+        assert_eq!(
+            done,
+            Record::Answer {
+                what: "name",
+                outcome: "ok"
+            }
+        );
+        for line in [asked, free, close, read, failed, done].map(|r| r.line(std::time::UNIX_EPOCH))
+        {
+            for secret in ["AliceQZ", "BobQZ", "DocQZ5", "20000", "hunter2"] {
                 assert!(!line.contains(secret), "{line}");
             }
         }

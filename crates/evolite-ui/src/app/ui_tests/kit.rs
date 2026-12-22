@@ -357,6 +357,17 @@ pub(super) fn gap(a: egui::Rect, b: egui::Rect) -> f32 {
     .fold(f32::MIN, f32::max)
 }
 
+/// Whether the focus ring (`focus::FocusRing`) is drawn around `rect` in the last frame.
+pub(super) fn ring_around(kit: &Kit, rect: egui::Rect) -> bool {
+    let ring = rect.expand(2.0);
+    kit.output().shapes.iter().any(|c| {
+        matches!(&c.shape, egui::Shape::Rect(r)
+            if r.stroke.width == 2.0
+                && (r.rect.min - ring.min).length() < 0.5
+                && (r.rect.max - ring.max).length() < 0.5)
+    })
+}
+
 /// The focused descendant in the current AccessKit tree. The consumer maintains this
 /// index whenever a frame is applied, including when a node disappears or loses its label.
 pub(super) fn focused_node(kit: &Kit) -> Option<egui_kittest::Node<'_>> {

@@ -7,7 +7,8 @@
 //! and merged in by the document's key ([`merge`]), so a wallet restored elsewhere shows them
 //! too. An entry written here is never removed.
 //! Public data only (names, addresses, amounts, times). A missing or unreadable file is no
-//! entries; it is never a reason to refuse anything. New fields are all `serde(default)`: an
+//! entries for display. A reservation must be saved before broadcast. Giving up a name requires
+//! a durable recovery line before sending. New fields are all `serde(default)`: an
 //! older build reads a newer file and the other way round.
 
 use crate::json_file::{Entries, State, Store};
@@ -38,6 +39,8 @@ pub fn finished(line: &Entry) -> bool {
         line.status,
         Some(WithdrawalStatus::Queued | WithdrawalStatus::Pooled | WithdrawalStatus::Broadcasted)
     ) && line.reply != Some(Reply::Waiting)
+        && !pending_question(line)
+        && !matches!(line.kind, Some(Kind::NameGivenUp { sending: true, .. }))
 }
 
 /// A withdrawal document's `status` (the Withdrawals system contract).
@@ -109,6 +112,12 @@ const SAME_TIME: Timestamp = 10 * 60;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum What {
+    ProposalCreated {
+        title: String,
+        /// Encrypted signed bytes and the reviewed terms. Cleared on finality.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sealed: Option<String>,
+    },
     /// Credits to an identity (`@name`) or a Platform address.
     Credits {
         to: String,
@@ -390,6 +399,21 @@ pub enum Kind {
         #[serde(default)]
         not_known: bool,
     },
+    /// One of the identity's names given up (`closed`: for good). `sending`: sent
+    /// without a known outcome — «in transit», and kept so that after a restart no other give-up
+    /// of the name goes until a read shows it gone.
+    NameGivenUp {
+        label: String,
+        closed: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        document_id: Option<String>,
+        /// When the SDK returned, not when the intent was reserved. Missing after
+        /// an interruption or on an older line: recovery must wait a full quiet.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ended_at: Option<Timestamp>,
+        #[serde(default)]
+        sending: bool,
+    },
 }
 
 /// What an issuer action did ([`Kind::TokenIssuer`]).
@@ -427,6 +451,7 @@ impl Kind {
             Kind::CollectionCreated { name, .. } | Kind::ModelCreated { name } => name.clone(),
             Kind::NftSeries { model, .. } => model.clone().unwrap_or_else(|| "series".into()),
             Kind::Unsettled { .. } => "payment".into(),
+            Kind::NameGivenUp { label, .. } => label.clone(),
         }
     }
 }
@@ -815,6 +840,7 @@ pub struct Journal {
     /// thing once the file is back or started over ([`Journal::keep_pending`]). Lost if evolite
     /// closes before (the banner says so).
     pending: std::sync::Mutex<Vec<Entry>>,
+    active_give_up: std::sync::Mutex<Option<String>>,
 }
 
 /// Lines' ids for the entries read without one: by an older build, or before ids were kept.
@@ -858,12 +884,215 @@ fn merge_local_request(entries: &mut Vec<Entry>, request: &Entry) -> bool {
     true
 }
 
+/// While the SDK call is active a background read must not undo the reservation.
+/// Dropping the task releases only this in-memory marker, never the recovery line.
+pub struct GiveUpFlight<'a> {
+    journal: &'a Journal,
+    pub key: String,
+}
+
+impl GiveUpFlight<'_> {
+    /// The original intent is already durable. On write failure it stays
+    /// undated, so a restart never counts time spent inside the SDK.
+    pub fn record_end(&self, at: Timestamp) -> Result<(), String> {
+        if !self.journal.folder_there() {
+            return Err("missing give-up journal".into());
+        }
+        self.journal
+            .store
+            .update(|history| {
+                let Some(entry) = history
+                    .known
+                    .iter_mut()
+                    .find(|e| e.key.as_ref() == Some(&self.key))
+                else {
+                    return ((), false);
+                };
+                let Some(Kind::NameGivenUp {
+                    sending: true,
+                    ended_at,
+                    ..
+                }) = &mut entry.kind
+                else {
+                    return ((), false);
+                };
+                *ended_at = Some(at);
+                ((), true)
+            })
+            .map_err(|e| e.to_string())
+    }
+}
+
+impl Drop for GiveUpFlight<'_> {
+    fn drop(&mut self) {
+        *self
+            .journal
+            .active_give_up
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+pub enum GiveUpResult {
+    Confirmed(Option<Duffs>),
+    Refused,
+}
+
 impl Journal {
+    /// Reserve exactly one attempt per identity/name, atomically with the durable
+    /// write. An earlier build may have recorded the name without a document id.
+    pub fn begin_give_up(&self, entry: Entry) -> Result<Option<GiveUpFlight<'_>>, String> {
+        let Some(Kind::NameGivenUp {
+            label,
+            document_id: Some(doc),
+            ended_at: None,
+            sending: true,
+            ..
+        }) = &entry.kind
+        else {
+            return Err("missing give-up document".into());
+        };
+        let Some(key) = entry.key.clone() else {
+            return Err("missing give-up key".into());
+        };
+        if doc.is_empty() || entry.identity.is_none() || !self.folder_there() {
+            return Err("invalid give-up reservation".into());
+        }
+        let mut active = self
+            .active_give_up
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if active.is_some() {
+            return Ok(None);
+        }
+        let name = label.clone();
+        let added = self
+            .store
+            .update(|history| {
+                if history.known.iter().any(|e| {
+                    e.key == entry.key
+                        || (e.identity == entry.identity
+                            && matches!(&e.kind,
+                    Some(Kind::NameGivenUp { label, sending: true, .. })
+                        if crate::name_requests::same_name(label, &name)))
+                }) {
+                    return (false, false);
+                }
+                history.known.push(entry);
+                give_lines(&mut history.known);
+                (true, true)
+            })
+            .map_err(|e| e.to_string())?;
+        if !added {
+            return Ok(None);
+        }
+        *active = Some(key.clone());
+        Ok(Some(GiveUpFlight { journal: self, key }))
+    }
+
+    pub fn give_up_active(&self, key: &str) -> bool {
+        self.active_give_up
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_deref()
+            == Some(key)
+    }
+
+    /// Serialize restoring and retiring a hold with other readers and new
+    /// reservations. Recheck the key *after* taking the lock: the network
+    /// answer may have waited while another reader completed this attempt.
+    /// The store itself is unlocked before the callback writes the result.
+    pub fn with_pending_give_up(
+        &self,
+        key: &str,
+        reconcile: impl FnOnce(Option<Timestamp>) -> bool,
+    ) -> bool {
+        let active = self
+            .active_give_up
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if active.as_deref() == Some(key) {
+            return false;
+        }
+        let pending = self.store.read(|history| {
+            history.known.iter().find_map(|e| match &e.kind {
+                Some(Kind::NameGivenUp {
+                    sending: true,
+                    ended_at,
+                    ..
+                }) if e.key.as_deref() == Some(key) => Some(*ended_at),
+                _ => None,
+            })
+        });
+        pending.is_some_and(reconcile)
+    }
+
+    /// Compare the attempt key under the store lock. Retire a winning card first:
+    /// if either write fails the durable intent remains, so cleanup is retried.
+    pub fn finish_give_up(
+        &self,
+        key: &str,
+        outcome: GiveUpResult,
+        requests: &crate::name_requests::NameRequests,
+    ) -> bool {
+        if !self.folder_there() {
+            return false;
+        }
+        self.store
+            .update(|history| {
+                let Some(at) = history
+                    .known
+                    .iter()
+                    .position(|e| e.key.as_deref() == Some(key))
+                else {
+                    return (false, false);
+                };
+                let entry = &mut history.known[at];
+                let Some(Kind::NameGivenUp {
+                    label,
+                    sending: true,
+                    closed,
+                    ..
+                }) = &entry.kind
+                else {
+                    return (false, false);
+                };
+                match outcome {
+                    GiveUpResult::Confirmed(cost) => {
+                        let Some(identity) = &entry.identity else {
+                            return (false, false);
+                        };
+                        if requests.retire_won(identity, label).is_err() {
+                            return (false, false);
+                        }
+                        entry.kind = Some(Kind::NameGivenUp {
+                            label: label.clone(),
+                            closed: *closed,
+                            sending: false,
+                            document_id: None,
+                            ended_at: None,
+                        });
+                        entry.key = None;
+                        if let Some(spent) = cost {
+                            entry.spent = spent;
+                            entry.cost_known = true;
+                        }
+                    }
+                    GiveUpResult::Refused => {
+                        history.known.remove(at);
+                    }
+                }
+                (true, true)
+            })
+            .unwrap_or(false)
+    }
+
     pub fn new(path: PathBuf) -> Self {
         Self {
             top_ups: Store::new(path.with_file_name("top-up-credits.json")),
             store: Store::with_prepare(path, prepare),
             pending: Default::default(),
+            active_give_up: Default::default(),
         }
     }
 
@@ -871,6 +1100,199 @@ impl Journal {
     /// task that outlived its wallet's deletion is not written, lest the folder be made again.
     pub fn folder_there(&self) -> bool {
         self.store.path().parent().is_some_and(|dir| dir.is_dir())
+    }
+
+    /// Commit the exact signed attempt before it can leave this wallet. A deferred
+    /// in-memory write would lose the hold on restart, so use the rollback store.
+    pub fn reserve_proposal(
+        &self,
+        owner: &str,
+        hash: [u8; 32],
+        title: &str,
+        at: Timestamp,
+        sealed: String,
+    ) -> bool {
+        if !self.folder_there() {
+            return false;
+        }
+        let key = proposal_key(hash);
+        self.store
+            .update(|history| {
+                if history.known.iter().any(|line| {
+                    line.key.as_ref() == Some(&key)
+                        || (pending_question(line) && line.identity.as_deref() == Some(owner))
+                }) {
+                    return (false, false);
+                }
+                history.known.push(Entry {
+                    at,
+                    key: Some(key),
+                    identity: Some(owner.into()),
+                    what: What::ProposalCreated {
+                        title: title.into(),
+                        sealed: Some(sealed),
+                    },
+                    // No transport call is allowed until begin_proposal commits.
+                    kind: Some(Kind::Unsettled { not_known: false }),
+                    cost_known: false,
+                    ..Default::default()
+                });
+                give_lines(&mut history.known);
+                (true, true)
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn proposal_payload(&self, owner: &str, hash: [u8; 32]) -> Option<(String, bool)> {
+        let key = proposal_key(hash);
+        self.store.read(|history| {
+            history.known.iter().find_map(|line| {
+                if line.key.as_ref() != Some(&key)
+                    || line.identity.as_deref() != Some(owner)
+                    || !pending_question(line)
+                {
+                    return None;
+                }
+                match &line.what {
+                    What::ProposalCreated { sealed, .. } => Some((
+                        sealed.clone()?,
+                        matches!(line.kind, Some(Kind::Unsettled { not_known: true })),
+                    )),
+                    _ => None,
+                }
+            })
+        })
+    }
+
+    /// The durable boundary. No broadcast is allowed unless this update succeeds.
+    /// A retry must already have authenticated the recorded bytes.
+    pub fn begin_proposal(&self, owner: &str, hash: [u8; 32], retry: bool) -> bool {
+        if !self.folder_there() {
+            return false;
+        }
+        let key = proposal_key(hash);
+        self.store
+            .update(|history| {
+                let Some(line) = history.known.iter_mut().find(|line| {
+                    line.key.as_ref() == Some(&key)
+                        && line.identity.as_deref() == Some(owner)
+                        && matches!(
+                            line.what,
+                            What::ProposalCreated {
+                                sealed: Some(_),
+                                ..
+                            }
+                        )
+                }) else {
+                    return (false, false);
+                };
+                match line.kind {
+                    Some(Kind::Unsettled { not_known: false }) => {
+                        line.kind = Some(Kind::Unsettled { not_known: true });
+                        (true, true)
+                    }
+                    Some(Kind::Unsettled { not_known: true }) => (retry, false),
+                    _ => (false, false),
+                }
+            })
+            .unwrap_or(false)
+    }
+
+    /// A fresh, password-authorized request may replace a preparation only while
+    /// the transport fence is still down. Older, hash-only records remain held.
+    pub fn discard_unsubmitted_proposal(&self, owner: &str, hash: [u8; 32]) -> bool {
+        if !self.folder_there() {
+            return false;
+        }
+        let key = proposal_key(hash);
+        self.store
+            .update(|history| {
+                let Some(index) = history.known.iter().position(|line| {
+                    line.key.as_ref() == Some(&key)
+                        && line.identity.as_deref() == Some(owner)
+                        && matches!(
+                            line.what,
+                            What::ProposalCreated {
+                                sealed: Some(_),
+                                ..
+                            }
+                        )
+                        && matches!(line.kind, Some(Kind::Unsettled { not_known: false }))
+                }) else {
+                    return (false, false);
+                };
+                history.known.remove(index);
+                (true, true)
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn pending_proposals(&self) -> Vec<(String, [u8; 32])> {
+        self.store.read(|history| {
+            history
+                .known
+                .iter()
+                .filter(|line| pending_question(line))
+                .filter_map(|line| {
+                    let text = line.key.as_deref()?.strip_prefix("proposal:")?;
+                    if !text.is_ascii() || text.len() != 64 {
+                        return None;
+                    }
+                    let mut hash = [0; 32];
+                    for (i, b) in hash.iter_mut().enumerate() {
+                        *b = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).ok()?;
+                    }
+                    Some((line.identity.clone()?, hash))
+                })
+                .collect()
+        })
+    }
+
+    /// The same mutation handles both immediate and late proofs. Never insert a
+    /// second row, or let a stale reply settle another attempt by this identity.
+    pub fn finish_proposal(&self, owner: &str, hash: [u8; 32], executed: bool, fee: Duffs) -> bool {
+        if !self.folder_there() || fee < 0 {
+            return false;
+        }
+        let key = proposal_key(hash);
+        self.store
+            .update(|history| {
+                let Some(line) = history.known.iter_mut().find(|line| {
+                    line.key.as_ref() == Some(&key)
+                        && line.identity.as_deref() == Some(owner)
+                        && matches!(line.what, What::ProposalCreated { .. })
+                }) else {
+                    return (false, false);
+                };
+                let moved = if executed {
+                    evolite_api::proposals::QUESTION_FUND
+                } else {
+                    0
+                };
+                let Some(spent) = moved.checked_add(fee) else {
+                    return (false, false);
+                };
+                if !pending_question(line) {
+                    return (
+                        line.kind.is_none() == executed && line.spent == spent,
+                        false,
+                    );
+                }
+                if matches!(line.kind, Some(Kind::Unsettled { not_known: false })) {
+                    return (false, false);
+                }
+                if let What::ProposalCreated { sealed, .. } = &mut line.what {
+                    *sealed = None;
+                }
+                line.kind = (!executed).then(|| Kind::NotDone {
+                    token: "DASH".into(),
+                });
+                line.moved = moved;
+                line.spent = spent;
+                line.cost_known = true;
+                (true, true)
+            })
+            .unwrap_or(false)
     }
 
     pub fn entries(&self) -> Vec<Entry> {
@@ -1290,6 +1712,10 @@ fn activity_kind(entry: &Entry) -> ActivityKind {
         Some(Kind::CollectionCreated { name, .. }) => {
             ActivityKind::CollectionCreated { name: name.clone() }
         }
+        Some(Kind::NameGivenUp { label, closed, .. }) => ActivityKind::NameGivenUp {
+            label: label.clone(),
+            closed: *closed,
+        },
         Some(Kind::ModelCreated { name }) => ActivityKind::ModelCreated { name: name.clone() },
         Some(Kind::NftSeries {
             series,
@@ -1400,6 +1826,9 @@ fn base_kind(entry: &Entry) -> ActivityKind {
                 outcome: evolite_api::NameOutcome::Won,
             }
         }
+        What::ProposalCreated { title, .. } => ActivityKind::ProposalCreated {
+            title: title.clone(),
+        },
         What::Name { label } => ActivityKind::NameRegistered {
             label: label.clone(),
         },
@@ -1454,6 +1883,7 @@ pub fn activity(entry: &Entry) -> Activity {
         // is a payment being checked. One the proofs gave up on could not be checked.
         proof: match entry.kind {
             Some(Kind::CollectionCreated { sending: true, .. })
+            | Some(Kind::NameGivenUp { sending: true, .. })
             | Some(Kind::Unsettled { not_known: false }) => Proof::Sending,
             Some(Kind::Unsettled { not_known: true }) => Proof::NotChecked,
             _ => Proof::Proved,
@@ -1511,7 +1941,7 @@ fn fee_of(entry: &Entry) -> Option<Duffs> {
     if entry.spent <= 0 {
         return None;
     }
-    if moves_money(&entry.what) {
+    if moves_money(&entry.what) && !matches!(entry.kind, Some(Kind::NotDone { .. })) {
         (entry.moved > 0 && entry.spent > entry.moved).then(|| entry.spent - entry.moved)
     } else {
         Some(entry.spent)
@@ -1543,11 +1973,21 @@ pub fn won_by_contest(entry: &Entry, entries: &[Entry]) -> bool {
         })
 }
 
+fn proposal_key(hash: [u8; 32]) -> String {
+    format!("proposal:{}", evolite_common::hex(&hash))
+}
+
+fn pending_question(line: &Entry) -> bool {
+    matches!(line.what, What::ProposalCreated { .. })
+        && matches!(line.kind, Some(Kind::Unsettled { .. }))
+}
+
 fn moves_money(what: &What) -> bool {
     matches!(
         what,
         // A claim moves its fund into the vote; its fee is the writes.
         What::NameClaim { .. }
+            | What::ProposalCreated { .. }
             | What::Credits { .. }
             | What::Withdrawal { .. }
             | What::Shield { .. }
@@ -2765,6 +3205,81 @@ mod tests {
         assert!(written.contains("\"cost_known\":false"), "{written}");
     }
 
+    #[test]
+    fn proposal_only_an_unsubmitted_preparation_can_be_replaced() {
+        let dir = journal_dir("proposal-not-sent");
+        let path = dir.join("history.json");
+        let journal = Journal::new(path.clone());
+        assert!(journal.reserve_proposal("me", [1; 32], "Same", 1, "sealed".into()));
+        drop(journal);
+        let journal = Journal::new(path);
+        assert!(!journal.finish_proposal("me", [1; 32], true, 8));
+        assert!(!journal.discard_unsubmitted_proposal("other", [1; 32]));
+        assert!(journal.discard_unsubmitted_proposal("me", [1; 32]));
+        assert!(!journal.begin_proposal("me", [1; 32], false));
+        assert!(journal.reserve_proposal("me", [2; 32], "Same", 2, "sealed".into()));
+        assert!(journal.begin_proposal("me", [2; 32], false));
+        assert!(!journal.discard_unsubmitted_proposal("me", [2; 32]));
+        assert!(!journal.begin_proposal("me", [2; 32], false));
+        assert!(journal.begin_proposal("me", [2; 32], true));
+        assert_eq!(journal.entries().len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn proposal_reservation_requires_a_durable_write() {
+        let dir = journal_dir("proposal-storage");
+        let file = dir.join("history.json");
+        std::fs::write(&file, b"{invalid").unwrap();
+        let journal = Journal::new(file);
+        assert!(!journal.reserve_proposal("me", [1; 32], "Same", 1, "sealed".into()));
+        assert!(journal.pending_proposals().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn proposal_lost_reply_holds_owner_across_restart_and_settles_exactly_once() {
+        let dir = journal_dir("proposal");
+        let path = dir.join("history.json");
+        let journal = Journal::new(path.clone());
+        assert!(journal.reserve_proposal("me", [1; 32], "Same title", 10, "sealed".into()));
+        assert!(journal.reserve_proposal("other", [2; 32], "Same title", 11, "sealed".into()));
+        assert!(journal.begin_proposal("me", [1; 32], false));
+        assert!(journal.begin_proposal("other", [2; 32], false));
+        let id = journal.entries()[0].line;
+        assert!(id.is_some());
+        assert!(journal.finished_entries().is_empty());
+        drop(journal);
+
+        let journal = Journal::new(path.clone());
+        assert!(!journal.reserve_proposal("me", [3; 32], "Another", 9999, "sealed".into()));
+        assert!(!journal.finish_proposal("other", [1; 32], true, 5));
+        assert!(!journal.finish_proposal("me", [2; 32], true, 5));
+        assert_eq!(journal.pending_proposals().len(), 2);
+        assert!(journal.finish_proposal("me", [1; 32], true, 7));
+        assert!(journal.finish_proposal("me", [1; 32], true, 7));
+        assert!(journal.finish_proposal("other", [2; 32], false, 4));
+        drop(journal);
+
+        let journal = Journal::new(path);
+        assert!(journal.pending_proposals().is_empty());
+        let rows = journal.finished_entries();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].line, id);
+        assert!(rows[0].cost_known);
+        let done = activity(&rows[0]);
+        assert!(matches!(done.kind, ActivityKind::ProposalCreated { .. }));
+        assert_eq!(done.amount, -evolite_api::proposals::QUESTION_FUND - 7);
+        assert_eq!(done.fee, Some(7));
+        assert_eq!(activity(&rows[1]).fee, Some(4));
+        assert_eq!(rows[1].moved, 0);
+        assert!(!journal.reserve_proposal("me", [1; 32], "Same title", 15, "sealed".into()));
+        assert!(journal.reserve_proposal("me", [3; 32], "Same title", 16, "sealed".into()));
+        assert!(journal.finish_proposal("me", [1; 32], true, 7));
+        assert_eq!(journal.pending_proposals(), vec![("me".into(), [3; 32])]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     fn journal_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "evolite-journal-{name}-{}-{:?}",
@@ -3105,6 +3620,56 @@ mod key_change_tests {
         let text = serde_json::to_string(&entry).unwrap();
         let back: Entry = serde_json::from_str(&text).unwrap();
         assert_eq!(activity(&back).kind, line.kind);
+    }
+
+    /// AC-T8: a given-up name reads as its own kind, kept in transit as «Sending» and settled
+    /// as «Proved»; the older build reads it as a credit spend to the label, and a newer kind
+    /// this build does not know reads as none, never a broken file.
+    #[test]
+    fn a_given_up_name_in_transit_then_settled() {
+        let kind = Kind::NameGivenUp {
+            label: "alice".into(),
+            closed: false,
+            document_id: None,
+            ended_at: None,
+            sending: true,
+        };
+        let mut entry = entry_of(kind, 5, 20_000, Some("me".into()));
+        let shown = activity(&entry);
+        assert_eq!(
+            shown.kind,
+            ActivityKind::NameGivenUp {
+                label: "alice".into(),
+                closed: false
+            }
+        );
+        assert_eq!(shown.proof, Proof::Sending);
+        assert_eq!(shown.amount, -20_000);
+        assert_eq!(entry.what, What::Credits { to: "alice".into() });
+        let text = serde_json::to_string(&vec![entry.clone()]).unwrap();
+        let back: Vec<Entry> = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, vec![entry.clone()]);
+        if let Some(Kind::NameGivenUp { sending, .. }) = &mut entry.kind {
+            *sending = false;
+        }
+        assert_eq!(activity(&entry).proof, Proof::Proved);
+        // An older build: no `kind` known - a credit spend to the name.
+        #[derive(serde::Deserialize)]
+        struct Older {
+            what: What,
+            spent: Duffs,
+        }
+        let older: Vec<Older> = serde_json::from_str(&text).expect("an older build reads it");
+        assert_eq!(older[0].what, What::Credits { to: "alice".into() });
+        assert_eq!(older[0].spent, 20_000);
+        // A newer kind than this build knows: no kind, the line survives as a credit line.
+        let newer = text.replace("NameGivenUp", "SomethingLater");
+        let read: Vec<Entry> = serde_json::from_str(&newer).expect("a newer file reads");
+        assert_eq!(read[0].kind, None);
+        assert_eq!(
+            activity(&read[0]).kind,
+            ActivityKind::CreditTransfer { to: "alice".into() }
+        );
     }
 
     /// A collection's registration is a line of its own; one

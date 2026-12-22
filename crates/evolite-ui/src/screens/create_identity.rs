@@ -1335,6 +1335,31 @@ mod tests {
     use evolite_api::CoreError;
 
     #[test]
+    fn registration_distinguishes_local_and_network_proof_failures() {
+        use crate::i18n::{Lang, t_in};
+
+        let local = super::create_error(&CoreError::NotAvailable(
+            "Asset lock on Core: could not check".into(),
+        ));
+        assert_eq!(local, "Asset lock on Core: could not check.");
+        for lang in Lang::ALL {
+            let translated = t_in(lang, &local);
+            for key in ["Asset lock on Core", "could not check"] {
+                let part = t_in(lang, key);
+                if lang != Lang::En {
+                    assert_ne!(part, key, "{lang:?}");
+                }
+                assert!(translated.contains(part.as_ref()), "{lang:?}");
+            }
+        }
+        let network = CoreError::Failed("Platform rejected the asset lock proof".into());
+        assert_eq!(
+            super::create_error(&network),
+            "Not made: the network rejected the operation."
+        );
+    }
+
+    #[test]
     fn name_step_only_shows_a_name_when_entered() {
         use crate::i18n::{Lang, t_in};
 

@@ -82,6 +82,13 @@ impl SpvContextProvider {
     }
 }
 
+/// Without a bundled schema the SDK fetches DecisionProposals with a proof. Never
+/// expose a previous version's registered or disk-cached contract below activation.
+fn proposal_available(id: &Identifier, version: &PlatformVersion) -> bool {
+    *id != SystemDataContract::DecisionProposals.id()
+        || version.system_data_contracts.decision_proposals != 0
+}
+
 /// A system contract with this id, at `version`.
 fn system_contract(
     cache: &SystemContracts,
@@ -124,37 +131,88 @@ fn token_configuration(
     })
 }
 
+type Registered = Mutex<HashMap<Identifier, Arc<DataContract>>>;
+
+fn register(cache: &Registered, contract: Arc<DataContract>) {
+    cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(contract.id(), contract);
+}
+
+fn cached_contract(
+    system: &SystemContracts,
+    registered: &Registered,
+    id: &Identifier,
+    version: &PlatformVersion,
+    disk: impl FnOnce() -> Option<Arc<DataContract>>,
+) -> Result<Option<Arc<DataContract>>, ContextProviderError> {
+    if !proposal_available(id, version) {
+        return Ok(None);
+    }
+    if let Some(contract) = system_contract(system, id, version)? {
+        return Ok(Some(contract));
+    }
+    let hit = registered
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(id)
+        .cloned();
+    Ok(hit.or_else(disk))
+}
+
+/// Fetch through the proof-enabled SDK before reading or signing documents.
+pub(super) async fn proposal_contract(sdk: &dash_sdk::Sdk) -> Result<Arc<DataContract>, String> {
+    let provider = sdk
+        .context_provider()
+        .ok_or_else(|| "Missing context provider".to_string())?;
+    load_proposals(
+        sdk.prove(),
+        sdk.version(),
+        || async {
+            sdk.fetch_decision_proposals_contract()
+                .await
+                .map_err(|e| e.to_string())
+        },
+        |contract| provider.register_data_contract(contract),
+    )
+    .await
+}
+
+async fn load_proposals<F: std::future::Future<Output = Result<Arc<DataContract>, String>>>(
+    prove: bool,
+    version: &PlatformVersion,
+    fetch: impl FnOnce() -> F,
+    register_contract: impl FnOnce(Arc<DataContract>),
+) -> Result<Arc<DataContract>, String> {
+    let id = SystemDataContract::DecisionProposals.id();
+    if !prove || !proposal_available(&id, version) {
+        return Err("DecisionProposals unavailable".into());
+    }
+    let contract = fetch().await?;
+    if contract.id() != id {
+        return Err("Unexpected DecisionProposals contract".into());
+    }
+    register_contract(contract.clone());
+    Ok(contract)
+}
+
 impl ContextProvider for SpvContextProvider {
     fn get_data_contract(
         &self,
         id: &Identifier,
         platform_version: &PlatformVersion,
     ) -> Result<Option<Arc<DataContract>>, ContextProviderError> {
-        if let Some(contract) = system_contract(&self.system, id, platform_version)? {
-            return Ok(Some(contract));
-        }
-        if let Some(contract) = self
-            .registered
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(id)
-            .cloned()
-        {
-            return Ok(Some(contract));
-        }
-        // Then the cache, without waiting for a write (`None`: the SDK reads it).
-        Ok(self
-            .contracts
-            .as_ref()
-            .and_then(|c| c.try_get(id))
-            .map(|c| c.contract))
+        cached_contract(&self.system, &self.registered, id, platform_version, || {
+            self.contracts
+                .as_ref()
+                .and_then(|c| c.try_get(id))
+                .map(|c| c.contract)
+        })
     }
 
     fn register_data_contract(&self, contract: Arc<DataContract>) {
-        self.registered
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(contract.id(), contract);
+        register(&self.registered, contract);
     }
 
     fn get_token_configuration(
@@ -247,6 +305,7 @@ impl ContextProvider for NotYet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::tokens::info::test_contract;
 
     /// R-6 AC-T1, AC-T2: Platform's activation height by network — mainnet 2 132 092, testnet
     /// 1 090 319 — as `rs-sdk-trusted-context-provider/src/provider.rs` (platform 575d961) and
@@ -259,6 +318,75 @@ mod tests {
         assert_eq!(platform_activation_height(Testnet), 1_090_319);
         let here = platform_activation_height(crate::network::current());
         assert_eq!(NotYet.get_platform_activation_height().unwrap(), here);
+    }
+
+    #[tokio::test]
+    async fn proposals_use_the_proved_sdk_contract_only_from_15() {
+        let id = SystemDataContract::DecisionProposals.id();
+        let v14 = PlatformVersion::get(14).unwrap();
+        assert!(!proposal_available(&id, v14));
+        assert!(matches!(
+            system_contract(&Mutex::default(), &id, v14),
+            Ok(None)
+        ));
+        assert!(proposal_available(&id, PlatformVersion::get(15).unwrap()));
+        assert!(proposal_available(&SystemDataContract::DPNS.id(), v14));
+        let v15 = PlatformVersion::get(15).unwrap();
+        let cache = Registered::default();
+        let system = SystemContracts::default();
+        let proposal = Arc::new(test_contract(id.to_buffer(), [7; 32], &[]));
+        for (prove, version) in [(true, v14), (false, v15)] {
+            assert!(
+                load_proposals(
+                    prove,
+                    version,
+                    || async { panic!("must not fetch") },
+                    |_| panic!("must not register")
+                )
+                .await
+                .is_err()
+            );
+        }
+        assert!(
+            load_proposals(
+                true,
+                v15,
+                || async { Ok(Arc::new(test_contract([3; 32], [7; 32], &[]))) },
+                |_| panic!("wrong id")
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            cached_contract(&system, &cache, &id, v15, || None)
+                .unwrap()
+                .is_none()
+        );
+        let fetched = load_proposals(
+            true,
+            v15,
+            || async { Ok(proposal.clone()) },
+            |c| register(&cache, c),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fetched.id(), id);
+        assert!(Arc::ptr_eq(
+            &cached_contract(&system, &cache, &id, v15, || panic!("registered"))
+                .unwrap()
+                .unwrap(),
+            &proposal
+        ));
+        assert!(
+            cached_contract(&system, &cache, &id, v14, || panic!("disk"))
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            cached_contract(&system, &Registered::default(), &id, v14, || Some(proposal))
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

@@ -87,6 +87,8 @@ pub struct PendingVote {
 
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct VoteReceipt {
+    #[serde(default)]
+    choice: String,
     pro_tx: String,
     label: String,
     voter_hash: [u8; 20],
@@ -221,6 +223,53 @@ impl VotingKeys {
             }
         }
         keys
+    }
+
+    /// The proposal outbox is in History, separate from the voting file. Bind this
+    /// ciphertext to its purpose, wallet, owner and exact signed transition.
+    fn proposal_aad(&self, owner: &str, hash: &[u8; 32]) -> String {
+        format!(
+            "evolite/proposal/v1|{}|{owner}|{}",
+            self.wallet_id,
+            hex(hash)
+        )
+    }
+
+    pub fn seal_proposal(&self, owner: &str, hash: &[u8; 32], plain: &[u8]) -> Option<String> {
+        let mut nonce = [0u8; 12];
+        getrandom::fill(&mut nonce).ok()?;
+        let cipher = Aes256Gcm::new((&*self.key).into());
+        let sealed = cipher
+            .encrypt(
+                Nonce::from_slice(&nonce),
+                Payload {
+                    msg: plain,
+                    aad: self.proposal_aad(owner, hash).as_bytes(),
+                },
+            )
+            .ok()?;
+        Some(format!("{}{}", hex(&nonce), hex(&sealed)))
+    }
+
+    pub fn open_proposal(
+        &self,
+        owner: &str,
+        hash: &[u8; 32],
+        sealed: &str,
+    ) -> Option<Zeroizing<Vec<u8>>> {
+        let bytes = unhex(sealed)?;
+        let (nonce, ciphertext) = bytes.split_at_checked(12)?;
+        let cipher = Aes256Gcm::new((&*self.key).into());
+        cipher
+            .decrypt(
+                Nonce::from_slice(nonce),
+                Payload {
+                    msg: ciphertext,
+                    aad: self.proposal_aad(owner, hash).as_bytes(),
+                },
+            )
+            .ok()
+            .map(Zeroizing::new)
     }
 
     fn decrypt(&self, bytes: &[u8]) -> Option<Stored> {
@@ -380,6 +429,35 @@ impl VotingKeys {
             .collect();
     }
 
+    /// Poll answers are pruned on closure. Keep their results in this encrypted file.
+    pub fn poll_receipt(&self, node: &str, label: &str) -> Option<(&str, u32)> {
+        self.receipts
+            .iter()
+            .rev()
+            .find(|r| r.pro_tx == node && r.label == label)
+            .map(|r| (r.choice.as_str(), r.code))
+    }
+
+    pub fn poll_nodes<'a>(&'a self, label: &'a str) -> impl Iterator<Item = String> + 'a {
+        self.pending
+            .iter()
+            .filter(move |p| p.label == label)
+            .map(|p| p.pro_tx.clone())
+            .chain(
+                self.receipts
+                    .iter()
+                    .filter(move |r| r.label == label)
+                    .map(|r| r.pro_tx.clone()),
+            )
+    }
+
+    pub fn pending_polls(&self) -> Vec<(String, String)> {
+        self.pending
+            .iter()
+            .filter_map(|p| Some((p.label.strip_prefix("poll:")?.into(), p.pro_tx.clone())))
+            .collect()
+    }
+
     pub fn pending_nodes(&self) -> Vec<String> {
         self.pending
             .iter()
@@ -418,6 +496,7 @@ impl VotingKeys {
     pub fn settle(&mut self, vote: &PendingVote, code: u32) -> Result<bool, VotingError> {
         use sha2::{Digest, Sha256};
         let receipt = VoteReceipt {
+            choice: vote.choice.clone(),
             pro_tx: vote.pro_tx.clone(),
             label: vote.label.clone(),
             voter_hash: vote.voter_hash,

@@ -2,6 +2,16 @@ use super::*;
 
 #[test]
 fn identity_failures_read_as_the_interface_expects() {
+    // Registration goes through core_failure, top-up through identity_failure.
+    for classify in [core_failure, identity_failure] {
+        assert_eq!(
+            classify(chain::ASSET_LOCK_PROOF_MISMATCH.into()),
+            CoreError::NotAvailable("Asset lock on Core: could not check".into())
+        );
+        let network = "Platform rejected the asset lock proof";
+        assert_eq!(classify(network.into()), CoreError::Failed(network.into()));
+    }
+    assert!(sent::refused_before(chain::ASSET_LOCK_PROOF_MISMATCH));
     assert_eq!(
         identity_failure("Insufficient funds: need 100000".into()),
         CoreError::NotEnough
@@ -96,7 +106,37 @@ async fn locking_forgets_what_was_read_of_the_store() {
     assert!(core.history_read.is_none());
 }
 
-/// A name's preorder is charged only when the credits can also carry the domain. The
+/// «Close for good» without its second confirmation sends
+/// nothing — refused before anything else; with it, it goes on (here: no keys to sign). Mutant:
+/// the step's check gone → red.
+#[tokio::test]
+async fn closing_a_name_for_good_takes_its_second_confirmation() {
+    let core = opened("give-up-twice", "pw");
+    let give_up = |confirmed| {
+        core.give_up_name(
+            "alice".into(),
+            "F5teLR3Vq4JjzQA7jgdGjZQvJbKpMubbu5dsC4MJd1Eh".into(),
+            true,
+            confirmed,
+        )
+    };
+    assert_eq!(
+        give_up(false).await,
+        Err(super::super::ops::name_give_up::close_not_confirmed())
+    );
+    assert_ne!(
+        give_up(true).await,
+        Err(super::super::ops::name_give_up::close_not_confirmed())
+    );
+    // Freeing a name has no such step.
+    assert_ne!(
+        core.give_up_name("alice".into(), "x".into(), false, false)
+            .await,
+        Err(super::super::ops::name_give_up::close_not_confirmed())
+    );
+}
+
+/// a name's preorder is charged only when the credits can also carry the domain. The
 /// balance is in credits (1000 a duff), what a name needs in duffs.
 #[test]
 fn a_name_is_judged_by_the_credits_and_said_as_the_interface_expects() {
@@ -241,4 +281,53 @@ async fn a_link_write_waits_for_the_one_running() {
         "{locked:?}"
     );
     assert!(!core.identity_busy.is_busy(), "let go when it cannot start");
+}
+
+/// FEAT-0069 R-5: a question whose 0.5 DASH are not marked as understood sends nothing, and one
+/// outside the contract's limits neither — refused before anything else; within them and
+/// understood it goes on (here: no keys to sign). Mutant: the fund's check gone → red.
+#[tokio::test]
+async fn a_question_takes_its_fund_understood_and_its_limits() {
+    let core = opened("question-fund", "pw");
+    let question = |pass| evolite_api::proposals::Question {
+        title: "Raise the evonode count?".into(),
+        description: "More load for the beta.".into(),
+        url: None,
+        pass_percent: pass,
+        min_turnout_percent: 20,
+        ends_in_days: 14,
+    };
+    let refused = |r: &Result<(), CoreError>, text: &str| matches!(r, Err(CoreError::NotAvailable(why)) if why == text);
+    let fund = "Confirm that the 0.5 DASH are not returned";
+    let limits = "The question does not fit the network's limits";
+    assert!(refused(
+        &core.create_proposal(question(60), false, None).await,
+        fund
+    ));
+    assert!(refused(
+        &core.create_proposal(question(90), true, None).await,
+        limits
+    ));
+    let goes = core.create_proposal(question(60), true, None).await;
+    assert!(!refused(&goes, fund) && !refused(&goes, limits), "{goes:?}");
+}
+
+#[tokio::test]
+async fn question_reservation_survives_wallet_lock_and_reopen() {
+    let mut core = opened("question-lock", "pw");
+    let path = core.journal.stores().0.path().to_path_buf();
+    assert!(
+        core.journal
+            .reserve_proposal("owner", [7; 32], "Same", 1, "sealed".into())
+    );
+    assert!(core.journal.begin_proposal("owner", [7; 32], false));
+    core.lock().await.unwrap();
+    let reopened = journal::Journal::new(path);
+    assert_eq!(
+        reopened.pending_proposals(),
+        vec![("owner".into(), [7; 32])]
+    );
+    assert!(!reopened.reserve_proposal("owner", [8; 32], "Same", 100000, "sealed".into()));
+    assert!(reopened.finish_proposal("owner", [7; 32], true, 17));
+    assert_eq!(reopened.finished_entries().len(), 1);
 }

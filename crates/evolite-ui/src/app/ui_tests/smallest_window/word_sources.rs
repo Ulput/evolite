@@ -98,6 +98,8 @@ pub(super) fn opening(preset: &crate::presets::Preset) -> Option<(Read, Option<&
         OverviewSyncing
         | SendSyncing
         | TopUpStopped
+        | IdentityEmptyUnfinished
+        | CreateIdentityUnfinished
         | TopUpAwaiting
         | CreateIdentityPoolConnecting
         | CreateIdentityPoolChecking
@@ -249,7 +251,7 @@ fn screen_opening(open: crate::presets::Open) -> Option<(Read, Option<&'static s
         Shielded => (Read::Pool, None),
         ShieldMixed => (Read::MixedLock, Some("shield-dialog")),
         TopUpMixed => (Read::MixedLock, Some("top-up")),
-        Shield | ShieldCore => (Read::Pool, Some("shield-dialog")),
+        Shield | ShieldCore | ShieldUnfinished => (Read::Pool, Some("shield-dialog")),
         Unshield | UnshieldBadAmount | UnshieldIdentity => (Read::Pool, Some("unshield-dialog")),
         PoolAddress => (Read::Pool, Some("pool-address-dialog")),
         WorkshopNew | WorkshopCollection | WorkshopModel | WorkshopModelCopy
@@ -587,6 +589,14 @@ impl Read {
             }
             "creating" => form.waiting() && form.step == Some(2),
             "shield" => app.pool.shielding && app.pool.progress == Some(0.42),
+            "identity-empty-unfinished" | "create-identity-unfinished" => {
+                wallet.unfinished_identity.as_ref().is_some_and(|p| {
+                    p.locked == Some(31_000_000) && p.identity.is_none() && p.name.is_none()
+                }) && (preset != "identity-empty-unfinished"
+                    || (wallet.identity.is_none()
+                        && wallet.identities.is_empty()
+                        && wallet.identity_search == evolite_api::IdentitySearch::Done))
+            }
             "top-up-stopped" | "top-up-awaiting" => {
                 wallet.unfinished_top_up.as_ref().is_some_and(|p| {
                     p.locked == 50_000_000 && p.awaiting_chain_lock == (preset == "top-up-awaiting")
@@ -702,6 +712,43 @@ impl Read {
                         .is_some_and(|f| ready(&f.mixed, evolite_api::MixedTo::TopUp, &f.amount))
             }
             _ => false,
+        }
+    }
+}
+
+/// Check the same required source as the word sweep, before any timed fallback.
+#[test]
+fn interrupted_creation_presets_require_their_current_snapshot() {
+    for preset in ["identity-empty-unfinished", "create-identity-unfinished"] {
+        let definition = crate::presets::named(preset).expect("registered preset");
+        let (read, dialog) = opening(definition).expect("word sweep source");
+        assert!(matches!(read, Read::SeededOperation) && read.required(preset));
+        let (_turn, mut kit) = demo_app(preset, "en");
+        let ready = |k: &Kit| read.ready(k.state(), preset, dialog);
+        assert!(ready(&kit), "{preset}: the original snapshot must be ready");
+
+        // Change just one field at a time, without a frame that could replace the snapshot.
+        let mut rejects = |change: fn(&mut evolite_api::Wallet)| {
+            let snapshot = kit.state().snapshot.clone();
+            let wallet = kit
+                .state_mut()
+                .snapshot
+                .as_mut()
+                .unwrap()
+                .wallet
+                .as_mut()
+                .unwrap();
+            change(wallet);
+            assert!(!ready(&kit), "{preset}: accepted an unrelated snapshot");
+            kit.state_mut().snapshot = snapshot;
+        };
+        rejects(|w| w.unfinished_identity = None);
+        rejects(|w| w.unfinished_identity.as_mut().unwrap().locked = Some(30_999_999));
+        rejects(|w| w.unfinished_identity.as_mut().unwrap().identity = Some("made".into()));
+        rejects(|w| w.unfinished_identity.as_mut().unwrap().name = Some("alice".into()));
+        if preset == "identity-empty-unfinished" {
+            rejects(|w| w.identity_search = evolite_api::IdentitySearch::Searching);
+            rejects(|w| w.identities.push(evolite_api::IdentityChoice::default()));
         }
     }
 }

@@ -543,6 +543,16 @@ impl NameRequests {
         })
     }
 
+    /// A proved give-up retires only this identity's winning claim. Otherwise
+    /// apply() would put the name back even after the domain has disappeared.
+    pub fn retire_won(&self, identity: &str, label: &str) -> Result<(), String> {
+        self.change(|all| {
+            let before = all.len();
+            all.retain(|r| !(r.is(identity, label) && matches!(r.result, Some((Outcome::Won, _)))));
+            ((), all.len() != before)
+        })
+    }
+
     /// Drops what is no longer kept at `now` (90 days after a result).
     pub fn prune(&self, now: Timestamp) -> Result<(), String> {
         self.change(|all| {

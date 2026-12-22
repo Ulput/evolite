@@ -13,6 +13,7 @@ fn snapshot() -> Snapshot {
     Snapshot {
         private_contacts: Default::default(),
         network: evolite_common::network::current(),
+        platform_protocol: Some(15),
         core_budget: Default::default(),
         sync: synced(),
         core_v24: Default::default(),

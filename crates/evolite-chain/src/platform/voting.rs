@@ -354,6 +354,16 @@ impl crate::spv::chain::Chain {
         display: &str,
         key: &VotingKey,
     ) -> Result<PreparedVote, String> {
+        self.prepare_platform_vote(name_vote(label, choice)?, display, key)
+            .await
+    }
+
+    pub(crate) async fn prepare_platform_vote(
+        &self,
+        vote: Vote,
+        display: &str,
+        key: &VotingKey,
+    ) -> Result<PreparedVote, String> {
         use dpp::serialization::PlatformSerializable;
         let sdk = self.sdk().await?;
         let pro_tx = pro_tx_from_display(display)?;
@@ -365,7 +375,6 @@ impl crate::spv::chain::Chain {
             .get_identity_nonce(voter, true, None)
             .await
             .map_err(|e| e.to_string())?;
-        let vote = name_vote(label, choice)?;
         let transition = signed_vote(vote, pro_tx, key, nonce, sdk.version()).await?;
         let bytes = transition.serialize_to_bytes().map_err(|e| e.to_string())?;
         Ok(PreparedVote {

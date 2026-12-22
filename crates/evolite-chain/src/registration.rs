@@ -15,7 +15,7 @@ use key_wallet::dashcore::{Address, OutPoint, ScriptBuf, Transaction};
 use key_wallet::wallet::managed_wallet_info::ManagedWalletInfo;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::convert::coins_once;
+use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
 
 const DUFFS_PER_DASH: u64 = 100_000_000;
 
@@ -70,7 +70,6 @@ pub(crate) fn owned_collateral_candidates(
     claimed: &BTreeSet<OutPoint>,
 ) -> BTreeMap<OutPoint, PreparedCollateral> {
     use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
-    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
     if wallet.network() != key_wallet::Network::Testnet {
         return BTreeMap::new();
     }
@@ -244,10 +243,26 @@ impl PreparedCollateral {
         {
             return Err(CollateralError::Unavailable);
         }
-        let coin = coins_once(wallet)
-            .into_iter()
-            .find(|coin| coin.outpoint == self.outpoint);
-        self.check_coin(coin, checked_height)
+        // A restored output can occur in multiple accounts. No view may veto
+        // the spend, even if an earlier account already reported it as free.
+        let accounts = wallet.accounts();
+        let mut height = None;
+        for coin in accounts
+            .standard_bip44_accounts
+            .values()
+            .chain(accounts.standard_bip32_accounts.values())
+            .chain(accounts.dashpay_receival_accounts.values())
+            .filter_map(|account| account.utxos.get(&self.outpoint))
+        {
+            self.check_coin(Some(coin), checked_height)?;
+            if coin.outpoint != self.outpoint || height.is_some_and(|h| h != coin.height) {
+                return Err(CollateralError::Unavailable);
+            }
+            height = Some(coin.height);
+        }
+        height
+            .map(|_| self.outpoint)
+            .ok_or(CollateralError::Unavailable)
     }
 
     fn check_coin(
@@ -296,6 +311,121 @@ mod tests {
                 },
             ],
             special_transaction_payload: None,
+        }
+    }
+
+    fn collateral_pair() -> (ManagedWalletInfo, OutPoint, OutPoint) {
+        let keys = key_wallet::Wallet::from_seed_bytes(
+            [7; 64],
+            key_wallet::Network::Testnet,
+            key_wallet::wallet::initialization::WalletAccountCreationOptions::Default,
+        )
+        .unwrap();
+        let mut wallet = ManagedWalletInfo::from_wallet(&keys, 0);
+        let owner = crate::convert::first_receive_address(&wallet).unwrap();
+        let kind = MasternodeKind::Regular;
+        let mut tx = payment(&owner, collateral_amount(kind));
+        tx.output[0] = tx.output[1].clone();
+        let a = OutPoint::new(tx.txid(), 0);
+        let b = OutPoint::new(tx.txid(), 1);
+        let account = wallet
+            .accounts_mut()
+            .standard_bip44_accounts
+            .get_mut(&0)
+            .unwrap();
+        for id in [a, b] {
+            let mut coin =
+                key_wallet::Utxo::new(id, tx.output[0].clone(), owner.clone(), 12, false);
+            coin.is_confirmed = true;
+            account.utxos.insert(id, coin);
+        }
+        (wallet, a, b)
+    }
+
+    #[test]
+    fn prepared_output_must_not_bypass_a_conflicting_lock_on_recheck() {
+        let (mut wallet, a, b) = collateral_pair();
+        let kind = MasternodeKind::Regular;
+        let free = BTreeSet::new();
+        let selected = owned_collateral_candidates(&wallet, kind, 20, &free);
+        assert_eq!(selected[&a].confirmed_outpoint(&wallet, 20, &free), Ok(a));
+        for lock_bip44 in [true, false] {
+            let accounts = wallet.accounts_mut();
+            let first = accounts.standard_bip44_accounts.get_mut(&0).unwrap();
+            first.utxos.get_mut(&a).unwrap().is_locked = lock_bip44;
+            let mut second = first.clone();
+            second.utxos.get_mut(&a).unwrap().is_locked = !lock_bip44;
+            accounts.standard_bip32_accounts.insert(0, second);
+            let candidates = owned_collateral_candidates(&wallet, kind, 20, &free);
+            assert_eq!(candidates.into_keys().collect::<Vec<_>>(), vec![b]);
+            assert_eq!(selected[&b].confirmed_outpoint(&wallet, 20, &free), Ok(b));
+            assert_eq!(
+                selected[&a].confirmed_outpoint(&wallet, 20, &free),
+                Err(CollateralError::Unavailable)
+            );
+        }
+    }
+
+    fn check_pair(
+        wallet: &ManagedWalletInfo,
+        a: &PreparedCollateral,
+        b: &PreparedCollateral,
+        available: bool,
+    ) {
+        let free = BTreeSet::new();
+        let candidates = owned_collateral_candidates(wallet, MasternodeKind::Regular, 20, &free);
+        assert!(candidates.contains_key(&b.outpoint()));
+        assert_eq!(b.confirmed_outpoint(wallet, 20, &free), Ok(b.outpoint()));
+        assert_eq!(candidates.contains_key(&a.outpoint()), available);
+        let expected = available
+            .then_some(a.outpoint())
+            .ok_or(CollateralError::Unavailable);
+        assert_eq!(a.confirmed_outpoint(wallet, 20, &free), expected);
+    }
+
+    #[test]
+    fn prepared_output_requires_matching_confirmed_heights() {
+        let (mut wallet, a, b) = collateral_pair();
+        let kind = MasternodeKind::Regular;
+        let free = BTreeSet::new();
+        let selected = owned_collateral_candidates(&wallet, kind, 20, &free);
+        let first = wallet.accounts().standard_bip44_accounts[&0].clone();
+        // Both heights are confirmed and below the tip. Only disagreement
+        // between the two views should disqualify the output.
+        for height in [11, 13, 12] {
+            let mut second = first.clone();
+            second.utxos.get_mut(&a).unwrap().height = height;
+            wallet
+                .accounts_mut()
+                .standard_bip32_accounts
+                .insert(0, second);
+            check_pair(&wallet, &selected[&a], &selected[&b], height == 12);
+        }
+    }
+
+    #[test]
+    fn prepared_output_respects_a_lock_only_in_the_dashpay_view() {
+        use key_wallet::account::account_collection::DashpayAccountKey;
+
+        let (mut wallet, a, b) = collateral_pair();
+        let kind = MasternodeKind::Regular;
+        let free = BTreeSet::new();
+        let selected = owned_collateral_candidates(&wallet, kind, 20, &free);
+        let key = DashpayAccountKey {
+            index: 0,
+            user_identity_id: [1; 32],
+            friend_identity_id: [2; 32],
+        };
+        // Model three restored views of the same coins, with matching owners.
+        let accounts = wallet.accounts_mut();
+        let first = accounts.standard_bip44_accounts[&0].clone();
+        accounts.standard_bip32_accounts.insert(0, first.clone());
+        accounts.dashpay_receival_accounts.insert(key, first);
+        for locked in [false, true, false] {
+            let views = &mut wallet.accounts_mut().dashpay_receival_accounts;
+            let dashpay = views.get_mut(&key).unwrap();
+            dashpay.utxos.get_mut(&a).unwrap().is_locked = locked;
+            check_pair(&wallet, &selected[&a], &selected[&b], !locked);
         }
     }
 

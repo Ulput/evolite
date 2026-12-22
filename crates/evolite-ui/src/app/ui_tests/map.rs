@@ -121,6 +121,8 @@ fn every_screen_file_and_test_file_has_a_line() {
         }
     }
 
+    // The shared helpers and the guards check no screen: the script runs the guards with any
+    // narrowed selection.
     let tests_dir = crate_dir.join("src/app/ui_tests");
     let mut modules: Vec<String> = std::fs::read_dir(&tests_dir)
         .expect("the tests' folder")
@@ -129,7 +131,7 @@ fn every_screen_file_and_test_file_has_a_line() {
             let name = e.file_name().to_string_lossy().into_owned();
             name.strip_suffix(".rs").map(str::to_owned)
         })
-        .filter(|m| !matches!(m.as_str(), "mod" | "kit" | "map"))
+        .filter(|m| !matches!(m.as_str(), "mod" | "kit" | "map" | "app_access"))
         .collect();
     modules.sort();
     assert!(modules.len() > 50, "the test files: {}", modules.len());
@@ -480,5 +482,71 @@ fn a_test_line_names_the_screens_of_its_presets() {
         wrong.is_empty(),
         "crates/evolite-ui/ui-tests.map:\n{}",
         wrong.join("\n")
+    );
+}
+
+/// Local dialog parts that still own screen-specific behaviour. Check both
+/// directions so that removing a helper also removes its exception.
+fn local_parts(code: &str) -> Vec<&str> {
+    code.split("fn ")
+        .skip(1)
+        .filter_map(|function| {
+            let (name, rest) = function.split_once('(')?;
+            let name = name.trim();
+            let (args, _) = rest.split_once(')')?;
+            let draws = args.contains("&mut Ui") || args.contains("&mut egui::Ui");
+            (draws
+                && name
+                    .split('_')
+                    .any(|part| matches!(part, "footer" | "summary" | "steps" | "empty")))
+            .then_some(name)
+        })
+        .collect()
+}
+
+#[test]
+fn local_parts_distinguish_drawers_from_data_helpers() {
+    assert_eq!(
+        local_parts(
+            "fn empty() -> Self {} fn extra_footer(ui: &mut Ui) {} fn empty_state(ui: &mut egui::Ui) {}"
+        ),
+        ["extra_footer", "empty_state"]
+    );
+}
+
+#[test]
+fn screen_specific_dialog_parts_need_a_reason() {
+    use std::collections::BTreeMap;
+    let mut expected = BTreeMap::new();
+    for row in include_str!("../../../ui-tests.screen-parts")
+        .lines()
+        .map(str::trim)
+    {
+        if row.is_empty() || row.starts_with('#') {
+            continue;
+        }
+        let (parts, reason) = row.split_once('#').expect("a reason for the local UI");
+        let mut parts = parts.split_whitespace();
+        let file = parts.next().unwrap();
+        let names = parts.collect::<Vec<_>>();
+        assert!(!reason.trim().is_empty() && !names.is_empty(), "{file}");
+        assert!(
+            expected.insert(file, names).is_none(),
+            "{file} listed twice"
+        );
+    }
+    let sources = ui_sources(&repo_root());
+    let mut actual = BTreeMap::new();
+    for (file, code) in &sources {
+        if let Some(path) = file.strip_prefix("crates/evolite-ui/src/screens/") {
+            let names = local_parts(code);
+            if !names.is_empty() {
+                actual.insert(path, names);
+            }
+        }
+    }
+    assert_eq!(
+        actual, expected,
+        "prefer shared components, remove stale exceptions"
     );
 }

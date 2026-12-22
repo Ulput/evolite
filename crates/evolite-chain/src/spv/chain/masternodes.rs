@@ -634,8 +634,8 @@ pub(super) fn confirmed_share_reward<'a>(
 }
 
 /// Stage S: our share of the shared node `pro_tx`: the first share whose refund or
-/// reward script is one of the wallet's (`scripts`). Its reward address is the latest
-/// ProUpShareTx's of it (by height, then place in the block), else the registration's.
+/// reward script is one of the wallet's (`scripts`). Each participant's reward address
+/// follows that share's latest confirmed ProUpShareTx, else the registration.
 fn share_of(
     txs: &ProviderTxs,
     pro_tx: &[u8; 32],
@@ -655,14 +655,15 @@ fn share_of(
             .ok()
             .map(|a| a.to_string())
     };
-    let reward_address = latest_reward(txs, pro_tx, index, tip)
-        .ok()
-        .and_then(|updated| {
-            address(&reward_or_refund(
-                updated.as_ref().unwrap_or(&share.script_reward),
-                &share.script_refund,
-            ))
-        });
+    let reward_address = |i: usize| {
+        let participant = &terms.shares[i];
+        // Conflicting history leaves this address unknown, even for another participant.
+        let updated = latest_reward(txs, pro_tx, i, tip).ok()?;
+        address(&reward_or_refund(
+            updated.as_ref().unwrap_or(&participant.script_reward),
+            &participant.script_refund,
+        ))
+    };
     Some(evolite_api::MasternodeShare {
         mine: share.amount,
         total: terms.shares.iter().map(|s| s.amount).sum(),
@@ -671,14 +672,11 @@ fn share_of(
         early_until: (terms.early_period_blocks > 0)
             .then(|| height.saturating_add(terms.early_period_blocks)),
         penalty: terms.early_penalty,
-        reward_address,
+        reward_address: reward_address(index),
         refund_address: address(&share.script_refund),
-        others: terms
-            .shares
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != index)
-            .filter_map(|(_, s)| address(&reward_or_refund(&s.script_reward, &s.script_refund)))
+        others: (0..terms.shares.len())
+            .filter(|&i| i != index)
+            .filter_map(reward_address)
             .collect(),
     })
 }
@@ -763,6 +761,25 @@ pub(super) fn confirmed_registration<'a>(
     Ok((&record.transaction, block.height()))
 }
 
+/// SPV can still report Synced while the list catches up to a new header.
+/// The list authorizing an exit must cover the tip used to price its penalty.
+fn shared_exit_tip(sync: &crate::sync::SyncStatus) -> Result<u32, evolite_api::SharedError> {
+    use evolite_api::SharedError;
+    let tip = sync
+        .headers
+        .filter(|s| s.done)
+        .ok_or(SharedError::HeadersNotSynced)?
+        .height;
+    if sync.phase != crate::sync::Phase::Synced
+        || !sync
+            .masternodes
+            .is_some_and(|s| s.done && s.height == tip && s.height >= s.target)
+    {
+        return Err(SharedError::MasternodeListNotSynced);
+    }
+    Ok(tip)
+}
+
 impl Chain {
     /// Rebuild the proposed transaction from a registration seen in a block and from the
     /// current verified masternode list. An address paid by the node does not prove ownership.
@@ -783,16 +800,7 @@ impl Chain {
             .parse()
             .map_err(|_| SharedError::InvalidRegistrationId)?;
         let sync = self.status();
-        let tip = sync
-            .headers
-            .filter(|s| s.done)
-            .ok_or(SharedError::HeadersNotSynced)?
-            .height;
-        if sync.phase != crate::spv::sync::Phase::Synced
-            || !sync.masternodes.is_some_and(|s| s.done)
-        {
-            return Err(SharedError::MasternodeListNotSynced);
-        }
+        let tip = shared_exit_tip(&sync)?;
         let list = self
             .masternode_list_summaries()
             .await
@@ -863,14 +871,19 @@ impl Chain {
                 parent.child(index)
             }
         };
-        crate::shared_exit::Exit::build(
+        let exit = crate::shared_exit::Exit::build(
             registration,
             height,
             tip.checked_add(1).ok_or(SharedError::InvalidHeight)?,
             actor,
             fee,
             path,
-        )
+        )?;
+        // Reading the list and the wallet can yield. Do not review or sign across tips.
+        if shared_exit_tip(&self.status())? != tip {
+            return Err(SharedError::MasternodeListNotSynced);
+        }
+        Ok(exit)
     }
 
     pub async fn review_shared_exit(
@@ -1613,27 +1626,90 @@ mod tests {
         assert!(nobodys[0].share.is_none());
     }
 
+    fn share_update(
+        pro_tx: dashcore::Txid,
+        share_index: u16,
+        to: dashcore::ScriptBuf,
+    ) -> Transaction {
+        use dashcore::blockdata::transaction::special_transaction::provider_update_share::ProviderUpdateSharePayload;
+        use dashcore::transaction::TransactionPayload;
+        special(TransactionPayload::ProviderUpdateSharePayloadType(
+            ProviderUpdateSharePayload {
+                version: 1,
+                pro_tx_hash: pro_tx,
+                share_index,
+                script_reward: to,
+                inputs_hash: dashcore::hash_types::InputsHash::from_byte_array([0; 32]),
+                payload_sig: Vec::new(),
+            },
+        ))
+    }
+
+    fn destination(tag: u8) -> String {
+        dashcore::Address::from_script(&p2pkh(tag), dashcore::Network::Testnet)
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn other_participants_see_the_same_confirmed_reward_destination() {
+        use dashcore::transaction::TransactionPayload;
+        use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
+
+        let network = dashcore::Network::Testnet;
+        let mut reg = shared(p2pkh(31), p2pkh(21));
+        let Some(TransactionPayload::ProviderRegistrationPayloadType(p)) =
+            &mut reg.special_transaction_payload
+        else {
+            panic!("a ProRegTx");
+        };
+        let shares = &mut p.shared_collateral.as_mut().unwrap().shares;
+        shares[0].script_reward = p2pkh(30);
+        shares[2].script_reward = p2pkh(32);
+        let mut change = stored(share_update(reg.txid(), 1, p2pkh(41)));
+        change.context = TransactionContext::InBlock(
+            BlockInfo::new(
+                110,
+                dashcore::BlockHash::from_byte_array([1; 32]),
+                1_700_000_100,
+            )
+            .with_position(1),
+        );
+        let history = [stored(reg), change];
+        // The same update in both sources, this run alone, then the store alone after restart.
+        for (live, saved) in [
+            (&history[1..], &history[..]),
+            (&history[..], &[][..]),
+            (&[][..], &history[..]),
+        ] {
+            for (index, refund, own, others) in [
+                (1, 21, 41, [30, 32]),
+                (0, 10, 30, [41, 32]),
+                (2, 20, 32, [30, 41]),
+            ] {
+                let mine = Mine {
+                    scripts: &ours(&[p2pkh(refund)]),
+                    voting: &HashSet::new(),
+                };
+                let nodes = wallet_masternodes(live, saved, None, &mine, network);
+                assert_eq!(nodes.len(), 1);
+                let share = nodes[0].share.as_ref().expect("our share");
+                assert_eq!((share.index, share.of), (index, 3));
+                assert_eq!(share.refund_address, Some(destination(refund)));
+                assert_eq!(share.reward_address, Some(destination(own)));
+                assert_eq!(share.others, others.map(destination), "owner {index}");
+            }
+        }
+    }
+
     /// AC-T2: the latest ProUpShareTx of our share (by height, then place in the
     /// block) is where our rewards go; another share's update does not count. Mutant: the first
     /// one wins → red.
     #[test]
     fn the_latest_share_update_sets_our_reward_address() {
-        use dashcore::blockdata::transaction::special_transaction::provider_update_share::ProviderUpdateSharePayload;
-        use dashcore::transaction::TransactionPayload;
         let reg = shared(p2pkh(42), p2pkh(43));
         let pro_tx = reg.txid();
-        let update = |share_index: u16, to: dashcore::ScriptBuf| {
-            special(TransactionPayload::ProviderUpdateSharePayloadType(
-                ProviderUpdateSharePayload {
-                    version: 1,
-                    pro_tx_hash: pro_tx,
-                    share_index,
-                    script_reward: to,
-                    inputs_hash: dashcore::hash_types::InputsHash::from_byte_array([0; 32]),
-                    payload_sig: Vec::new(),
-                },
-            ))
-        };
+        let update = |index, to| share_update(pro_tx, index, to);
         let mut txs = ProviderTxs::new();
         txs.insert(reg.txid(), (100, placed(1), reg));
         for (at, tx) in [
@@ -1650,10 +1726,23 @@ mod tests {
             scripts: &scripts,
         };
         let found = masternodes_of(&txs, None, None, &mine, &[], dashcore::Network::Testnet);
-        let want = dashcore::Address::from_script(&p2pkh(60), dashcore::Network::Testnet)
+        assert_eq!(
+            found[0].share.as_ref().unwrap().reward_address,
+            Some(destination(60))
+        );
+        // Share 0 sees the same winning update and share 2's refund (empty reward).
+        let peers = |txs: &ProviderTxs| {
+            share_of(
+                txs,
+                &pro_tx.to_byte_array(),
+                &ours(&[p2pkh(10)]),
+                dashcore::Network::Testnet,
+                None,
+            )
             .unwrap()
-            .to_string();
-        assert_eq!(found[0].share.as_ref().unwrap().reward_address, Some(want));
+            .others
+        };
+        assert_eq!(peers(&txs), [destination(60), destination(20)]);
         // A later valid update cannot make an impossible earlier update trustworthy.
         for (height, pos) in [(99, 2), (100, 0), (100, 1)] {
             let invalid = update(1, p2pkh(65));
@@ -1673,6 +1762,8 @@ mod tests {
             ),
         );
         let ambiguous = masternodes_of(&txs, None, None, &mine, &[], dashcore::Network::Testnet);
+        // Ambiguity must not bring back share 1's original reward for its neighbours.
+        assert_eq!(peers(&txs), [destination(20)]);
         assert!(
             ambiguous[0]
                 .share

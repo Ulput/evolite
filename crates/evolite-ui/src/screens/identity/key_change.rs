@@ -770,7 +770,13 @@ fn add_choices(ui: &mut Ui, a: &mut Assets, change: &mut KeyChange, id: &Identit
         // A taken one says so on a line of its own under its words (two translated
         // pieces glued together would read wrong in Arabic).
         let note = has.then_some(tr!("This identity has one already"));
-        let resp = purpose_row(ui, a, name, about, note, chosen);
+        let card = crate::components::RadioCard {
+            title: name,
+            about,
+            note,
+            off: has,
+        };
+        let resp = crate::components::radio_card(ui, a, &card, chosen);
         if resp.clicked() && !has {
             change.chosen = Some(request);
             change.result = None;
@@ -969,82 +975,6 @@ fn summary(
                 p.danger,
             ));
         }
-    }
-}
-
-/// One of K5's ready purposes (the designer's frame): a radio, the title in Inter 13 SemiBold
-/// and what it is for in Inter 12 muted. `note`: why it cannot be chosen — then it is dimmed.
-fn purpose_row(
-    ui: &mut Ui,
-    a: &mut Assets,
-    title: &str,
-    about: &str,
-    note: Option<&str>,
-    chosen: bool,
-) -> egui::Response {
-    let p = a.p;
-    let enabled = note.is_none();
-    let width = ui.available_width();
-    let words = width - 16.0 - 20.0 - 12.0 - 16.0;
-    let small = crate::theme::sans(12.0, Weight::Regular);
-    // A purpose that cannot be chosen: everything at about 45 % (the designer).
-    let dim = |c: egui::Color32| if enabled { c } else { c.gamma_multiply(0.45) };
-    let ink = dim(p.text);
-    let muted = dim(p.muted);
-    let layout = |s: &str, font: egui::FontId, color| {
-        ui.painter().layout(
-            crate::components::lines(ui.ctx(), s, &font, words),
-            font,
-            color,
-            words,
-        )
-    };
-    let mut lines = vec![
-        layout(title, crate::theme::sans(13.0, Weight::SemiBold), ink),
-        layout(about, small.clone(), muted),
-    ];
-    if let Some(note) = note {
-        lines.push(layout(note, small, muted));
-    }
-    let gap = 2.0;
-    let words_h: f32 =
-        lines.iter().map(|g| g.size().y).sum::<f32>() + gap * (lines.len() - 1) as f32;
-    let (rect, resp) = ui.allocate_exact_size(
-        egui::vec2(width, 14.0 + words_h + 14.0),
-        if enabled {
-            egui::Sense::click()
-        } else {
-            egui::Sense::hover()
-        },
-    );
-    crate::components::named_choice(&resp, egui::WidgetType::RadioButton, chosen, title);
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(10),
-        if chosen { p.raised } else { p.bg },
-        egui::Stroke::new(1.0, if chosen { p.ink } else { p.line }),
-        egui::StrokeKind::Inside,
-    );
-    let dot = egui::pos2(
-        rect.left() + 16.0 + 10.0,
-        rect.top() + 14.0 + lines[0].size().y / 2.0,
-    );
-    ui.painter()
-        .circle_stroke(dot, 8.0, egui::Stroke::new(1.5, dim(p.ink)));
-    if chosen {
-        ui.painter().circle_filled(dot, 4.0, p.ink);
-    }
-    let x = rect.left() + 16.0 + 20.0 + 12.0;
-    let mut y = rect.top() + 14.0;
-    for g in lines {
-        let h = g.size().y;
-        ui.painter().galley(egui::pos2(x, y), g, ink);
-        y += h + gap;
-    }
-    if enabled {
-        resp.on_hover_cursor(CursorIcon::PointingHand)
-    } else {
-        resp
     }
 }
 

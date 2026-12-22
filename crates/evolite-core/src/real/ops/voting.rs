@@ -1,5 +1,6 @@
 //! Import, remove and enumerate voting keys belonging to the open wallet.
 
+mod proposals;
 use crate::real::*;
 use evolite_api::voting::{Choice, NotSent, Outcome, Readiness, VotesByNode};
 use evolite_chain::voting::{VotingKey, phrase_voting_key};
@@ -252,7 +253,10 @@ async fn reconcile_votes<F: Future<Output = (PendingVote, Outcome)>>(
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()?
         .pending_for_node(node);
-    for record in pending {
+    for record in pending
+        .into_iter()
+        .filter(|v| !v.label.starts_with("poll:"))
+    {
         // The lookup owns the snapshot across await and returns it for exact settlement.
         let (record, outcome) = lookup(record).await;
         persist_result(store, &record, &outcome);
@@ -366,6 +370,7 @@ impl Real {
     }
 
     pub(in crate::real) fn recheck_pending_votes(&self) {
+        self.recheck_pending_polls();
         let Some(nodes) = self
             .voting
             .lock()

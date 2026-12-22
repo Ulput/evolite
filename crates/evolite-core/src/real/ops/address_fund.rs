@@ -102,6 +102,12 @@ impl Real {
             let state = wallet.state().await;
             convert::core_balance(&state.core_wallet) - convert::unsignable(&state.core_wallet)
         };
+        #[cfg(test)]
+        let spendable = if self.chain.fund_calls_for_test().is_some() {
+            1_000_000
+        } else {
+            spendable
+        };
         let plan = fund_plan(amount, false, spendable, &fees).map_err(refusal)?;
         self.fund_in_background(wallet, keys, to, plan.lock as u64, None)
     }
@@ -322,5 +328,107 @@ mod resume_tests {
             "tdash1kr95"
         );
         assert_eq!(resume_address(None, "tdash1kpmx"), "tdash1kpmx");
+    }
+}
+
+#[cfg(test)]
+mod offline {
+    use super::*;
+    use crate::real::ops::contracts::offline::{close_wallet, next, wallet};
+
+    async fn done(rx: &Receiver<Event>) -> Result<(), CoreError> {
+        let Event::Done {
+            what: DoneWhat::FundAddress,
+            result,
+            ..
+        } = next(rx).await
+        else {
+            panic!("funding result")
+        };
+        result
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn address_path_funding_reuses_the_lock_and_credits_the_proved_gain_once() {
+        let (mut core, rx) = wallet("fund-resume").await;
+        let fees = core.fees_now(0).await;
+        let least = fees.address_fund_least();
+        assert!(least > 1);
+        assert_eq!(
+            core.fund_address(least - 1).await,
+            Err(CoreError::BadAmount)
+        );
+        assert_eq!(core.fund_address(least).await, Err(CoreError::NotEnough));
+        let plan = fund_plan(least, false, 1_000_000, &fees).unwrap();
+        assert_eq!(plan.lock, fees.address_fund_lock_min);
+        assert_eq!(plan.total, plan.lock + fees.core_payment_for(plan.lock));
+        assert!(matches!(
+            fund_plan(least, false, plan.total - 1, &fees),
+            Err(FundRefusal::NotEnough { .. })
+        ));
+        assert_eq!(fund_plan(least, false, plan.total, &fees), Ok(plan));
+        let before = 9_000_000;
+        let gain = (least as u64 + 1) * 1_000 + 999;
+        core.chain.fund_replies_for_test(
+            Some(before),
+            vec![
+                Err("proof unavailable".into()),
+                Err("retry later".into()),
+                Ok(before + gain),
+            ],
+        );
+        core.fund_address(least).await.unwrap();
+        assert_eq!(
+            done(&rx).await,
+            Err(CoreError::Failed("proof unavailable".into()))
+        );
+        let (locked, calls) = core.chain.fund_calls_for_test().unwrap();
+        assert_eq!(locked, Some(plan.lock as u64));
+        assert_eq!(calls.len(), 1);
+        let (point, to) = calls[0];
+        let txid = point.txid.to_string();
+        assert_eq!(
+            core.fund_intents.address(&txid),
+            Some(to.to_bech32m_string(crate::network::dash()))
+        );
+        assert!(matches!(
+            core.fund_address(least).await,
+            Err(CoreError::NotAvailable(_))
+        ));
+        core.resume_fund_address().await.unwrap();
+        assert_eq!(
+            done(&rx).await,
+            Err(CoreError::Failed("retry later".into()))
+        );
+        assert!(core.fund_resume_failed.lock().unwrap().contains(&txid));
+        core.resume_fund_address().await.unwrap();
+        assert!(matches!(next(&rx).await,Event::AddressFunded{credited} if credited==least+1));
+        assert_eq!(done(&rx).await, Ok(()));
+        assert!(matches!(
+            core.resume_fund_address().await,
+            Err(CoreError::NotAvailable(_))
+        ));
+        assert_eq!(
+            core.chain.fund_calls_for_test().unwrap().1,
+            vec![(point, to); 3]
+        );
+        assert!(rx.try_recv().is_err());
+        close_wallet(core).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn address_path_unproved_starting_balance_does_not_invent_a_credit() {
+        let (mut core, rx) = wallet("fund-unknown").await;
+        core.chain
+            .fund_replies_for_test(None, vec![Ok(120_000_000)]);
+        core.fund_address(100_000).await.unwrap();
+        assert_eq!(done(&rx).await, Ok(()));
+        assert!(matches!(
+            core.resume_fund_address().await,
+            Err(CoreError::NotAvailable(_))
+        ));
+        assert_eq!(core.chain.fund_calls_for_test().unwrap().1.len(), 1);
+        assert!(rx.try_recv().is_err());
+        close_wallet(core).await;
     }
 }

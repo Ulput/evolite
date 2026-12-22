@@ -44,6 +44,7 @@ path crates/evolite-ui/src/screens/apps.rs            Apps
 path crates/evolite-ui/src/screens/connect2.rs         Apps + *
 path crates/evolite-ui/src/screens/connect2*          Apps
 path crates/evolite-ui/src/screens/collection.rs      Collection + Contacts
+path crates/evolite-ui/src/screens/contacts.rs        Contacts + *
 path crates/evolite-ui/src/screens/contacts*          Contacts + Identity Send
 path crates/evolite-ui/src/screens/create_identity*   CreateIdentity
 path crates/evolite-ui/src/screens/delete_wallet.rs   Settings Unlock
@@ -51,6 +52,7 @@ path crates/evolite-ui/src/screens/fund_address/*     Send Overview Settings
 path crates/evolite-ui/src/screens/identity/contest.rs Identity + *
 path crates/evolite-ui/src/screens/identity/key*      IdentityKeys Identity
 path crates/evolite-ui/src/screens/identity/*         Identity + Contacts IdentityKeys Settings
+path crates/evolite-ui/src/screens/proposals.rs       Proposals + Overview
 path crates/evolite-ui/src/screens/budget.rs          Budget + *
 path crates/evolite-ui/src/screens/budget/*           Budget
 path crates/evolite-ui/src/screens/voting/*           Masternodes
@@ -147,6 +149,7 @@ test fee_choice         Send Settings
 test fiat               Activity Overview Send
 test focus              Activity Onboarding Settings
 test fund_address       Activity Overview Send Settings
+test give_up            Activity Identity
 test history            Activity Contacts Identity Overview Receive Send Settings Shielded Unlock Welcome
 test identity_from_pool CreateIdentity Receive Shielded
 test identity_keys      Contacts Identity IdentityKeys Overview Settings
@@ -162,6 +165,7 @@ test low_login          Unlock Welcome
 test low_menu           Contacts Overview
 test many_recipients    Send Settings
 test masternode_registration Masternodes
+test proposals          Proposals Overview
 test budget             Budget
 test budget_proposal    Budget
 test voting             Masternodes
@@ -176,7 +180,7 @@ test mono_addresses     *
 test name_suggest       Contacts Send Settings
 test name_waiting       CreateIdentity Identity Send
 test network_switch     Overview Settings Unlock Welcome
-test new_identity       CreateIdentity Identity Overview Settings
+test new_identity       CreateIdentity Identity Overview Settings Shielded
 test no_identity        Apps Collection Contacts CreateIdentity Identity Tokens Workshop
 test notes              Activity Send
 test onboarding         Onboarding Settings Unlock Welcome
@@ -207,7 +211,7 @@ test spend              Apps Collection Contacts CreateIdentity Identity Send Sh
 test spend_flows        *
 test spoken_words       *
 test summary            Apps Identity Send Workshop
-test sync               Onboarding Overview Send
+test sync               Onboarding Overview Send Settings
 test sync_ends          Contacts CreateIdentity Identity Overview Send Shielded
 test tab_sweep          *
 test tax_category       Activity

@@ -28,7 +28,7 @@ pub(super) fn offers_actions(node: &Masternode) -> bool {
 
 pub(super) struct Actions {
     enabled: bool,
-    rows: Vec<(String, Rect)>,
+    rows: Vec<(String, Rect, egui::Id)>,
     clicked: Option<String>,
 }
 
@@ -50,7 +50,8 @@ impl Actions {
             self.clicked = Some(node.pro_tx.clone());
         }
         if ui.is_rect_visible(response.rect) {
-            self.rows.push((node.pro_tx.clone(), response.rect));
+            self.rows
+                .push((node.pro_tx.clone(), response.rect, response.id));
         }
     }
 }
@@ -58,6 +59,8 @@ impl Actions {
 #[derive(Default)]
 pub struct Updates {
     selection: Option<Selection>,
+    /// Full ProTxHash of the trigger to focus once the page accepts input again.
+    focus_after_close: Option<String>,
     /// `--screen masternode-actions` / `masternode-update*`: applied once the wallet is known.
     #[cfg(feature = "dev-tools")]
     preset: Option<&'static str>,
@@ -115,6 +118,30 @@ fn same_target(expected: &Masternode, actual: &Masternode) -> bool {
 impl Updates {
     pub(crate) fn leave(&mut self) {
         self.selection = None;
+        self.focus_after_close = None;
+    }
+
+    fn close(&mut self, ui: &Ui, actions: &Actions) {
+        self.focus_after_close = self.selection.take().map(|s| s.node.pro_tx);
+        self.restore_focus(ui, actions);
+        if self.focus_after_close.is_some() {
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn restore_focus(&mut self, ui: &Ui, actions: &Actions) {
+        // egui drops focus on widgets under the previous frame's modal layer.
+        // Menus can return it immediately, dialogs must wait for the page.
+        let Some(hash) = &self.focus_after_close else {
+            return;
+        };
+        if !ui.memory(|memory| memory.allows_interaction(ui.layer_id())) {
+            return;
+        }
+        if let Some((_, _, id)) = actions.rows.iter().find(|(key, ..)| key == hash) {
+            ui.memory_mut(|memory| memory.request_focus(*id));
+        }
+        self.focus_after_close = None;
     }
 
     pub(crate) fn on_read(&mut self, ask: u64, pro_tx: &str, result: Option<&Current>) {
@@ -196,7 +223,7 @@ impl Updates {
         else {
             return;
         };
-        if page == Page::Menu && !actions.rows.iter().any(|(hash, _)| hash == &node.pro_tx) {
+        if page == Page::Menu && !actions.rows.iter().any(|(hash, ..)| hash == &node.pro_tx) {
             return;
         }
         self.preset = None;
@@ -221,16 +248,20 @@ impl Updates {
         #[cfg(feature = "dev-tools")]
         self.apply_preset(cx, &actions);
         let wallet = cx.wallet();
-        if let Some(id) = actions.clicked {
-            if self.selection.as_ref().is_some_and(|s| s.node.pro_tx == id) {
-                self.leave();
+        if let Some(id) = &actions.clicked {
+            if self
+                .selection
+                .as_ref()
+                .is_some_and(|s| s.node.pro_tx == *id)
+            {
+                self.close(ui, &actions);
                 return;
             }
             self.leave();
             let mut rows = wallet
                 .masternodes
                 .iter()
-                .filter(|n| n.pro_tx == id && !n.voting_only);
+                .filter(|n| n.pro_tx == *id && !n.voting_only);
             if let Some(node) = rows.next()
                 && rows.next().is_none()
             {
@@ -238,6 +269,7 @@ impl Updates {
             }
         }
         let Some(s) = &mut self.selection else {
+            self.restore_focus(ui, &actions);
             return;
         };
         let mut current = wallet
@@ -258,18 +290,21 @@ impl Updates {
         if s.page == Page::Unverified && matches!(s.reading, Reading::Verified(_)) {
             s.page = Page::Menu;
         }
-        if s.page == Page::Menu {
-            let Some((_, anchor)) = actions.rows.iter().find(|(hash, _)| hash == &s.node.pro_tx)
+        let closed = if s.page == Page::Menu {
+            let Some((_, anchor, _)) = actions
+                .rows
+                .iter()
+                .find(|(hash, ..)| hash == &s.node.pro_tx)
             else {
                 self.leave();
                 return;
             };
-            match s.menu(ui, a, *anchor) {
-                MenuAction::Close => self.leave(),
-                MenuAction::Stay => {}
-            }
-        } else if s.dialog(ui, a, cx) {
-            self.leave();
+            matches!(s.menu(ui, a, *anchor), MenuAction::Close)
+        } else {
+            s.dialog(ui, a, cx)
+        };
+        if closed {
+            self.close(ui, &actions);
         }
     }
 }
@@ -314,15 +349,32 @@ impl Selection {
             )
     }
 
+    // The feature gate permits reading a node. Read-only information is not an editor.
+    fn unavailable_change(ui: &mut Ui, a: &mut Assets) {
+        crate::components::button_enabled(
+            ui,
+            a,
+            tr!("Change keys and payouts"),
+            ButtonKind::Secondary,
+            None,
+            false,
+        );
+    }
+
+    fn change_reason(ui: &mut Ui, a: &Assets) {
+        ui.add(para(
+            tr!("Changing keys and payout address is not available yet."),
+            13.,
+            Weight::Regular,
+            a.p.muted,
+        ));
+    }
+
     fn menu(&mut self, ui: &mut Ui, a: &mut Assets, anchor: Rect) -> MenuAction {
         let p = a.p;
         let mut options = Vec::new();
-        if self.change_allowed() {
-            options.push((Page::Info, "key", tr!("Change keys and payouts")));
-        }
         if self.node.share.is_none() {
             if matches!(self.reading, Reading::Unverified) {
-                options.clear();
                 options.push((Page::Unverified, "masternode", tr!("Check masternode")));
             } else {
                 options.push((Page::Explain, "masternode", tr!("Service update or revoke")));
@@ -350,6 +402,11 @@ impl Selection {
                     .show(ui, |ui| {
                         ui.set_width(width);
                         ui.spacing_mut().item_spacing.y = 0.;
+                        if self.change_allowed() && !matches!(self.reading, Reading::Unverified) {
+                            Self::unavailable_change(ui, a);
+                            Self::change_reason(ui, a);
+                            ui.add_space(6.);
+                        }
                         for (choice, icon, label) in options {
                             let (row, response) =
                                 ui.allocate_exact_size(vec2(width, 38.), Sense::click());
@@ -406,7 +463,7 @@ impl Selection {
 
     fn dialog(&mut self, ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) -> bool {
         let title = match self.page {
-            Page::Explain => tr!("Service update or revoke"),
+            Page::Explain => tr!("About service updates and revocation"),
             Page::Info => tr!("Keys and payouts"),
             Page::Unverified => tr!("Masternode check"),
             _ => tr!("Check masternode"),
@@ -414,8 +471,7 @@ impl Selection {
         let can_change = self.change_allowed();
         let width = if self.page == Page::Info { 560. } else { 460. };
         let compact = cx.bp == crate::theme::Breakpoint::Compact;
-        let mut next = None;
-        let closed = Dialog::titled("masternode-update", "masternode", title, width).show(
+        Dialog::titled("masternode-update", "masternode", title, width).show(
             ui,
             a,
             |ui, a, part| {
@@ -423,18 +479,8 @@ impl Selection {
                 if part == Part::Footer {
                     let mut close = false;
                     button_row(ui, |ui| {
-                        if self.page == Page::Explain
-                            && can_change
-                            && button(
-                                ui,
-                                a,
-                                tr!("Change keys and payouts"),
-                                ButtonKind::Secondary,
-                                None,
-                            )
-                            .clicked()
-                        {
-                            next = Some(Page::Info);
+                        if self.page == Page::Explain && can_change {
+                            Self::unavailable_change(ui, a);
                         }
                         close = button(ui, a, tr!("Close"), ButtonKind::Ghost, None).clicked();
                         if matches!(self.page, Page::Unverified)
@@ -466,6 +512,10 @@ impl Selection {
                 ui.add_space(12.);
                 match (&self.reading, self.page) {
                     (_, Page::Explain) => {
+                        if can_change {
+                            Self::change_reason(ui, a);
+                            ui.add_space(8.);
+                        }
                         ui.add(para(tr!("Your operator sends these from the server. This wallet does not sign them: it does not use the operator key."), 14., Weight::Regular, p.text));
                         ui.add_space(8.);
                         ui.add(para(tr!("A service update changes the IP address or port and brings a banned node back. A revocation ends the operator's role."), 13., Weight::Regular, p.muted));
@@ -526,10 +576,6 @@ impl Selection {
                 }
                 false
             },
-        );
-        if let Some(page) = next {
-            self.page = page;
-        }
-        closed
+        )
     }
 }

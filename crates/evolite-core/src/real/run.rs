@@ -112,6 +112,7 @@ pub fn run(
             if !said {
                 said = true;
                 let _ = out.send(snapshot_event(Snapshot {
+                    platform_protocol: None,
                     core_budget: CoreBudget::default(),
                     network: crate::network::current(),
                     sync: sync_info(&SyncStatus::default(), false),

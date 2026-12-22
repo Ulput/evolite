@@ -955,6 +955,59 @@ mod tests {
         assert_eq!(csv.lines().count(), 1, "the header only: {csv}");
     }
 
+    /// AC-T8: a given-up name is a CSV line of its actual credit change: a cost is an expense,
+    /// a refund is income, a line still in transit and a cost not known are no line at all.
+    #[test]
+    fn a_given_up_name_is_a_line_of_its_known_credit_change() {
+        let given_up = |amount: Duffs, sending: bool| {
+            let mut a = act(
+                ActivityKind::NameGivenUp {
+                    label: "alice".into(),
+                    closed: false,
+                },
+                Chain::Platform,
+                1_762_300_000,
+                amount,
+                "",
+            );
+            if sending {
+                a.proof = evolite_api::Proof::Sending;
+            }
+            a
+        };
+        let expense = taxbit(&[given_up(-20_000, false)], &Own::default());
+        let rows: Vec<&str> = expense.lines().skip(1).collect();
+        assert_eq!(rows.len(), 1, "{expense}");
+        assert!(
+            rows[0].contains(&format!(",Expense,{},", dash(20_000))),
+            "{expense}"
+        );
+        let refund = taxbit(&[given_up(15_000, false)], &Own::default());
+        let rows: Vec<&str> = refund.lines().skip(1).collect();
+        assert_eq!(rows.len(), 1, "{refund}");
+        assert!(
+            rows[0].contains(&format!(
+                ",Income,,DASH,evolite,{},DASH,evolite,",
+                dash(15_000)
+            )),
+            "{refund}"
+        );
+        assert_eq!(
+            taxbit(&[given_up(-20_000, true)], &Own::default())
+                .lines()
+                .count(),
+            1,
+            "in transit: no line"
+        );
+        let mut unknown = given_up(0, false);
+        unknown.detail.get_or_insert_default().cost_unknown = true;
+        assert_eq!(
+            taxbit(&[unknown], &Own::default()).lines().count(),
+            1,
+            "unknown cost: no line"
+        );
+    }
+
     #[test]
     fn an_operation_without_a_time_is_no_line() {
         let ops = [

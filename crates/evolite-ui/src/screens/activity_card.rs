@@ -749,6 +749,13 @@ fn platform_sides(act: &Activity, detail: &Detail) -> (Vec<Side>, Vec<Side>) {
     let one = |side: Side| vec![side];
     let pool = || Side::words(tr!("This wallet's private pool"), None);
     match &act.kind {
+        ActivityKind::ProposalCreated { title } => (
+            mine(),
+            one(Side::words(
+                "Dash Platform · DecisionProposals",
+                Some(title.clone()),
+            )),
+        ),
         ActivityKind::NameRegistered { label } => (
             mine(),
             one(Side::words(

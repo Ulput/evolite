@@ -182,6 +182,67 @@ pub fn error_notice(ui: &mut Ui, a: &mut Assets, text: &str, details: Option<&st
     }
 }
 
+/// [`error_notice`] with a heading and a quiet line of its own: the heading 13 SemiBold in
+/// `text`, `line` 13 Regular in `muted`. When `details` are given, the action «Details ›»
+/// sits under them — the failure's own words on hover, copied on a click.
+pub fn error_notice_titled(
+    ui: &mut Ui,
+    a: &mut Assets,
+    title: &str,
+    line: &str,
+    details: Option<&str>,
+) {
+    let p = a.p;
+    Frame::new()
+        .fill(p.raised)
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                ui.add(a.icons.icon("warning", p.danger, &p, 18.0));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add(para(title, 13.0, Weight::SemiBold, p.text).line_height(18.0));
+                    ui.add(muted_para(&p, line, 13.0).line_height(18.0));
+                    if let Some(details) = details {
+                        ui.add_space(6.0);
+                        details_action(ui, &p, details);
+                    }
+                });
+            });
+        });
+}
+
+/// The «Details ›» action under a failure's notice: 13 SemiBold in `accent`, the failure's own
+/// words on hover, copied on a click.
+fn details_action(ui: &mut Ui, p: &Palette, details: &str) {
+    let label = format!(
+        "{} ›",
+        crate::i18n::t_in(crate::i18n::current(), tr!("Details"))
+    );
+    let link = ui
+        .add(
+            egui::Label::new(txt(&label, 13.0, Weight::SemiBold, p.accent))
+                .selectable(false)
+                .sense(Sense::click()),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(
+            crate::i18n::t(&format!(
+                tr!("{details}\n\nClick to copy"),
+                details = details
+            ))
+            .into_owned(),
+        );
+    named(&link, egui::WidgetType::Button, true, &label);
+    if link.clicked() {
+        // Wiped with the other copies when «Clipboard» is on.
+        crate::clipboard::copy(ui.ctx(), details.to_owned());
+    }
+}
+
 /// "Details": muted, the failure's own words on hover, copied on a click.
 pub fn details_line(ui: &mut Ui, p: &Palette, details: &str) {
     let link = ui

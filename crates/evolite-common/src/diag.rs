@@ -75,6 +75,9 @@ pub fn rough(duffs: i64) -> i64 {
 /// One record of the journal.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Record {
+    ProposalsRead {
+        count: u32,
+    },
     SnapshotProblem {
         rule: &'static str,
     },
@@ -680,6 +683,7 @@ impl Record {
                 "k": "price", "what": what, "declared": declared, "actual": actual,
                 "enough": enough, "reason": reason, "held": (*held).map(rough),
             }),
+            Record::ProposalsRead { count } => json!({ "k": "proposals_read", "count": count }),
             Record::SyncStale { minutes } => json!({ "k": "sync_stale", "minutes": minutes }),
             Record::WithdrawalsOnTheirWay { count } => {
                 json!({ "k": "withdrawals_on_their_way", "count": count })

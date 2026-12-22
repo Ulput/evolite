@@ -191,6 +191,28 @@ fn an_error_has_details_only_when_it_was_given_them() {
 }
 
 #[test]
+fn a_titled_error_has_details_only_when_it_was_given_them() {
+    for details in [None, Some("peer closed the connection")] {
+        let h = kit(details, |ui, a, details| {
+            error_notice_titled(
+                ui,
+                a,
+                "Could not read the name",
+                "Nothing was sent or spent.",
+                *details,
+            );
+        });
+        assert!(h.query_by_label("Could not read the name").is_some());
+        assert!(h.query_by_label("Nothing was sent or spent.").is_some());
+        assert_eq!(
+            h.query_by_label("Details ›").is_some(),
+            details.is_some(),
+            "details: {details:?}"
+        );
+    }
+}
+
+#[test]
 fn notices_and_warnings_show_their_words() {
     let h = kit((), |ui, a, ()| {
         info_notice(ui, a, "One");

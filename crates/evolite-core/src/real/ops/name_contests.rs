@@ -26,6 +26,8 @@ pub(in crate::real) struct NamePoll {
     pub requests: Arc<name_requests::NameRequests>,
     pub out: Sender<Event>,
     pub journal: Arc<journal::Journal>,
+    /// The writes sent without a known outcome: a give-up among them is closed by the names read.
+    pub unclear: sent::Unclear,
     pub mainnet: bool,
     pub wake: Arc<tokio::sync::Notify>,
 }
@@ -73,6 +75,16 @@ pub(in crate::real) async fn keep_name_requests_fresh(
     let file = poll.requests.clone();
     while live() {
         let _ = file.prune(now());
+        // A name given up without a known outcome: the network is asked of that name. The
+        // interface is drawn again only when a line was closed.
+        if let Some(wallet) = chain.wallet(&wallet_id).await {
+            let (unclear, journal) = (&poll.unclear, &poll.journal);
+            if super::name_give_up::settle_sent_give_ups(&chain, &wallet, unclear, journal, &file)
+                .await
+            {
+                refresh();
+            }
+        }
         // A link restored from a backup as «not written» is read first — there, it
         // is written; not there, its retry is offered. Never written from here (the architect).
         for (identity, label) in links_to_check(&file.load()) {
@@ -184,5 +196,26 @@ mod tests {
             assert_eq!((entry.spent, entry.moved), (0, 0));
             assert_eq!(entry.identity.as_deref(), Some("A"));
         }
+    }
+
+    /// A give-up still «in transit» is settled by the names poll, and the screen is redrawn only
+    /// when that closed a line. Mutant: the call or its `refresh()` taken out of the poll → red.
+    #[test]
+    fn the_name_poll_settles_give_ups_in_transit() {
+        let source = include_str!("name_contests.rs");
+        let head = ["pub(in crate::real) async fn ", "keep_name_requests_fresh"].concat();
+        let start = source.find(&head).expect("the poll");
+        let end = source[start..]
+            .find("\n#[cfg(test)]")
+            .expect("the poll's end");
+        let body: String = source[start..start + end].split_whitespace().collect();
+        let call = "ifsuper::name_give_up::settle_sent_give_ups(&chain,&wallet,unclear,journal,&file).await{";
+        let refresh = format!("{call}refresh();");
+        assert_eq!(body.matches(call).count(), 1, "the poll asks the network");
+        assert_eq!(
+            body.matches(&refresh).count(),
+            1,
+            "a closed line redraws the screen"
+        );
     }
 }

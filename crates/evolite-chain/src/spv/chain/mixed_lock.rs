@@ -422,6 +422,8 @@ impl Chain {
 mod tests {
     use super::super::addresses::tests::{open_on, store_paths};
     use super::*;
+    use dpp::identity::state_transition::asset_lock_proof::chain::ChainAssetLockProof;
+    use dpp::prelude::AssetLockProof;
     use key_wallet::dashcore::{PubkeyHash, TxOut, Txid};
 
     /// The funding address a test lock credits, and whether it is marked used.
@@ -491,7 +493,7 @@ mod tests {
             .take_credit_address(&wallet, &keys, purpose)
             .await
             .unwrap();
-        register_to(&wallet, 30, taken.script_pubkey(), purpose).await;
+        register_to(&wallet, 30, taken.script_pubkey(), purpose, None).await;
         drop(wallet);
         chain.stop().await;
 
@@ -543,15 +545,23 @@ mod tests {
             )),
         )
         .script_pubkey();
-        register_to(wallet, n, script, MixedLockFor::Identity { slot: 0 }).await
+        register_to(wallet, n, script, MixedLockFor::Identity { slot: 0 }, None).await
     }
 
-    /// The same, crediting `script` for `purpose`.
+    fn chain_proof(out_point: OutPoint) -> AssetLockProof {
+        AssetLockProof::Chain(ChainAssetLockProof {
+            core_chain_locked_height: 4201,
+            out_point,
+        })
+    }
+
+    /// The same, optionally persisting a proof for a specified credit output.
     async fn register_to(
         wallet: &PlatformWallet,
         n: u8,
         script: key_wallet::dashcore::ScriptBuf,
         purpose: MixedLockFor,
+        proof_index: Option<u32>,
     ) -> OutPoint {
         let coins: Vec<Utxo> = (n..n + 3).map(fake_coin).collect();
         let (tx, _, _) = crate::mixed_lock::lock_builder(&coins, script.clone())
@@ -568,12 +578,154 @@ mod tests {
                 purpose.funding_type(),
                 purpose.identity_index(),
                 out_point,
-                None,
+                proof_index.map(|index| chain_proof(OutPoint::new(out_point.txid, index))),
             )
         })
         .await
         .unwrap();
         out_point
+    }
+
+    /// Store output 0 with a proof for output 1, then reload it through the real store.
+    async fn reopened_foreign_proof(
+        name: &str,
+        purpose: MixedLockFor,
+    ) -> (Chain, Arc<PlatformWallet>, OutPoint, key_wallet::Wallet) {
+        let paths = store_paths(name, true);
+        let (chain, wallet, keys) = open_on(&paths).await;
+        let id = wallet.wallet_id();
+        let address = chain
+            .take_credit_address(&wallet, &keys, purpose)
+            .await
+            .unwrap();
+        let saved = register_to(&wallet, 10, address.script_pubkey(), purpose, Some(1)).await;
+        drop(wallet);
+        chain.stop().await;
+        let again = Chain::default();
+        again.open_store_only(&paths).await.unwrap();
+        let loaded = again.wallet(&id).await.expect("the original wallet");
+        assert_foreign_proof(&loaded, saved).await;
+        (again, loaded, saved, keys)
+    }
+
+    async fn assert_foreign_proof(wallet: &PlatformWallet, saved: OutPoint) {
+        let locks = wallet.asset_locks().list_tracked_locks().await;
+        assert_eq!(locks.len(), 1);
+        assert_eq!(locks[0].out_point, saved);
+        assert_eq!(locks[0].status, AssetLockStatus::ChainLocked);
+        assert_eq!(
+            locks[0].proof,
+            Some(chain_proof(OutPoint::new(saved.txid, 1)))
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn registration_rejects_a_foreign_proof_before_key_derivation() {
+        let (chain, wallet, saved, _) = reopened_foreign_proof(
+            "foreign-registration-proof",
+            MixedLockFor::Identity { slot: 0 },
+        )
+        .await;
+        let lock = chain.unfinished(&wallet).await.unwrap();
+        assert_eq!(lock.out_point, saved);
+        // The restored wallet has no private keys. Even without the guard, derivation
+        // fails locally before registration can be submitted to Platform.
+        let restored = wallet
+            .wallet_manager()
+            .read()
+            .await
+            .get_wallet(&wallet.wallet_id())
+            .unwrap()
+            .clone();
+        let no_keys = identity::new_identity_keys(&restored, lock.identity_index)
+            .err()
+            .expect("the restored wallet cannot derive registration keys");
+        let result = chain
+            .create_identity_from_lock(
+                &wallet,
+                &restored,
+                lock.identity_index,
+                None,
+                lock.out_point,
+                0,
+            )
+            .await;
+        assert_eq!(
+            result,
+            Err("Asset lock proof does not match the credit output".into())
+        );
+        assert_foreign_proof(&wallet, saved).await;
+        // A matching proof must get past the guard to the local key check.
+        {
+            let mut manager = wallet.wallet_manager().write().await;
+            let info = manager.get_wallet_info_mut(&wallet.wallet_id()).unwrap();
+            info.tracked_asset_locks.get_mut(&saved).unwrap().proof = Some(chain_proof(saved));
+        }
+        assert_eq!(
+            chain
+                .create_identity_from_lock(&wallet, &restored, lock.identity_index, None, saved, 0)
+                .await,
+            Err(no_keys)
+        );
+        chain.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn recovery_rejects_proof_for_a_different_output() {
+        let (chain, wallet, saved, keys) =
+            reopened_foreign_proof("foreign-lock-proof", MixedLockFor::TopUp { slot: 0 }).await;
+        // A missing identity stops the SDK locally, before any network request.
+        // A matching or absent proof should reach that check.
+        let missing = Identifier::from([7; 32]);
+        assert_eq!(
+            chain.unfinished_top_up(&wallet).await.unwrap().out_point,
+            saved
+        );
+        assert_eq!(
+            chain
+                .top_up_from_lock(&wallet, &keys, &missing, saved)
+                .await,
+            Err("Asset lock proof does not match the credit output".into())
+        );
+        assert_foreign_proof(&wallet, saved).await;
+        for out_point in [
+            None,
+            Some(saved),
+            Some(OutPoint::new(Txid::from([9; 32]), 0)),
+        ] {
+            let proof = out_point.map(chain_proof);
+            let status = if proof.is_some() {
+                AssetLockStatus::ChainLocked
+            } else {
+                AssetLockStatus::Broadcast
+            };
+            {
+                let mut manager = wallet.wallet_manager().write().await;
+                let info = manager.get_wallet_info_mut(&wallet.wallet_id()).unwrap();
+                let lock = info.tracked_asset_locks.get_mut(&saved).unwrap();
+                lock.status = status.clone();
+                lock.proof = proof.clone();
+            }
+            assert_eq!(
+                chain.unfinished_top_up(&wallet).await.unwrap().out_point,
+                saved
+            );
+            let result = chain
+                .top_up_from_lock(&wallet, &keys, &missing, saved)
+                .await;
+            let expected = if out_point.is_none_or(|point| point == saved) {
+                platform_wallet::PlatformWalletError::IdentityNotFound(missing).to_string()
+            } else {
+                "Asset lock proof does not match the credit output".into()
+            };
+            assert_eq!(result, Err(expected));
+            let locks = wallet.asset_locks().list_tracked_locks().await;
+            assert_eq!(locks.len(), 1);
+            assert_eq!(locks[0].out_point, saved);
+            assert_eq!(locks[0].status, status);
+            assert_eq!(locks[0].proof, proof);
+        }
+        chain.stop().await;
     }
 
     /// Condition 4: a lock that definitely did not go is untracked, its removal persisted, so

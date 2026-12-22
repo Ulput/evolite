@@ -2,6 +2,31 @@
 
 use super::*;
 
+/// Local recovery refusal, distinct from a proof rejected by Platform.
+pub const ASSET_LOCK_PROOF_MISMATCH: &str = "Asset lock proof does not match the credit output";
+
+/// The SDK can reuse a persisted proof without checking which credit output it proves.
+/// A lock without a proof can still wait for one in the normal recovery flow.
+async fn check_recovery_proof(
+    wallet: &PlatformWallet,
+    funding: &AssetLockFunding,
+) -> Result<(), String> {
+    let AssetLockFunding::FromExistingAssetLock { out_point, .. } = funding else {
+        return Ok(());
+    };
+    let manager = wallet.wallet_manager().read().await;
+    if let Some(lock) = manager
+        .get_wallet_info(&wallet.wallet_id())
+        .and_then(|info| info.tracked_asset_locks.get(out_point))
+        && let Some(proof) = &lock.proof
+        && proof.out_point() != Some(*out_point)
+    {
+        crate::diag::platform_failed("asset_lock_recovery", "ProofOutpointMismatch");
+        return Err(ASSET_LOCK_PROOF_MISMATCH.into());
+    }
+    Ok(())
+}
+
 /// The identity slot each open wallet works with, as chosen on the Identity screen.
 /// Kept for the process (not in a file yet): many places pick "the identity" knowing only the
 /// wallet, and they all read it here.
@@ -976,6 +1001,7 @@ impl Chain {
         let mut funding = funding;
         let mut fee_increase: u16 = 0;
         let error = loop {
+            check_recovery_proof(wallet, &funding).await?;
             let settings = (fee_increase > 0).then(|| PutSettings {
                 user_fee_increase: Some(fee_increase),
                 ..Default::default()
@@ -1069,6 +1095,7 @@ impl Chain {
                 .register_identity(self, wallet, keys, index, funding)
                 .await;
         }
+        check_recovery_proof(wallet, &funding).await?;
         let new_keys = identity::new_identity_keys(keys, index)?;
         let mut signer = crate::key_signer::KeySigner::default();
         signer.add_identity_public_keys(new_keys.iter().cloned());

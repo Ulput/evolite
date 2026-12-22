@@ -148,6 +148,7 @@ activity-apps	Activity
 activity-tokens	Activity
 identity	Identity
 identity-unfinished	Identity
+identity-empty-unfinished	Identity
 identity-created	Identity
 top-up-stopped	Identity
 top-up-awaiting	Identity
@@ -169,6 +170,16 @@ add-name-review	Identity
 add-name-sent	Identity
 add-name-fund-rose	Identity
 contest-lost-hidden	Identity
+give-up	Identity
+give-up-close	Identity
+give-up-confirm	Identity
+give-up-free	Identity
+give-up-reading	Identity
+give-up-read-failed	Identity
+give-up-top-up	Identity
+give-up-done	Identity
+give-up-unclear	Identity
+give-up-history	Activity
 contacts-legacy	Contacts
 contacts	Contacts
 contacts-private	Contacts
@@ -209,6 +220,7 @@ identity-keys-no-decryption	IdentityKeys
 contacts-no-decryption	Contacts
 identity-no-sign-in	Identity
 create-identity	CreateIdentity
+create-identity-unfinished	CreateIdentity
 creating	CreateIdentity
 create-identity-nameless	CreateIdentity
 create-identity-confirm	CreateIdentity
@@ -228,6 +240,7 @@ create-identity-pool-not-delivered	CreateIdentity
 shielded	Shielded
 shield	Shielded
 shield-core	Shielded
+shield-unfinished	Shielded
 shield-mixed	Shielded
 unshield	Shielded
 unshield-bad-amount	Shielded
@@ -351,6 +364,7 @@ wallet-unlock-wait	Welcome
 wallet-switch-wait	Overview
 coins-collateral	Send
 send-collateral	Send
+polls	Proposals
 budget	Budget
 budget-vote	Budget
 budget-unverified	Budget

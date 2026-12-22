@@ -163,18 +163,10 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
-fn short_id(id: &str) -> String {
-    let chars: Vec<char> = id.chars().collect();
-    if chars.len() <= 20 {
-        id.to_owned()
-    } else {
-        let head: String = chars[..8].iter().collect();
-        let tail: String = chars[chars.len() - 6..].iter().collect();
-        format!("{head}…{tail}")
-    }
-}
-
 fn amount_text(kind: MasternodeKind) -> &'static str {
+    if crate::format::display().hide {
+        return "•••• DASH";
+    }
     match kind {
         MasternodeKind::Regular => tr!("1 000 DASH"),
         MasternodeKind::Evonode => tr!("4 000 DASH"),
@@ -191,11 +183,19 @@ fn operator_reward_text(reward: u16) -> String {
     }
 }
 
-fn kind_amount(kind: MasternodeKind) -> &'static str {
+fn kind_amount(kind: MasternodeKind) -> String {
+    if crate::format::display().hide {
+        return format!(
+            "{} · {}",
+            crate::i18n::spoken(super::kind_label(kind)),
+            amount_text(kind)
+        );
+    }
     match kind {
         MasternodeKind::Regular => tr!("Masternode · 1 000 DASH"),
-        MasternodeKind::Evonode => tr!("Evonode · 4 000 DASH"),
+        MasternodeKind::Evonode => tr!("EvoNode · 4 000 DASH"),
     }
+    .to_owned()
 }
 
 fn service_address_error(text: &str) -> Option<&'static str> {
@@ -416,14 +416,40 @@ impl Registration {
         }
     }
 
+    fn request_preview(&mut self, terms: RegistrationTerms) -> Command {
+        let ask = self.ask();
+        self.preview_terms = Some(terms.clone());
+        self.preview_ask = Some(ask);
+        self.preview_error = None;
+        Command::PreviewRegistration { ask, terms }
+    }
+
+    // Before a ticket arrives, dropping the ask is enough. A late answer must
+    // never cancel a newer plan or change the password pause.
+    fn abandon_preview_request(&mut self) {
+        self.preview_ask = None;
+        self.preview_terms = None;
+        self.preview_error = None;
+    }
+
+    fn back_to_keys(&mut self, ctx: &egui::Context) {
+        self.hide_secret(ctx);
+        self.abandon_preview_request();
+        self.step = Some(Step::Keys);
+    }
+
+    fn service_address_changed(&mut self) {
+        self.abandon_preview_request();
+        self.address_error = None;
+    }
+
     fn cancel_preview(&mut self, cx: &mut Ctx) {
         if let Some(preview) = self.preview.take() {
             cx.send(Command::CancelRegistrationPreview {
                 ticket: preview.ticket,
             });
         }
-        self.preview_terms = None;
-        self.preview_error = None;
+        self.abandon_preview_request();
         self.review_password.forget();
         self.submit_error = None;
     }
@@ -463,13 +489,17 @@ impl Registration {
             Ok(preview) => {
                 self.preview = Some(preview.clone());
                 self.preview_error = None;
-                self.review_password.forget();
+                // A refreshed preview must not clear the failed attempt or its pause.
+                if self.step != Some(Step::Review) {
+                    self.review_password.forget();
+                    self.submit_error = None;
+                }
                 self.resending = false;
-                self.submit_error = None;
                 self.step = Some(Step::Review);
             }
             Err(error) => {
                 self.preview_error = Some(error.clone());
+                self.step = Some(Step::Service);
             }
         }
     }
@@ -575,6 +605,13 @@ impl Registration {
             Err(error) => {
                 if !self.review_password.on_error(error) {
                     self.submit_error = Some(error.clone());
+                }
+                if !self.resending {
+                    self.preview = None;
+                    if let Some(terms) = self.preview_terms.take() {
+                        let command = self.request_preview(terms);
+                        self.outbox.push(command);
+                    }
                 }
             }
         }
@@ -899,6 +936,7 @@ impl Registration {
                 Part::Summary => false,
             });
         if closed {
+            self.cancel_preview(cx);
             let wipe = self.leave();
             self.wipe_requested = wipe;
             if self.wipe_requested {
@@ -943,7 +981,7 @@ impl Registration {
                         tr!("Node for the Dash and Platform network"),
                     ),
                 ] {
-                    if choice_row(ui, a, "masternode", label, detail, Some(kind == choice))
+                    if choice_row(ui, a, "masternode", &label, detail, Some(kind == choice))
                         .clicked()
                     {
                         self.kind = Some(choice);
@@ -956,7 +994,7 @@ impl Registration {
             Step::TransferPending => self.transfer_pending_page(ui, a),
             Step::TransferConfirmed => self.transfer_confirmed_page(ui, a),
             Step::Internal => {
-                line(ui, kind_amount(kind));
+                line(ui, &kind_amount(kind));
                 line(
                     ui,
                     tr!(
@@ -1095,7 +1133,7 @@ impl Registration {
         let line = |ui: &mut Ui, text: &str| {
             ui.add(para(text, 14.0, Weight::Regular, p.ink));
         };
-        line(ui, kind_amount(kind));
+        line(ui, &kind_amount(kind));
         let sync_done = cx.snap.sync.stage == SyncStage::Done;
         self.draft_failure(ui, a, cx);
         if self.selection_lost {
@@ -1175,7 +1213,7 @@ impl Registration {
         let line = |ui: &mut Ui, text: &str| {
             ui.add(para(text, 14.0, Weight::Regular, p.ink));
         };
-        line(ui, kind_amount(kind));
+        line(ui, &kind_amount(kind));
         line(
             ui,
             &format!(
@@ -1354,7 +1392,8 @@ impl Registration {
             Some(!self.separate),
         )
         .clicked();
-        if self_clicked {
+        if self_clicked && self.separate {
+            self.abandon_preview_request();
             self.separate = false;
             self.operator_error = None;
         }
@@ -1367,7 +1406,8 @@ impl Registration {
             Some(self.separate),
         )
         .clicked();
-        if sep_clicked {
+        if sep_clicked && !self.separate {
+            self.abandon_preview_request();
             self.separate = true;
             if self.bls.hide() {
                 crate::clipboard::wipe_secret_now(ui.ctx());
@@ -1388,7 +1428,7 @@ impl Registration {
         )
         .changed()
         {
-            self.address_error = None;
+            self.service_address_changed();
         }
         if let Some(error) = self.address_error {
             ui.add(danger_para(&p, error, 12.0));
@@ -1410,6 +1450,7 @@ impl Registration {
             )
             .changed();
             if changed {
+                self.abandon_preview_request();
                 self.operator_error = None;
                 let trimmed = self.operator_key.trim();
                 if hex_of_len(trimmed, 64) {
@@ -1461,6 +1502,7 @@ impl Registration {
                     let _ = rect;
                     ui.add(para("••••••••••••", 14.0, Weight::Medium, p.muted));
                     if button(ui, a, tr!("Show secret"), ButtonKind::Secondary, None).clicked() {
+                        self.abandon_preview_request();
                         self.bls.ask_password();
                     }
                 });
@@ -1542,7 +1584,7 @@ impl Registration {
         ui.horizontal(|ui| {
             ui.add(para(title, 13.0, Weight::SemiBold, p.ink));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if text_action(ui, a, "edit", tr!("Edit")).clicked() {
+                if self.submit_ask.is_none() && text_action(ui, a, "edit", tr!("Edit")).clicked() {
                     *go_edit = Some(edit);
                 }
             });
@@ -1568,7 +1610,7 @@ impl Registration {
                 ui,
                 &p,
                 tr!("Type"),
-                kind_amount(self.kind.or(self.pending_kind).unwrap_or(kind)),
+                &kind_amount(self.kind.or(self.pending_kind).unwrap_or(kind)),
                 mono(13.0, Weight::Medium),
             );
             if let Some(service) = self.pending_service.clone() {
@@ -1596,11 +1638,23 @@ impl Registration {
                 ui,
                 &p,
                 tr!("Type"),
-                kind_amount(preview.kind),
+                &kind_amount(preview.kind),
                 mono(13.0, Weight::Medium),
             );
             ui.add_space(6.0);
             self.summary_section(ui, a, tr!("Collateral"), Step::Collateral, &mut go_edit);
+            let method = match preview.method {
+                RegistrationCollateralMethod::Existing => tr!("Confirmed collateral"),
+                RegistrationCollateralMethod::Transfer => tr!("Transfer to my address"),
+                RegistrationCollateralMethod::Internal => tr!("Collateral at registration"),
+            };
+            kv_row_fit(
+                ui,
+                &p,
+                tr!("Collateral method"),
+                method,
+                mono(13.0, Weight::Medium),
+            );
             match preview.collateral_outpoint.clone() {
                 Some(outpoint) => {
                     kv_row_fit(
@@ -1611,12 +1665,20 @@ impl Registration {
                         mono(13.0, Weight::Medium),
                     );
                 }
-                None => {
+                None if preview.method == RegistrationCollateralMethod::Internal => {
                     ui.add(para(
                         tr!("The collateral is included in the registration transaction."),
                         13.0,
                         Weight::Regular,
                         p.ink,
+                    ));
+                }
+                None => {
+                    ui.add(para(
+                        tr!("Waiting for collateral confirmation"),
+                        13.0,
+                        Weight::Regular,
+                        p.muted,
                     ));
                 }
             }
@@ -1655,28 +1717,18 @@ impl Registration {
             ui.add_space(6.0);
             self.summary_section(ui, a, tr!("Operator key"), Step::Service, &mut go_edit);
             let separate = self.separate || preview.operator != self.draft_operator();
-            if separate {
-                kv_row_fit(
-                    ui,
-                    &p,
-                    tr!("Separate operator"),
-                    &short_id(&preview.operator),
-                    mono(13.0, Weight::Medium),
-                );
+            let source = if separate {
+                tr!("Separate operator")
             } else {
-                kv_row_fit(
-                    ui,
-                    &p,
-                    tr!("Own server"),
-                    tr!("Operator secret (BLS) · hidden"),
-                    mono(13.0, Weight::Medium),
-                );
-            }
+                tr!("Own server")
+            };
+            ui.add(para(source, 13.0, Weight::Regular, p.muted));
+            id_block(ui, a, tr!("Operator public key (BLS)"), &preview.operator);
             kv_row_fit(
                 ui,
                 &p,
                 tr!("Operator reward"),
-                &operator_reward_text(preview.operator_reward),
+                &crate::text::hidden_or(operator_reward_text(preview.operator_reward)),
                 mono(13.0, Weight::Medium),
             );
             ui.add_space(6.0);
@@ -1702,7 +1754,7 @@ impl Registration {
                 ui,
                 &p,
                 tr!("Network fee"),
-                tr!("The network calculates it at sending time"),
+                &crate::format::balance(preview.fee_duffs),
                 mono(13.0, Weight::Medium),
             );
         } else {
@@ -1783,7 +1835,7 @@ impl Registration {
                 )
             } else {
                 tr!(
-                    "The registration transaction has been sent. This is not yet confirmation: the evoNode will appear in the list only after the network confirms it."
+                    "The registration transaction has been sent. This is not yet confirmation: the EvoNode will appear in the list only after the network confirms it."
                 )
             },
         );
@@ -1838,7 +1890,7 @@ impl Registration {
                 )
             } else {
                 tr!(
-                    "An evoNode will appear in the list after the network confirms it. Open the row to check the status."
+                    "An EvoNode will appear in the list after the network confirms it. Open the row to check the status."
                 )
             },
         );
@@ -1924,7 +1976,7 @@ impl Registration {
             if kind == MasternodeKind::Regular {
                 tr!("A masternode is confirmed by the network. Registration is complete.")
             } else {
-                tr!("An evoNode is confirmed by the network. Registration is complete.")
+                tr!("An EvoNode is confirmed by the network. Registration is complete.")
             },
         );
         self.pending_id_row(ui, a);
@@ -2014,14 +2066,19 @@ impl Registration {
                     &mut self.cut,
                     now.timestamp(),
                 );
-                password_block(
-                    ui,
-                    a,
-                    "registration-review-password",
-                    &mut self.review_password,
-                    &gate,
-                    tr!("Wrong password. The summary is kept — enter the password again."),
-                    now,
+                ui.add_enabled_ui(
+                    self.preview_ask.is_none() && self.submit_ask.is_none(),
+                    |ui| {
+                        password_block(
+                            ui,
+                            a,
+                            "registration-review-password",
+                            &mut self.review_password,
+                            &gate,
+                            tr!("Wrong password. The summary is kept — enter the password again."),
+                            now,
+                        );
+                    },
                 );
                 review_gate = Some(gate);
             }
@@ -2213,9 +2270,8 @@ impl Registration {
                 }
                 r6::Phase::Hidden | r6::Phase::Shown => {
                     if button(ui, a, tr!("Back"), ButtonKind::Secondary, None).clicked() {
-                        self.hide_secret(ui.ctx());
-                        self.preview_error = None;
-                        self.step = Some(Step::Keys);
+                        self.back_to_keys(ui.ctx());
+                        return;
                     }
                     let ready = self.draft.is_some() && self.preview_ask.is_none();
                     if button_enabled(ui, a, tr!("Continue"), ButtonKind::Primary, None, ready)
@@ -2247,11 +2303,7 @@ impl Registration {
                         if valid && let Some(terms) = self.build_terms() {
                             self.cancel_preview(cx);
                             self.hide_secret(ui.ctx());
-                            let ask = self.ask();
-                            self.preview_terms = Some(terms.clone());
-                            self.preview_ask = Some(ask);
-                            self.preview_error = None;
-                            cx.send(Command::PreviewRegistration { ask, terms });
+                            cx.send(self.request_preview(terms));
                         }
                     }
                 }
@@ -2286,6 +2338,7 @@ impl Registration {
                 {
                     let ask = self.ask();
                     let password = self.review_password.password.to_password();
+                    self.review_password.password.forget();
                     self.submit_ask = Some(ask);
                     self.submit_error = None;
                     if self.resending {
@@ -2757,15 +2810,8 @@ mod tests {
         assert_eq!(terms.payout_address, None);
     }
 
-    #[test]
-    fn submission_outcomes_move_the_wizard_and_keep_the_identifier() {
-        let mut state = Registration::default();
-        state.open();
-        state.kind = Some(MasternodeKind::Regular);
-        state.step = Some(Step::Review);
-        state.draft = Some(draft());
-        let ticket = [7u8; 16];
-        state.preview = Some(RegistrationPreview {
+    fn preview(ticket: [u8; 16]) -> RegistrationPreview {
+        RegistrationPreview {
             ticket,
             kind: MasternodeKind::Regular,
             method: RegistrationCollateralMethod::Internal,
@@ -2779,7 +2825,17 @@ mod tests {
             fee_duffs: 1,
             platform_node_id: None,
             platform_ports: None,
-        });
+        }
+    }
+
+    #[test]
+    fn submission_outcomes_move_the_wizard_and_keep_the_identifier() {
+        let mut state = Registration::default();
+        state.open();
+        state.kind = Some(MasternodeKind::Regular);
+        state.step = Some(Step::Review);
+        state.draft = Some(draft());
+        state.preview = Some(preview([7; 16]));
         let ask = state.ask();
         state.submit_ask = Some(ask);
         state.on_submitted(
@@ -2821,12 +2877,80 @@ mod tests {
         assert!(state.pending_id.is_none());
     }
 
-    #[test]
-    fn a_wrong_password_clears_the_field_and_keeps_the_summary() {
+    fn service_with_preview_request() -> (Registration, u64) {
         let mut state = Registration {
-            step: Some(Step::Review),
+            step: Some(Step::Service),
+            draft: Some(draft()),
+            kind: Some(MasternodeKind::Regular),
+            method: Some(RegistrationCollateralMethod::Internal),
+            service: preview([1; 16]).service,
             ..Registration::default()
         };
+        let terms = state.build_terms().unwrap();
+        let Command::PreviewRegistration { ask, .. } = state.request_preview(terms) else {
+            panic!("expected a preview request")
+        };
+        (state, ask)
+    }
+
+    #[test]
+    fn back_to_keys_discards_both_late_preview_outcomes() {
+        for result in [Ok(preview([1; 16])), Err(CoreError::NotSynced)] {
+            let (mut state, ask) = service_with_preview_request();
+            state.review_password.refused = Some(99);
+            state.back_to_keys(&egui::Context::default());
+            assert!(state.preview_ask.is_none());
+            assert!(state.preview_terms.is_none());
+            state.on_preview(ask, &result);
+            assert_eq!(state.step, Some(Step::Keys));
+            assert!(state.preview.is_none());
+            assert!(state.preview_error.is_none());
+            assert_eq!(state.review_password.refused, Some(99));
+            assert!(state.outbox.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_replaced_service_request_cannot_disturb_the_new_preview_or_ticket() {
+        let (mut state, first) = service_with_preview_request();
+        state.service = "203.0.113.8:19999".into();
+        state.service_address_changed();
+        assert!(state.preview_ask.is_none());
+        assert!(state.preview_terms.is_none());
+        let terms = state.build_terms().unwrap();
+        let Command::PreviewRegistration { ask, .. } = state.request_preview(terms.clone()) else {
+            panic!("expected a replacement preview")
+        };
+        assert_ne!(first, ask);
+        state.on_preview(first, &Ok(preview([1; 16])));
+        assert_eq!(state.step, Some(Step::Service));
+        assert_eq!(state.preview_ask, Some(ask));
+        assert!(state.preview.is_none());
+        let mut replacement = preview([2; 16]);
+        replacement.service.clone_from(&terms.service);
+        state.on_preview(ask, &Ok(replacement.clone()));
+        state.on_preview(first, &Err(CoreError::NotSynced));
+        state.on_preview(first, &Ok(preview([1; 16])));
+        assert_eq!(state.step, Some(Step::Review));
+        assert_eq!(state.preview_terms, Some(terms));
+        assert_eq!(state.preview, Some(replacement));
+        assert!(state.preview_error.is_none());
+        assert!(state.outbox.is_empty());
+    }
+
+    #[test]
+    fn a_wrong_password_refreshes_the_ticket_without_losing_the_draft_or_pause() {
+        let mut state = Registration {
+            step: Some(Step::Review),
+            draft: Some(draft()),
+            kind: Some(MasternodeKind::Regular),
+            method: Some(RegistrationCollateralMethod::Internal),
+            service: preview([1; 16]).service,
+            preview: Some(preview([1; 16])),
+            ..Registration::default()
+        };
+        let terms = state.build_terms().unwrap();
+        state.preview_terms = Some(terms.clone());
         state.review_password.password = crate::secret::Secret::new("wrong".into());
         let ask = state.ask();
         state.submit_ask = Some(ask);
@@ -2834,6 +2958,21 @@ mod tests {
         assert_eq!(state.step, Some(Step::Review));
         assert!(state.review_password.wrong);
         assert!(state.review_password.password.is_empty());
+        assert!(state.preview.is_none());
+        assert_eq!(state.draft, Some(draft()));
+        let refresh = state.preview_ask.unwrap();
+        assert_ne!(refresh, ask);
+        assert!(matches!(state.outbox.as_slice(),
+            [Command::PreviewRegistration { ask, terms: retry }] if *ask == refresh && retry == &terms
+        ));
+        state.on_preview(ask, &Ok(preview([1; 16])));
+        assert!(state.preview.is_none());
+        state.on_preview(refresh, &Ok(preview([2; 16])));
+        assert!(state.review_password.wrong);
+        assert_eq!(state.preview, Some(preview([2; 16])));
+        state.on_preview(ask, &Err(CoreError::NotSynced));
+        assert_eq!(state.preview, Some(preview([2; 16])));
+        state.outbox.clear();
         let ask = state.ask();
         state.submit_ask = Some(ask);
         state.review_password.password = crate::secret::Secret::new("right".into());
@@ -2841,6 +2980,38 @@ mod tests {
         assert!(!state.review_password.wrong);
         assert_eq!(state.review_password.refused, Some(99));
         assert!(state.review_password.password.is_empty());
+        assert!(state.preview.is_none());
+        let next_refresh = state.preview_ask.unwrap();
+        state.on_preview(refresh, &Err(CoreError::NotSynced));
+        assert_eq!(state.preview_ask, Some(next_refresh));
+        assert_eq!(state.step, Some(Step::Review));
+        assert_eq!(state.review_password.refused, Some(99));
+        state.on_preview(next_refresh, &Ok(preview([3; 16])));
+        assert_eq!(state.review_password.refused, Some(99));
+        assert_eq!(state.preview, Some(preview([3; 16])));
+    }
+
+    #[test]
+    fn refresh_failure_allows_editing_and_resend_never_requests_a_new_plan() {
+        let mut state = Registration {
+            step: Some(Step::Review),
+            preview_ask: Some(1),
+            service: preview([1; 16]).service,
+            ..Registration::default()
+        };
+        state.on_preview(1, &Err(CoreError::NotSynced));
+        assert_eq!(state.step, Some(Step::Service));
+        assert_eq!(state.preview_error, Some(CoreError::NotSynced));
+        assert_eq!(state.service, "203.0.113.7:19999");
+        state.step = Some(Step::Review);
+        state.resending = true;
+        state.submit_ask = Some(2);
+        state.pending_id = Some("aa".repeat(32));
+        state.on_submitted(2, &Err(CoreError::WrongPassword));
+        assert!(state.outbox.is_empty());
+        assert!(state.review_password.wrong);
+        assert!(state.resending);
+        assert_eq!(state.pending_id, Some("aa".repeat(32)));
     }
 
     #[test]

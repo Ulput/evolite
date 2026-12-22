@@ -18,6 +18,8 @@ mod notice;
 mod page;
 mod para;
 mod progress;
+mod radio_card;
+mod row_menu;
 mod rows;
 mod short;
 
@@ -36,6 +38,8 @@ pub use notice::*;
 pub use page::*;
 pub use para::*;
 pub use progress::*;
+pub use radio_card::*;
+pub use row_menu::*;
 pub use rows::*;
 pub use short::*;
 

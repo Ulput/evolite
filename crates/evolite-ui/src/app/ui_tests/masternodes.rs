@@ -99,9 +99,9 @@ fn the_cards_say_what_is_known_and_a_dash_for_the_rest() {
     let (_turn, kit) = at("masternodes", "en", egui::vec2(1280.0, 900.0));
     assert_eq!(kit.state().screen, Screen::Masternodes);
     assert!(has_words(&kit, intro(&kit)));
-    assert!(has_words(&kit, "Evonode"));
+    assert!(has_words(&kit, "EvoNode"));
     assert_eq!(count(&kit, "Working"), 2, "two working");
-    assert_eq!(count(&kit, "PoSe banned"), 1);
+    assert_eq!(count(&kit, "Suspended (PoSe)"), 1);
     assert_eq!(
         count(&kit, "Payout address: "),
         2,
@@ -151,7 +151,11 @@ fn four_nodes_have_compact_status_rows_with_accessible_details() {
         (7, "Waiting for the list", "The registration is there;"),
         (8, "Revoked", "The operator revoked the node."),
         (9, "Out of the list", "It is no longer in the checked list:"),
-        (10, "List loading", "The masternode list is still loading"),
+        (
+            10,
+            "Status unknown",
+            "The status will appear after the network check.",
+        ),
     ] {
         let row = format!("203.0.113.{n}:19999, Masternode, {chip}");
         kit.get_by_role_and_label(Role::Button, &row).click();
@@ -412,7 +416,7 @@ fn the_reward_pilot_reviews_the_core_amount_and_delivers_the_demo_receipt() {
 }
 
 #[test]
-fn actions_use_the_selected_card_and_keep_keys_separate_from_payout() {
+fn actions_only_offer_usable_routes_and_restore_focus_on_escape() {
     let (_turn, mut kit) = at("masternodes", "en", egui::vec2(1024., 768.));
     let buttons = |node: &egui_kittest::kittest::AccessKitNode<'_>| {
         node.role() == Role::Button && node.label().as_deref() == Some("Actions")
@@ -424,8 +428,88 @@ fn actions_use_the_selected_card_and_keep_keys_separate_from_payout() {
     );
     kit.query_all_by(buttons).next().unwrap().click();
     kit.run_steps(4);
-    kit.get_by_role_and_label(Role::Button, "Change keys and payouts")
-        .click();
+    assert_change_unavailable(&kit);
+    kit.key_press(egui::Key::Escape);
+    kit.run_steps(4);
+    assert!(!has_words(&kit, "Change keys and payouts"));
+    assert!(
+        kit.query_all_by(buttons)
+            .next()
+            .unwrap()
+            .accesskit_node()
+            .is_focused()
+    );
+}
+
+#[test]
+fn closing_actions_by_toggle_or_outside_click_focuses_the_second_node() {
+    for toggle in [true, false] {
+        let (_turn, mut kit) = at("masternodes", "en", egui::vec2(1024., 768.));
+        let trigger = kit
+            .query_all_by_role_and_label(Role::Button, "Actions")
+            .nth(1)
+            .unwrap()
+            .rect()
+            .center();
+        click_at(&mut kit, trigger, 4);
+        assert!(has_words(&kit, "Service update or revoke"));
+        let outside = kit.ctx.content_rect().right_center() - egui::vec2(6., 0.);
+        click_at(&mut kit, if toggle { trigger } else { outside }, 4);
+        assert!(!has_words(&kit, "Service update or revoke"));
+        let mut actions = kit.query_all_by_role_and_label(Role::Button, "Actions");
+        assert!(!actions.next().unwrap().accesskit_node().is_focused());
+        assert!(actions.next().unwrap().accesskit_node().is_focused());
+    }
+}
+
+#[test]
+fn closing_a_missing_nodes_dialog_does_not_focus_its_replacement() {
+    let (_turn, mut kit) = at("masternode-update-explain", "en", egui::vec2(1024., 768.));
+    assert!(has_words(&kit, "From this wallet you can:"));
+    let replace = |app: &mut App| {
+        let wallet = app.snapshot.as_mut().unwrap().wallet.as_mut().unwrap();
+        let node = wallet
+            .masternodes
+            .iter_mut()
+            .find(|node| node.status == evolite_api::MasternodeStatus::PoseBanned)
+            .unwrap();
+        node.pro_tx = "fe".repeat(32);
+    };
+    show_edited(
+        &mut kit,
+        4,
+        "the selected node disappeared",
+        replace,
+        |kit| has_words(kit, "Masternode check"),
+    );
+    kit.key_press(egui::Key::Escape);
+    draw_edited(&mut kit, 4, replace);
+    assert!(!has_words(&kit, "Masternode check"));
+    let actions = kit
+        .query_all_by_role_and_label(Role::Button, "Actions")
+        .map(|trigger| trigger.accesskit_node().is_focused())
+        .collect::<Vec<_>>();
+    assert_eq!(actions, [false, false]);
+}
+
+fn assert_change_unavailable(kit: &Kit) {
+    assert!(
+        kit.get_by_role_and_label(Role::Button, "Change keys and payouts")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(has_words(
+        kit,
+        "Changing keys and payout address is not available yet."
+    ));
+    assert!(!has_words(kit, "Keys and payouts"));
+    assert!(!has_words(kit, "New operator public key"));
+    assert!(!has_words(kit, "New payout address"));
+}
+
+#[test]
+fn read_only_preset_keeps_keys_separate_from_payout() {
+    let (_turn, mut kit) = at("masternode-update-keys", "en", egui::vec2(1024., 768.));
     wait_for(&mut kit, "the keys and payout card", |kit| {
         has_words(
             kit,
@@ -505,17 +589,7 @@ fn service_update_or_revoke_explains_the_owner_side_alternatives() {
     ));
     assert!(!has_words(&kit, "New IP address and port"));
     assert!(!has_words(&kit, "Reason for revocation"));
-    kit.get_by_role_and_label(Role::Button, "Change keys and payouts")
-        .click();
-    wait_for(&mut kit, "the keys and payout card", |kit| {
-        has_words(
-            kit,
-            "Changing keys and payout address is not available yet.",
-        )
-    });
-    assert!(has_words(&kit, "Operator key"));
-    assert!(has_words(&kit, "Voting address"));
-    assert!(has_words(&kit, "Payout address"));
+    assert_change_unavailable(&kit);
     kit.query_all_by_role_and_label(Role::Button, "Close")
         .last()
         .expect("keys card footer")
@@ -525,6 +599,55 @@ fn service_update_or_revoke_explains_the_owner_side_alternatives() {
         &kit,
         "Changing keys and payout address is not available yet."
     ));
+    let trigger = kit
+        .query_all_by_role_and_label(Role::Button, "Actions")
+        .nth(1)
+        .unwrap();
+    assert!(trigger.accesskit_node().is_focused());
+}
+
+#[test]
+fn long_server_explanation_scrolls_to_the_last_line_in_both_themes() {
+    for theme in ["dark", "light"] {
+        let (_turn, mut kit) = demo_app_with_args(
+            "masternode-update-explain",
+            "ru",
+            &["--network", "testnet", "--theme", theme],
+        );
+        kit.set_size(egui::vec2(800., 440.));
+        let last = crate::i18n::spoken("End the masternode: spend or move its collateral.");
+        wait_for(&mut kit, "the owner alternatives", |kit| {
+            has_words(kit, &last)
+        });
+        kit.run_steps(6);
+        let seen = |kit: &Kit| crate::components::dialog_seen(&kit.ctx).unwrap();
+        let top = seen(&kit);
+        let view = top.scrolled.expect("long explanation must scroll");
+        assert_eq!(top.fade.expect("more below").bottom(), view.bottom());
+        assert!(super::dialog_scroll::kept(&kit).is_empty());
+        kit.hover_at(view.center());
+        for _ in 0..10 {
+            kit.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0., -200.),
+                phase: egui::TouchPhase::Move,
+                modifiers: Default::default(),
+            });
+            kit.run_steps(4);
+            if seen(&kit).fade.is_none() {
+                break;
+            }
+        }
+        let end = seen(&kit);
+        assert!(end.offset > 0. && end.fade.is_none());
+        assert_eq!(end.footer, top.footer);
+        assert!(
+            dialog_say_rects(&kit, &last)
+                .iter()
+                .any(|r| view.expand(1.).contains_rect(*r)),
+            "{theme}"
+        );
+    }
 }
 
 #[test]
@@ -597,6 +720,11 @@ fn active_regular_node_offers_keys_and_the_explanation_only() {
         .click();
     kit.run_steps(4);
     assert!(!has_words(&kit, "From this wallet you can:"));
+    let trigger = kit
+        .query_all_by_role_and_label(Role::Button, "Actions")
+        .next()
+        .expect("the regular node's action button");
+    assert!(trigger.accesskit_node().is_focused());
 }
 
 #[test]
@@ -628,14 +756,12 @@ fn rewards_and_node_updates_are_independent_dialogs() {
         .unwrap()
         .click();
     kit.run_steps(4);
-    kit.get_by_role_and_label(Role::Button, "Change keys and payouts")
+    assert_change_unavailable(&kit);
+    kit.get_by_role_and_label(Role::Button, "Service update or revoke")
         .click();
-    wait_for(&mut kit, "the fresh keys and payout card", |kit| {
-        has_words(
-            kit,
-            "Changing keys and payout address is not available yet.",
-        )
-    });
+    kit.run_steps(4);
+    assert!(has_words(&kit, "From this wallet you can:"));
+    assert_change_unavailable(&kit);
     assert!(!has_words(&kit, "Receiving address in Dash Core"));
 }
 

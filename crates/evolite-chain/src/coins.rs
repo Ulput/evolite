@@ -109,8 +109,8 @@ pub fn within_apart(
     }
 }
 
-/// Whether a signed payment's inputs are what the person chose (R-6, АРХ-2): each one of the
-/// set, and with `all` («Max»: every chosen coin) the whole set.
+/// A signed payment may use only chosen outpoints, each at most once (R-6, АРХ-2).
+/// With `all` («Max») it must use every chosen outpoint.
 pub fn inputs_kept<'a>(
     inputs: impl IntoIterator<Item = &'a OutPoint>,
     chosen: &[String],
@@ -120,10 +120,9 @@ pub fn inputs_kept<'a>(
     let mut used = HashSet::new();
     for input in inputs {
         let text = outpoint_text(input);
-        if !chosen.contains(text.as_str()) {
+        if !chosen.contains(text.as_str()) || !used.insert(text) {
             return false;
         }
-        used.insert(text);
     }
     !all || used.len() == chosen.len()
 }
@@ -248,6 +247,25 @@ mod tests {
             &chosen,
             false
         ));
+    }
+
+    #[test]
+    fn signed_inputs_cannot_repeat_a_chosen_outpoint() {
+        let a = coin(1, 10, true).outpoint;
+        let b = OutPoint::new(a.txid, a.vout + 1);
+        let outside = coin(2, 20, true).outpoint;
+        let chosen = [outpoint_text(&a), outpoint_text(&b)];
+        for all in [false, true] {
+            assert!(inputs_kept(&[a], &chosen[..1], all));
+            assert!(!inputs_kept(&[a, a], &chosen[..1], all));
+            assert!(!inputs_kept(&[outside], &chosen[..1], all));
+            assert_eq!(inputs_kept(&[a], &chosen, all), !all);
+            assert!(inputs_kept(&[a, b], &chosen, all));
+            assert!(!inputs_kept(&[a, a], &chosen, all));
+            assert!(!inputs_kept(&[a, b, a], &chosen, all));
+            assert!(!inputs_kept(&[a, outside], &chosen, all));
+            assert!(!inputs_kept(&[a, b, outside], &chosen, all));
+        }
     }
 
     #[test]

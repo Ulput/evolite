@@ -94,6 +94,8 @@ pub fn outgoing(op: &Spend, fees: &Fees) -> Option<Duffs> {
         Spend::ResumeTopUp
         | Spend::ResumeFundAddress
         | Spend::ResumeIdentity
+        | Spend::CreateProposal { .. }
+        | Spend::ProposalVote { .. }
         | Spend::SetNameLink { .. }
         | Spend::AddContact { .. }
         | Spend::AcceptContact { .. }
@@ -105,7 +107,8 @@ pub fn outgoing(op: &Spend, fees: &Fees) -> Option<Duffs> {
         | Spend::ClaimToken { .. }
         | Spend::UpdateKeys { .. }
         | Spend::IssuerAction { .. }
-        | Spend::ResendRequests { .. } => None,
+        | Spend::ResendRequests { .. }
+        | Spend::GiveUpName { .. } => None,
     }
 }
 

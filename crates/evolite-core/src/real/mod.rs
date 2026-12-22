@@ -138,6 +138,15 @@ fn refused_for_keys(event: &Event) -> bool {
 /// What only one kind of write knows (the coins' own refusal, a top-up's chain lock) its caller
 /// says first.
 pub(in crate::real) fn platform_failure(text: String) -> CoreError {
+    // Both identity registration and top-up stop locally. The forms add the full stop
+    // that completes the catalog's "{}: {}." template.
+    if text == chain::ASSET_LOCK_PROOF_MISMATCH {
+        return CoreError::NotAvailable(format!(
+            "{}: {}",
+            tr!("Asset lock on Core"),
+            tr!("could not check")
+        ));
+    }
     let lower = text.to_lowercase();
     if text == chain::NOT_READY {
         CoreError::NotSynced
@@ -752,6 +761,7 @@ struct Real {
     fund_resume_failed: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
     /// When the next pass is due; `None`: as soon as the identities are known.
     history_next: Option<std::time::Instant>,
+    proposal_pages: Arc<ops::proposals::ProposalPages>,
     /// The withdrawals on their way the journal of diag last heard of.
     withdrawals_said: usize,
     /// Addresses of contacts' keys already paid: never paid again, after a restart too.

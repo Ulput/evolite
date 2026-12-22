@@ -159,7 +159,10 @@ pub fn sidebar(
     #[allow(unused_mut)]
     let mut items: Vec<_> = NAV
         .into_iter()
-        .filter(|(screen, _, _)| super::shown_on(*screen, network))
+        .filter(|(screen, _, _)| {
+            super::feature_of(*screen)
+                .is_none_or(|f| evolite_api::features::active(f, network, snap.platform_protocol))
+        })
         .collect();
     // «Masternodes» after «Tokens», only for a wallet with masternodes.
     if super::masternodes::shown(snap) {

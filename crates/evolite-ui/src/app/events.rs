@@ -140,6 +140,9 @@ impl App {
                 self.masternode_updates
                     .on_read(*ask, pro_tx, result.as_ref());
             }
+            Event::Proposals { .. }
+            | Event::ProposalVotes { .. }
+            | Event::ProposalOutcome { .. } => self.proposals.event(event),
             Event::VoteOutcome { ask, node, outcome } => {
                 self.voting.on_vote_outcome(*ask, node, outcome);
             }
@@ -273,6 +276,9 @@ impl App {
                     self.notifier.show_contest(&note, identity, label);
                 }
             }
+            Event::GiveUpChoices { ask, label, result } => {
+                self.identity.on_give_up_choices(*ask, label, result);
+            }
             Event::NameChecked { label, result } => {
                 if *label == self.create_identity.asked {
                     self.create_identity.check = Some(result.clone());
@@ -395,6 +401,7 @@ impl App {
                     self.core.send(evolite_api::Command::RefreshContacts);
                 }
             }
+            DoneWhat::Proposal | DoneWhat::ProposalVote => self.proposals.done(what, ask, result),
             DoneWhat::AddressBook => self.send.on_book_done(result),
             DoneWhat::Profile => self.identity.on_profile_saved(ask, result),
             DoneWhat::Note => screens::activity::on_note_done(ctx, result),
@@ -625,5 +632,91 @@ mod shared_exit_events_tests {
             );
             assert!(app.shared_exit.cleared_for_test() && !file.exists());
         }
+    }
+}
+
+#[cfg(all(test, demo_core, feature = "dev-tools"))]
+mod send_events_tests {
+    use super::*;
+    use crate::app::ui_tests::{demo_app, wait_for};
+    use evolite_api::{Command, Password, SentPayment, VaultState};
+
+    // Start at the boundary between dispatch and delivery.
+    fn pending_success(app: &mut App) -> Event {
+        app.send.last_payment += 1;
+        app.send.waiting = 1;
+        app.send.sent_to = "old recipient".into();
+        Event::Sent {
+            id: app.send.last_payment,
+            result: Ok(SentPayment {
+                txid: "delayed payment".into(),
+                amount: 60_000_000,
+                fee: 1234,
+                relayed: true,
+            }),
+        }
+    }
+
+    #[test]
+    fn send_ignores_a_late_success_after_switching_wallets() {
+        let (_turn, mut kit) = demo_app("send", "en");
+        let ctx = kit.ctx.clone();
+        let app = kit.state_mut();
+        let snapshot = app.snapshot.as_ref().unwrap();
+        let other = snapshot
+            .wallets
+            .iter()
+            .find(|w| !w.open)
+            .unwrap()
+            .id
+            .clone();
+        let late = pending_success(app);
+        // The demo worker performs the switch before the old answer arrives.
+        app.core.send(Command::SwitchWallet {
+            id: other.clone(),
+            password: Some(Password::new("demo".into())),
+        });
+        wait_for(&mut kit, "second wallet open", |k| {
+            let snapshot = k.state().snapshot.as_ref().unwrap();
+            snapshot.vault == VaultState::Unlocked
+                && snapshot.wallets.iter().any(|w| w.open && w.id == other)
+        });
+        let app = kit.state_mut();
+        assert!(app.screen == Screen::Send && app.send.result.is_none());
+        app.send.note = "unrelated draft".into();
+        app.hand_over(&ctx, &late);
+        assert!(
+            app.send.result.is_none(),
+            "previous wallet's success reached Send"
+        );
+        assert_eq!((app.send.waiting, app.send.last_answered), (0, 0));
+        assert_eq!(app.send.note, "unrelated draft");
+        assert!(app.send.sent_to.is_empty() && !app.send.confirming);
+    }
+
+    #[test]
+    fn returning_from_add_wallet_still_accepts_the_same_wallets_reply() {
+        let (_turn, mut kit) = demo_app("send", "en");
+        let ctx = kit.ctx.clone();
+        let app = kit.state_mut();
+        let original = app.snapshot.clone().unwrap();
+        let late = pending_success(app);
+        // "Add wallet" has no open entry until the user returns or opens another one.
+        let mut adding = original.clone();
+        for wallet in &mut adding.wallets {
+            wallet.open = false;
+        }
+        adding.adding_wallet = true;
+        adding.vault = VaultState::NoWallet;
+        adding.wallet = None;
+        app.hand_over(&ctx, &Event::Snapshot(Box::new(adding)));
+        app.hand_over(&ctx, &Event::Snapshot(Box::new(original)));
+        assert_eq!(app.send.waiting, 1);
+        app.hand_over(&ctx, &late);
+        assert_eq!(app.send.waiting, 0);
+        assert_eq!(app.send.last_answered, app.send.last_payment);
+        assert!(
+            matches!(&app.send.result, Some(Ok(paid)) if paid.txid == "delayed payment" && paid.fee == 1234)
+        );
     }
 }

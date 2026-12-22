@@ -5,17 +5,6 @@
 
 use super::*;
 
-/// Whether the focus ring (`focus::FocusRing`) is drawn around `rect` in the last frame.
-fn ring_around(kit: &Kit, rect: egui::Rect) -> bool {
-    let ring = rect.expand(2.0);
-    kit.output().shapes.iter().any(|c| {
-        matches!(&c.shape, egui::Shape::Rect(r)
-            if r.stroke.width == 2.0
-                && (r.rect.min - ring.min).length() < 0.5
-                && (r.rect.max - ring.max).length() < 0.5)
-    })
-}
-
 /// Whether some label's words contain `part` (the demo core's answer to an action it cannot do).
 fn says_part(kit: &Kit, part: &str) -> bool {
     kit.query_all_by(|n| n.value().is_some_and(|v| v.contains(part)))

@@ -82,6 +82,10 @@ impl Chain {
     /// The locks that fund an address and are not seen taken: made here or recovered from the
     /// chain (see [`FundLock`]).
     pub async fn open_fund_locks(&self, wallet: &PlatformWallet) -> Vec<FundLock> {
+        #[cfg(feature = "test-support")]
+        if let Some(locks) = offline::with(self, |r| r.pending.clone().into_iter().collect()) {
+            return locks;
+        }
         wallet
             .asset_locks()
             .list_tracked_locks()
@@ -129,6 +133,10 @@ impl Chain {
         keys: &key_wallet::Wallet,
         lock: u64,
     ) -> Result<(key_wallet::dashcore::OutPoint, bool), String> {
+        #[cfg(feature = "test-support")]
+        if let Some(out_point) = offline::with(self, |r| r.lock(lock)) {
+            return Ok((out_point, true));
+        }
         // No new asset lock while this wallet's funding keys are unchecked.
         self.require_funding_keys(wallet).await?;
         let lock_signer = crate::identity::AssetLockSigner(keys.clone());
@@ -185,20 +193,29 @@ impl Chain {
         };
         let address_signer = super::addresses::address_signer(wallet, keys).await?;
         let lock_signer = crate::identity::AssetLockSigner(keys.clone());
-        let changes = wallet
-            .platform()
-            .fund_from_asset_lock(
-                funding,
-                ACCOUNT,
-                fund_outputs(to),
-                Vec::new(),
-                &address_signer,
-                &lock_signer,
-                None,
-                None,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
+        let changes = async {
+            #[cfg(feature = "test-support")]
+            if let Some(result) =
+                offline::with(self, |r| r.apply(wallet.wallet_id(), out_point, to))
+            {
+                return result;
+            }
+            wallet
+                .platform()
+                .fund_from_asset_lock(
+                    funding,
+                    ACCOUNT,
+                    fund_outputs(to),
+                    Vec::new(),
+                    &address_signer,
+                    &lock_signer,
+                    None,
+                    None,
+                )
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await?;
         let after = changes
             .addresses
             .iter()
@@ -213,6 +230,10 @@ impl Chain {
     async fn proved_balance(&self, to: PlatformAddress) -> Option<u64> {
         use dash_sdk::platform::FetchMany;
         use dash_sdk::query_types::{AddressInfo, AddressInfos};
+        #[cfg(feature = "test-support")]
+        if let Some(before) = offline::with(self, |r| r.before) {
+            return before;
+        }
         let sdk = self.sdk().await.ok()?;
         let proved: AddressInfos =
             AddressInfo::fetch_many(sdk.as_ref(), std::collections::BTreeSet::from([to]))
@@ -350,5 +371,104 @@ mod credited_tests {
         assert_eq!(credited(Some(0), Some(103_040_000)), Some(103_040_000));
         assert_eq!(credited(None, Some(1)), None);
         assert_eq!(credited(Some(1), None), None);
+    }
+}
+
+/// Asset-lock and proved Platform replies for the core's current-thread funding tests.
+#[cfg(feature = "test-support")]
+mod offline {
+    use super::*;
+    use key_wallet::dashcore::{OutPoint, Txid};
+    use platform_wallet::{PlatformAddressBalanceEntry, PlatformAddressChangeSet};
+    // The core installs replies before spawning the operation on a Tokio worker.
+    static FUND: std::sync::Mutex<Vec<Funding>> = std::sync::Mutex::new(Vec::new());
+
+    pub(super) struct Funding {
+        chain: std::sync::Weak<Chain>,
+        pub before: Option<u64>,
+        pub pending: Option<FundLock>,
+        replies: std::collections::VecDeque<Result<u64, String>>,
+        calls: Vec<(OutPoint, PlatformAddress)>,
+        locked: Option<u64>,
+    }
+
+    pub(super) fn with<T>(chain: &Chain, f: impl FnOnce(&mut Funding) -> T) -> Option<T> {
+        FUND.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter_mut()
+            .find(|r| std::ptr::eq(r.chain.as_ptr(), chain))
+            .map(f)
+    }
+    impl Chain {
+        pub fn fund_replies_for_test(
+            self: &Arc<Self>,
+            before: Option<u64>,
+            replies: Vec<Result<u64, String>>,
+        ) {
+            let chain = Arc::downgrade(self);
+            let mut fixtures = FUND.lock().unwrap_or_else(|e| e.into_inner());
+            fixtures.retain(|r| r.chain.strong_count() > 0 && !r.chain.ptr_eq(&chain));
+            fixtures.push(Funding {
+                chain,
+                before,
+                pending: None,
+                replies: replies.into(),
+                calls: vec![],
+                locked: None,
+            });
+        }
+        pub fn fund_calls_for_test(
+            &self,
+        ) -> Option<(Option<u64>, Vec<(OutPoint, PlatformAddress)>)> {
+            with(self, |r| (r.locked, r.calls.clone()))
+        }
+    }
+
+    impl Funding {
+        pub fn lock(&mut self, amount: u64) -> OutPoint {
+            assert!(
+                self.locked.replace(amount).is_none(),
+                "a resume cannot make a new lock"
+            );
+            let out_point = OutPoint::new(Txid::from_byte_array([53; 32]), 0);
+            self.pending = Some(FundLock {
+                out_point,
+                amount,
+                txid: out_point.txid.to_string(),
+                made_here: true,
+                instant: true,
+            });
+            out_point
+        }
+
+        pub fn apply(
+            &mut self,
+            wallet_id: WalletId,
+            point: OutPoint,
+            to: PlatformAddress,
+        ) -> Result<PlatformAddressChangeSet, String> {
+            assert_eq!(self.pending.as_ref().map(|l| l.out_point), Some(point));
+            self.calls.push((point, to));
+            let balance = self.replies.pop_front().expect("unexpected funding")?;
+            self.pending = None;
+            let PlatformAddress::P2pkh(bytes) = to else {
+                panic!("expected wallet address")
+            };
+            let entry = |address, balance| PlatformAddressBalanceEntry {
+                wallet_id,
+                account_index: ACCOUNT,
+                address_index: 0,
+                address: key_wallet::PlatformP2PKHAddress::new(address),
+                funds: dash_sdk::platform::address_sync::AddressFunds {
+                    nonce: 0,
+                    balance,
+                    as_of_height: 10,
+                },
+            };
+            Ok(PlatformAddressChangeSet {
+                addresses: vec![entry(bytes, 1), entry(bytes, balance), entry([17; 20], 99)],
+                ..Default::default()
+            })
+        }
     }
 }

@@ -668,6 +668,52 @@ fn a_new_form_keeps_the_payment_number() {
 }
 
 #[test]
+fn previous_wallet_replies_cannot_consume_a_new_payment() {
+    use crate::screen_state::{ScreenState, Why};
+
+    let mut form = two_out();
+    form.forget(Why::WalletSwitch);
+    assert_eq!((form.waiting, form.last_payment), (0, 2));
+    assert!(form.sent_to.is_empty());
+    form.replace(SendForm::paying(Source::Core, ADDRESS.into()));
+    form.amount = "0,3".into();
+    form.note = "new wallet".into();
+    form.take_for_signing(ADDRESS);
+    assert_eq!(form.last_payment, 3);
+    form.confirming = true;
+    form.signing = Some(std::time::Instant::now());
+    for (id, reply) in [(2, sent()), (1, Err(CoreError::WrongPassword))] {
+        form.on_sent(id, &reply);
+        assert_eq!((form.waiting, form.last_answered), (1, 0));
+        assert!(form.confirming && form.signing.is_some() && !form.password_wrong);
+        assert!(form.result.is_none() && !form.reveal_result);
+        assert_eq!(form.signed_note, "new wallet");
+    }
+    form.on_sent(3, &sent());
+    assert_eq!((form.waiting, form.last_answered), (0, 3));
+    assert_eq!(form.result, Some(sent()));
+    assert!(!form.confirming && form.signing.is_none());
+}
+
+#[test]
+fn same_wallet_reply_survives_lock_and_reopening_send() {
+    use crate::screen_state::{ScreenState, Why};
+
+    let mut form = SendForm::empty();
+    form.take_for_signing(ADDRESS);
+    let id = form.last_payment;
+    form.forget(Why::Lock);
+    form.replace(SendForm::paying(Source::Credits, "@next".into()));
+    form.note = "next draft".into();
+    assert_eq!(form.waiting, 1);
+    form.on_sent(id, &sent());
+    assert_eq!((form.waiting, form.last_answered), (0, id));
+    assert_eq!(form.result, Some(sent()));
+    assert_eq!(form.recipient, "@next");
+    assert_eq!(form.note, "next draft");
+}
+
+#[test]
 fn a_withdrawal_opens_from_credits_to_the_address() {
     let form = SendForm::paying(Source::Credits, "yTFDD75uEcLgEGN8QYPKKvVE69jqf6vMw2".into());
     assert_eq!(
