@@ -155,33 +155,7 @@ impl Scenario {
                     }
                 }
                 State::SharedMasternode { dissolved } => {
-                    snapshot.network = evolite_api::Network::Testnet;
-                    if let Some(wallet) = snapshot.wallet.as_mut() {
-                        let mut nodes = demo_masternodes(false, now);
-                        nodes.truncate(1);
-                        let node = &mut nodes[0];
-                        node.collateral = None;
-                        node.last_reward = evolite_api::LastReward::Unknown;
-                        if dissolved {
-                            node.status = evolite_api::MasternodeStatus::Dissolved;
-                        }
-                        node.share = Some(evolite_api::MasternodeShare {
-                            mine: 25_000_000_000,
-                            total: 100_000_000_000,
-                            index: 0,
-                            of: 3,
-                            early_until: Some(snapshot.sync.headers_height.saturating_add(1000)),
-                            penalty: 500_000_000,
-                            refund_address: node.payout.take(),
-                            reward_address: Some("yReward8RkT2vW6nX4mB9cJ3hL7sD5fG1a".into()),
-                            others: vec![
-                                "yPeer1W6nX4mB9cJ3hL7sD5fG1aZ8e4kT2".into(),
-                                "yPeer2W6nX4mB9cJ3hL7sD5fG1aZ8e4kT2".into(),
-                            ],
-                        });
-                        wallet.activity = share_history(node, now, snapshot.sync.headers_height);
-                        wallet.masternodes = nodes;
-                    }
+                    shared_masternode_state(snapshot, dissolved, now);
                 }
                 State::Masternodes { statuses } => {
                     if let Some(wallet) = snapshot.wallet.as_mut() {
@@ -189,31 +163,8 @@ impl Scenario {
                     }
                 }
                 State::Voting(fixture) => voting_state(snapshot, fixture),
-                State::MasternodeRewards => {
-                    if let Some(wallet) = snapshot.wallet.as_mut() {
-                        wallet.masternodes = demo_masternodes(false, now);
-                        if let Some(evonode) = wallet
-                            .masternodes
-                            .iter_mut()
-                            .find(|node| node.kind == evolite_api::MasternodeKind::Evonode)
-                        {
-                            evonode.payout = Some(REWARD_PAYOUT.into());
-                        }
-                        wallet.core_address = REWARD_RECIPIENT.into();
-                    }
-                }
-                State::MasternodeRewardsMissingKey => {
-                    if let Some(wallet) = snapshot.wallet.as_mut() {
-                        wallet.masternodes = demo_masternodes(false, now);
-                        if let Some(evonode) = wallet
-                            .masternodes
-                            .iter_mut()
-                            .find(|node| node.kind == evolite_api::MasternodeKind::Evonode)
-                        {
-                            evonode.payout = Some(REWARD_PAYOUT.into());
-                        }
-                        wallet.core_address = REWARD_RECIPIENT.into();
-                    }
+                State::MasternodeRewards | State::MasternodeRewardsMissingKey => {
+                    masternode_rewards_state(snapshot, now);
                 }
                 State::UnknownProfileFee => unknown_profile_fee_state(snapshot),
                 State::MixingDay(overview) => mixing_day_state(snapshot, overview, now),
@@ -1376,6 +1327,50 @@ pub(crate) fn demo_operator(node: &evolite_api::Masternode) -> Option<[u8; 48]> 
 }
 
 /// The wallet with the collateral coins: in its Core balance, its masternode listed.
+fn shared_masternode_state(snapshot: &mut Snapshot, dissolved: bool, now: i64) {
+    snapshot.network = evolite_api::Network::Testnet;
+    if let Some(wallet) = snapshot.wallet.as_mut() {
+        let mut nodes = demo_masternodes(false, now);
+        nodes.truncate(1);
+        let node = &mut nodes[0];
+        node.collateral = None;
+        node.last_reward = evolite_api::LastReward::Unknown;
+        if dissolved {
+            node.status = evolite_api::MasternodeStatus::Dissolved;
+        }
+        node.share = Some(evolite_api::MasternodeShare {
+            mine: 25_000_000_000,
+            total: 100_000_000_000,
+            index: 0,
+            of: 3,
+            early_until: Some(snapshot.sync.headers_height.saturating_add(1000)),
+            penalty: 500_000_000,
+            refund_address: node.payout.take(),
+            reward_address: Some("yReward8RkT2vW6nX4mB9cJ3hL7sD5fG1a".into()),
+            others: vec![
+                "yPeer1W6nX4mB9cJ3hL7sD5fG1aZ8e4kT2".into(),
+                "yPeer2W6nX4mB9cJ3hL7sD5fG1aZ8e4kT2".into(),
+            ],
+        });
+        wallet.activity = share_history(node, now, snapshot.sync.headers_height);
+        wallet.masternodes = nodes;
+    }
+}
+
+fn masternode_rewards_state(snapshot: &mut Snapshot, now: i64) {
+    if let Some(wallet) = snapshot.wallet.as_mut() {
+        wallet.masternodes = demo_masternodes(false, now);
+        if let Some(evonode) = wallet
+            .masternodes
+            .iter_mut()
+            .find(|node| node.kind == evolite_api::MasternodeKind::Evonode)
+        {
+            evonode.payout = Some(REWARD_PAYOUT.into());
+        }
+        wallet.core_address = REWARD_RECIPIENT.into();
+    }
+}
+
 fn collateral_wallet(w: &mut evolite_api::Wallet, now: i64) {
     if w.masternodes.is_empty() {
         let held: evolite_api::Duffs = collateral_coins(now).iter().map(|c| c.value).sum();
