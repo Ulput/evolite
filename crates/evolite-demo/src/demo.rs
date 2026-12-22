@@ -392,6 +392,86 @@ fn linked(mut detail: Option<Box<Detail>>, to: u64, payout: Option<u32>) -> Opti
     detail
 }
 
+const PAYOUT_AMOUNT: Duffs = 39_784_947;
+
+/// The same payout as in the static cards, either in a locked block or just InstantLocked.
+fn withdrawal_payout(at: Timestamp, block: Option<u32>) -> Activity {
+    let proof = if block.is_some() {
+        Proof::ChainLock
+    } else {
+        Proof::InstantLock
+    };
+    let address = "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f2c";
+    let amount = PAYOUT_AMOUNT;
+    let mut detail = core_detail(proof, block, &[], &[(address, amount)]);
+    if let (Some(d), Some(p)) = (detail.as_deref_mut(), platform_detail(None)) {
+        d.identity = p.identity;
+    }
+    let kind = ActivityKind::Received {
+        from: Some(tr!("withdrawal from Platform").into()),
+    };
+    let (layers, flow) = evolite_common::layers::of(&kind, Chain::Core);
+    Activity {
+        id: 19,
+        key: "demo:19".into(),
+        kind,
+        chain: Chain::Core,
+        at,
+        amount,
+        proof,
+        txid: Some("4b7f2e91c3a8d6054e1f7b29a6c3d8e0f5a2b19c7d3e6f40812ab5cd9e7f1036".into()),
+        block,
+        address: Some(address.into()),
+        detail: linked(detail, 12, None),
+        layers,
+        flow,
+        fee: None,
+        note: None,
+        rate: None,
+        tax_transfer: false,
+    }
+}
+
+/// Replay just the paid pair from History, starting after the credits left the identity.
+pub(super) fn queue_withdrawal(wallet: &mut Wallet, at: Timestamp) {
+    wallet.activity.retain(|line| line.id == 12);
+    if let [line] = wallet.activity.as_mut_slice()
+        && let ActivityKind::Withdrawal { status, .. } = &mut line.kind
+        && let Some(detail) = line.detail.as_mut()
+    {
+        line.at = at;
+        *status = Some(WithdrawalState::Queued);
+        detail.link = None;
+        detail.payout = None;
+        wallet.balances.core -= PAYOUT_AMOUNT;
+    }
+}
+
+/// Advance one pass per snapshot so a delayed worker never skips the middle state.
+pub(super) fn advance_withdrawal(wallet: &mut Wallet, at: Timestamp) -> Option<WithdrawalState> {
+    let line = wallet.activity.iter_mut().find(|line| line.id == 12)?;
+    let ActivityKind::Withdrawal { status, .. } = &mut line.kind else {
+        return None;
+    };
+    match *status {
+        Some(WithdrawalState::Queued) => {
+            *status = Some(WithdrawalState::Broadcasted);
+            *status
+        }
+        Some(WithdrawalState::Broadcasted) => {
+            let detail = line.detail.as_mut()?;
+            let payout = withdrawal_payout(at, None);
+            *status = Some(WithdrawalState::Complete);
+            detail.link = Some(payout.key.clone());
+            detail.payout = Some(Payout { block: None });
+            wallet.balances.core += payout.amount;
+            wallet.activity.insert(0, payout);
+            Some(WithdrawalState::Complete)
+        }
+        _ => None,
+    }
+}
+
 /// The example wallet from the Figma screens, with times relative to `t`.
 #[allow(
     clippy::too_many_lines,
@@ -741,39 +821,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     Proof::Proved,
                 )
             },
-            Activity {
-                txid: Some(
-                    "4b7f2e91c3a8d6054e1f7b29a6c3d8e0f5a2b19c7d3e6f40812ab5cd9e7f1036".into(),
-                ),
-                block: Some(1_283_802),
-                address: Some("yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f2c".into()),
-                detail: linked(
-                    {
-                        let mut d = core_detail(
-                            Proof::ChainLock,
-                            Some(1_283_802),
-                            &[],
-                            &[("yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f2c", 39_784_947)],
-                        );
-                        if let (Some(d), Some(p)) = (d.as_deref_mut(), platform_detail(None)) {
-                            d.identity = p.identity;
-                        }
-                        d
-                    },
-                    12,
-                    None,
-                ),
-                ..act(
-                    19,
-                    Received {
-                        from: Some(tr!("withdrawal from Platform").into()),
-                    },
-                    Chain::Core,
-                    6 * day - hour,
-                    39_784_947,
-                    Proof::ChainLock,
-                )
-            },
+            withdrawal_payout(t - 6 * day + hour, Some(1_283_802)),
             Activity {
                 txid: Some(
                     "e0c13b7a924f6d08a1b5c7e2d3f4968071a2b3c4d5e6f708192a3b4c5d6e7f80".into(),

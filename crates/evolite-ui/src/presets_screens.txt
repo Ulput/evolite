@@ -24,6 +24,7 @@ sync-platform-short	Overview
 sync-stale-30	Overview
 sync-stale-60	Overview
 activity	Activity
+activity-withdrawal	Activity
 activity-card	Activity
 activity-filters	Activity
 activity-filters-empty	Activity

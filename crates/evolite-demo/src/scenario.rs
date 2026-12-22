@@ -41,6 +41,7 @@ pub enum State {
     SetAside(evolite_api::LocalFile),
     LongTitle,
     LongNote,
+    Withdrawal,
     EmptyNetwork,
     LockCoins(bool),
     PoolUnread(bool),
@@ -220,6 +221,11 @@ impl Scenario {
                     }
                 }
 
+                State::Withdrawal => {
+                    if let Some(wallet) = snapshot.wallet.as_mut() {
+                        super::demo::queue_withdrawal(wallet, now);
+                    }
+                }
                 State::LongTitle => long_title_state(snapshot),
                 State::LongNote => {
                     if let Some(w) = snapshot.wallet.as_mut()

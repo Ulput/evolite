@@ -89,6 +89,7 @@ presets! {
     SyncStale30 "sync-stale-30", "Last sync 34 minutes ago" => Screen::Overview => { Stall::Stale(34) },
     SyncStale60 "sync-stale-60", "Last sync 125 minutes ago" => Screen::Overview => { Stall::Stale(125) },
     Activity "activity", "History list" => Screen::Activity,
+    ActivityWithdrawal "activity-withdrawal", "Credit withdrawal from queue to Core payout" => Screen::Activity => [State::Withdrawal],
     ActivityCard "activity-card", "Operation details" => Screen::Activity,
     ActivityFilters "activity-filters", "History filters" => Screen::Activity,
     ActivityFiltersEmpty "activity-filters-empty", "Filters with no matching operations" => Screen::Activity,

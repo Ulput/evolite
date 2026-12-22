@@ -182,10 +182,13 @@ pub fn example_wallet(t: Timestamp) -> Wallet {
     demo_wallet(t)
 }
 
+const WITHDRAWAL_STEP: Duration = Duration::from_secs(3);
+
 struct Mock {
     polls: proposals::Session,
     budget: budget_demo::Session,
     platform_finish: Option<Instant>,
+    withdrawal_due: Option<Instant>,
     scenario: scenario::Scenario,
     snapshot: Snapshot,
     closed_names: std::collections::BTreeSet<String>,
@@ -3935,6 +3938,21 @@ impl Mock {
         result
     }
 
+    fn tick_withdrawal(&mut self, current: Instant) -> bool {
+        if self.withdrawal_due.is_none_or(|due| current < due) {
+            return false;
+        }
+        self.withdrawal_due = None;
+        let Some(wallet) = &mut self.snapshot.wallet else {
+            return false;
+        };
+        let state = demo::advance_withdrawal(wallet, self.scenario.frozen_now.unwrap_or_else(now));
+        if state == Some(WithdrawalState::Broadcasted) {
+            self.withdrawal_due = Some(current + WITHDRAWAL_STEP);
+        }
+        state.is_some()
+    }
+
     fn tick(&mut self, out: &Sender<Event>) -> bool {
         let platform_finished = self
             .platform_finish
@@ -3943,7 +3961,10 @@ impl Mock {
             self.platform_finish = None;
             self.snapshot.sync.platform.clear();
         }
-        let tokens = self.tick_tokens() | self.tick_budget() | platform_finished;
+        let tokens = self.tick_tokens()
+            | self.tick_budget()
+            | platform_finished
+            | self.tick_withdrawal(Instant::now());
         // The proof for "Hide in the pool": about six seconds, then the honest "no wallet".
         if let Some(started) = self.shield_started {
             let fraction = (started.elapsed().as_secs_f32() / 6.0).min(1.0);
@@ -4019,6 +4040,10 @@ pub fn run(
         )
         .then(|| Instant::now() + Duration::from_millis(300)),
         snapshot: scenario.snapshot(now()),
+        withdrawal_due: scenario
+            .state
+            .contains(&scenario::State::Withdrawal)
+            .then(|| Instant::now() + WITHDRAWAL_STEP),
         closed_names: Default::default(),
         reward_history: Default::default(),
         pending: None,
@@ -4407,6 +4432,129 @@ mod tests {
         ));
     }
 
+    /// Exercise startup, publication and wakeups together. The receiver can be slow:
+    /// it still sees every snapshot the worker sent, in order, without polling the UI.
+    #[test]
+    fn staged_withdrawal_worker_publishes_and_wakes_for_each_stage() {
+        use WithdrawalState::{Broadcasted, Complete, Queued};
+        let scenario = scenario::Scenario {
+            state: &[scenario::State::Withdrawal],
+            frozen_now: Some(1_790_000_000),
+            ..Default::default()
+        };
+        let (commands, inbox) = channel();
+        let (out, events) = channel();
+        let (notify, wakes) = channel();
+        let worker = std::thread::spawn(move || {
+            let wake = Arc::new(move || {
+                let _ = notify.send(());
+            });
+            run(scenario, inbox, out, wake, evolite_art::ArtOptions::off());
+        });
+        for expected in [Queued, Broadcasted, Complete] {
+            wakes
+                .recv_timeout(Duration::from_secs(20))
+                .unwrap_or_else(|error| panic!("no wake for {expected:?}: {error}"));
+            let Event::Snapshot(snapshot) = events.try_recv().expect("snapshot before wake") else {
+                panic!("expected a snapshot for {expected:?}");
+            };
+            assert!(evolite_api::snapshot::problems(&snapshot).is_empty());
+            let wallet = snapshot.wallet.as_ref().unwrap();
+            let line = wallet.activity.iter().find(|line| line.id == 12).unwrap();
+            assert_eq!(line.key, "demo:12");
+            assert!(
+                matches!(line.kind, ActivityKind::Withdrawal { status, .. } if status == Some(expected))
+            );
+            let detail = line.detail.as_ref().unwrap();
+            if expected == Complete {
+                assert_eq!(wallet.activity.len(), 2);
+                assert_eq!(detail.link.as_deref(), Some("demo:19"));
+                assert_eq!(detail.payout, Some(Payout { block: None }));
+            } else {
+                assert_eq!(wallet.activity.len(), 1);
+                assert!(detail.link.is_none() && detail.payout.is_none());
+            }
+        }
+        drop(commands);
+        worker.join().expect("demo worker stopped");
+        assert!(events.try_recv().is_err());
+        assert!(wakes.try_recv().is_err());
+    }
+
+    #[test]
+    fn staged_withdrawal_pays_once_and_keeps_its_history_key() {
+        let (mut model, _, _) = mock();
+        model.scenario.state = &[scenario::State::Withdrawal];
+        model.snapshot = model.scenario.snapshot(1_790_000_000);
+        let due = Instant::now() + WITHDRAWAL_STEP;
+        model.withdrawal_due = Some(due);
+        assert!(!model.tick_withdrawal(due - Duration::from_secs(1)));
+        let before = model.shown().wallet.unwrap();
+        assert_eq!(before.activity.len(), 1);
+        let original = &before.activity[0];
+        let pending = |line: &Activity, expected| {
+            assert_eq!(line.id, original.id);
+            assert_eq!(line.key, original.key);
+            assert!(
+                matches!(line.kind, ActivityKind::Withdrawal { status, .. } if status == Some(expected))
+            );
+            let detail = line.detail.as_ref().unwrap();
+            assert!(detail.link.is_none() && detail.payout.is_none());
+        };
+        pending(original, WithdrawalState::Queued);
+        let late = due + WITHDRAWAL_STEP;
+        assert!(model.tick_withdrawal(late));
+        assert_eq!(model.withdrawal_due, Some(late + WITHDRAWAL_STEP));
+        assert!(!model.tick_withdrawal(late));
+        assert!(!model.tick_withdrawal(late + WITHDRAWAL_STEP - Duration::from_millis(1)));
+        let middle = model.shown().wallet.unwrap();
+        assert_eq!(middle.activity.len(), 1);
+        assert_eq!(middle.balances, before.balances);
+        pending(&middle.activity[0], WithdrawalState::Broadcasted);
+
+        assert!(model.tick_withdrawal(late + WITHDRAWAL_STEP));
+        assert!(model.withdrawal_due.is_none());
+        assert!(!model.tick_withdrawal(late + 2 * WITHDRAWAL_STEP));
+        let paid = model.shown().wallet.unwrap();
+        let [payout, withdrawal] = paid.activity.as_slice() else {
+            panic!("expected exactly one withdrawal and its payout");
+        };
+        assert_eq!(withdrawal.id, original.id);
+        assert_eq!(withdrawal.key, original.key);
+        assert!(matches!(
+            withdrawal.kind,
+            ActivityKind::Withdrawal {
+                status: Some(WithdrawalState::Complete),
+                ..
+            }
+        ));
+        assert_eq!(payout.proof, Proof::InstantLock);
+        assert!(payout.txid.is_some() && payout.block.is_none());
+        assert_eq!(payout.chain, Chain::Core);
+        assert!(matches!(payout.kind, ActivityKind::Received { .. }));
+        let ActivityKind::Withdrawal { to, .. } = &original.kind else {
+            panic!("expected a credit withdrawal");
+        };
+        assert_eq!(payout.address.as_ref(), Some(to));
+        let receipt = payout.detail.as_ref().unwrap();
+        assert_eq!(receipt.confirm, Some(Confirm::InstantLock));
+        assert_eq!(receipt.own_to, [(to.clone(), payout.amount)]);
+        assert_eq!(receipt.identity, original.detail.as_ref().unwrap().identity);
+        assert_eq!(payout.amount, -original.amount - original.fee.unwrap());
+        assert_eq!(paid.balances.core, before.balances.core + payout.amount);
+        let detail = withdrawal.detail.as_ref().unwrap();
+        assert_eq!(detail.payout.unwrap().block, None);
+        assert_eq!(detail.link.as_ref(), Some(&payout.key));
+        assert_eq!(
+            payout.detail.as_ref().unwrap().link.as_ref(),
+            Some(&original.key)
+        );
+        // A stale timer must not pay the completed operation again.
+        model.withdrawal_due = Some(late);
+        assert!(!model.tick_withdrawal(late + 3 * WITHDRAWAL_STEP));
+        assert_eq!(model.shown().wallet.unwrap(), paid);
+    }
+
     fn mock() -> (Mock, Sender<Event>, Receiver<Event>) {
         let (tx, rx) = channel();
         let m = Mock {
@@ -4416,6 +4564,7 @@ mod tests {
             closed_names: Default::default(),
             reward_history: Default::default(),
             platform_finish: None,
+            withdrawal_due: None,
             snapshot: Snapshot {
                 private_contacts: Default::default(),
                 network: evolite_common::network::current(),

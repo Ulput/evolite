@@ -244,6 +244,79 @@ fn back_to_the_withdrawal() -> String {
     )
 }
 
+/// Watch the same History row through three snapshots from one running demo worker.
+#[test]
+fn staged_withdrawal_updates_in_history_and_opens_its_payout() {
+    let (_turn, mut kit) = demo_app("activity-withdrawal", "en");
+    let title = "Credit withdrawal to yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f2c";
+    for label in ["In the queue", "Being paid out", "Paid out"] {
+        wait_for(&mut kit, label, |kit| {
+            painted_has(kit, label) && has_words(kit, label)
+        });
+        let rows = kit
+            .query_all_by(|n| {
+                n.role() == Role::Button && n.label().is_some_and(|s| s.starts_with(title))
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), 1, "one clickable withdrawal at {label}");
+        assert!(rows[0].accesskit_node().label().unwrap().contains(label));
+        let wallet = wallet_of(&kit);
+        let mut withdrawals = wallet
+            .activity
+            .iter()
+            .filter(|line| matches!(line.kind, evolite_api::ActivityKind::Withdrawal { .. }));
+        let line = withdrawals.next().expect("the withdrawal");
+        assert!(withdrawals.next().is_none());
+        assert_eq!(line.id, 12);
+        assert_eq!(line.key, "demo:12");
+        assert_eq!(crate::text::activity_status(line), Some(label));
+    }
+    press_starting(&mut kit, title);
+    wait_for(&mut kit, "paid before a block", |kit| {
+        dialog_has_words(kit, "Paid out · ")
+    });
+    assert!(!dialog_has_words(&kit, "Paid · block"));
+    press_starting(&mut kit, "Paid out · ");
+    let back = back_to_the_withdrawal();
+    wait_for(&mut kit, "linked Core payout", |kit| any_starts(kit, &back));
+    press_starting(&mut kit, &back);
+    wait_for(&mut kit, "original withdrawal", |kit| {
+        dialog_has_words(kit, "Paid out · ")
+    });
+}
+
+/// Same identity, amount and address, but the Core receipt has lost its reverse link.
+/// The payout card must not guess the withdrawal from those remaining fields.
+#[test]
+fn a_payout_without_a_resolvable_link_offers_no_way_back() {
+    let (_turn, mut kit) = demo_app("activity-card-payout", "en");
+    let back = back_to_the_withdrawal();
+    wait_for(&mut kit, "the linked withdrawal", |kit| {
+        dialog_has_words(kit, &back)
+    });
+    for link in [None, Some("demo:missing"), Some("demo:12")] {
+        show_wallet_edited(
+            &mut kit,
+            3,
+            "the same payout card",
+            |wallet| {
+                let receipt = wallet
+                    .activity
+                    .iter_mut()
+                    .find(|line| line.id == 19)
+                    .unwrap();
+                receipt.detail.as_mut().unwrap().link = link.map(str::to_owned);
+            },
+            |kit| dialog_has_words(kit, "From: @satoshi · your identity"),
+        );
+        assert_eq!(
+            dialog_has_words(&kit, &back),
+            link == Some("demo:12"),
+            "{link:?}"
+        );
+    }
+}
+
 /// Mockup 05, AC-A3, AC-T11, AC-D4: the paid withdrawal's line opens its payout, whose line
 /// leads back; each names the identity.
 #[test]
