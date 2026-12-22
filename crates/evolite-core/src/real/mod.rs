@@ -778,6 +778,8 @@ struct Real {
     /// The «Workshop» series kept on disk, and where the running ones stand.
     nft_series: Arc<nft_series::NftSeries>,
     series_run: Arc<ops::series::SeriesRun>,
+    #[cfg(test)]
+    series_chain: Option<Arc<ops::series_ops::Chain>>,
     /// The pool's operations with the amounts the scan loses after a restart.
     pool_history: Arc<pool_history::PoolHistory>,
     /// What this network took to create an identity from the pool, against the floor

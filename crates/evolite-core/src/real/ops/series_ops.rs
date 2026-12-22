@@ -11,9 +11,23 @@ use evolite_chain::nft_series::plan::{self, Instance, MAX_PAGES, Pick, per_write
 use evolite_chain::nft_series::strip::strip_metadata;
 use evolite_local::nft_series::{Item, Kind, Series, State};
 
+#[cfg(not(test))]
 use super::names::recipient_id;
 use super::series::{Ended, Fut, SeriesNet, Write, run};
 use crate::real::*;
+
+// Only the chain boundary is scripted. The same planning, dispatch, SeriesNet
+// adapter and background runner execute in the offline tests.
+#[cfg(test)]
+mod offline;
+#[cfg(test)]
+mod offline_tests;
+#[cfg(test)]
+pub(in crate::real) use offline::Chain;
+#[cfg(test)]
+use offline::{PlatformWallet, recipient_id};
+#[cfg(not(test))]
+use platform_wallet::PlatformWallet;
 
 /// A page of `byImageSerial` as the network gives it.
 const PAGE: u32 = 100;
@@ -21,7 +35,7 @@ const PAGE: u32 = 100;
 /// The chain as the network of one series.
 pub(in crate::real) struct ChainNet {
     chain: Arc<Chain>,
-    wallet: Arc<platform_wallet::PlatformWallet>,
+    wallet: Arc<PlatformWallet>,
     keys: Arc<key_wallet::Wallet>,
     owner: Identifier,
     contract: Identifier,
@@ -124,7 +138,7 @@ fn refused(refusal: SeriesRefusal) -> Planned {
 /// serials and the fee.
 async fn plan_of(
     chain: &Arc<Chain>,
-    wallet: &Arc<platform_wallet::PlatformWallet>,
+    wallet: &Arc<PlatformWallet>,
     keys: &key_wallet::Wallet,
     issued: Option<u32>,
     busy: bool,
@@ -395,7 +409,7 @@ fn check_new_model(model: &NewModel, mint: u32) -> Result<Packed, SeriesRefusal>
 #[allow(clippy::too_many_arguments)]
 async fn plan_model_of(
     chain: &Arc<Chain>,
-    wallet: &Arc<platform_wallet::PlatformWallet>,
+    wallet: &Arc<PlatformWallet>,
     keys: &key_wallet::Wallet,
     artist: Option<&crate::art::Artist>,
     busy: bool,
@@ -543,7 +557,10 @@ impl Real {
         kind: SeriesKind,
     ) -> Result<(), CoreError> {
         let (id, keys) = self.dashpay_ready()?;
+        #[cfg(not(test))]
         let chain = self.chain.clone();
+        #[cfg(test)]
+        let chain = self.series_chain();
         let issued = self.nft_series.issued(&target.model);
         let busy = self.identity_busy.is_busy();
         self.answer_later("task:plan_series", async move {
@@ -574,7 +591,10 @@ impl Real {
         mint: u32,
     ) -> Result<(), CoreError> {
         let (id, keys) = self.dashpay_ready()?;
+        #[cfg(not(test))]
         let chain = self.chain.clone();
+        #[cfg(test)]
+        let chain = self.series_chain();
         let busy = self.identity_busy.is_busy();
         let artist = self.artist.clone();
         self.answer_later("task:plan_model", async move {
@@ -627,7 +647,10 @@ impl Real {
                 return Err(e);
             }
         };
+        #[cfg(not(test))]
         let chain = self.chain.clone();
+        #[cfg(test)]
+        let chain = self.series_chain();
         let store = self.nft_series.clone();
         let journal = self.journal.clone();
         let runs = self.series_run.clone();

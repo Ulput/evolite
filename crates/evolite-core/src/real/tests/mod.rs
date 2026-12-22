@@ -250,6 +250,22 @@ fn opened(name: &str, password: &str) -> Real {
     core
 }
 
+/// An open test vault and local lists for the series commands' readiness check.
+/// Neither the chain nor a wallet client is started.
+pub(super) fn series_core(dir: &std::path::Path) -> Real {
+    seal_wallet(dir, TEST_WALLET);
+    let mut core = core_at(dir, TEST_WALLET);
+    core.unlocked = Some(Unlocked {
+        id: [0; 32],
+        meta: core.saved.clone().unwrap(),
+        keys: Some(keys_of(PHRASE).unwrap()),
+        seed: None,
+        passphrase: false,
+    });
+    lists_in(&core.chain);
+    core
+}
+
 /// Events compared by what they say (`Event` has no `PartialEq`).
 fn debug(event: &Option<Event>) -> String {
     format!("{event:?}")
