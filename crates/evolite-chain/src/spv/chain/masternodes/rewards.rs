@@ -189,10 +189,151 @@ async fn owner_history_if_authorized(
     }
 }
 
-impl Chain {
-    async fn reward_identity(
+type Failure = RewardWithdrawalError;
+type Receipt = Option<(crate::journal::WithdrawalStatus, u64)>;
+
+// Only the SDK and SPV operations vary. Wallet ownership, proofs' height floor,
+// review, signing and the SQLite transaction stay in the withdrawal path.
+#[async_trait::async_trait]
+trait RewardBackend: Sync {
+    type Sdk: Send + Sync;
+    async fn acquire(&self, chain: &Chain) -> Result<Self::Sdk, Failure>;
+    fn version<'a>(&self, sdk: &'a Self::Sdk) -> &'a PlatformVersion;
+    async fn identity(
         &self,
-        sdk: &dash_sdk::Sdk,
+        sdk: &Self::Sdk,
+        owner: Identifier,
+    ) -> Result<(Option<Identity>, u64, u32), Failure>;
+    async fn nonce(&self, sdk: &Self::Sdk, owner: Identifier) -> Result<u64, Failure>;
+    async fn anchor(
+        &self,
+        chain: &Chain,
+        wallet: &PlatformWallet,
+        height: u32,
+    ) -> Result<dashcore::BlockHash, Failure>;
+    async fn payout(
+        &self,
+        chain: &Chain,
+        sdk: &Self::Sdk,
+        network: dashcore::Network,
+        tip: (dashcore::Txid, dashcore::BlockHash),
+        height: u32,
+        retry: bool,
+    ) -> Result<dashcore::ScriptBuf, Failure>;
+    async fn refresh(
+        &self,
+        path: &Path,
+        sdk: &Self::Sdk,
+        owner: Identifier,
+    ) -> Result<bool, Failure>;
+    async fn wait_new_tip(&self, chain: &Chain, previous: u32) -> Option<()>;
+    async fn broadcast(&self, sdk: &Self::Sdk, transition: StateTransition) -> Result<(), Failure>;
+    async fn status(&self, chain: &Chain, attempt: &RewardAttempt) -> Result<Receipt, String>;
+}
+
+struct ChainRewardBackend;
+
+#[async_trait::async_trait]
+impl RewardBackend for ChainRewardBackend {
+    type Sdk = Arc<dash_sdk::Sdk>;
+    async fn acquire(&self, chain: &Chain) -> Result<Self::Sdk, Failure> {
+        chain.sdk().await.map_err(|_| Failure::Unavailable)
+    }
+    fn version<'a>(&self, sdk: &'a Self::Sdk) -> &'a PlatformVersion {
+        sdk.version()
+    }
+    async fn identity(
+        &self,
+        sdk: &Self::Sdk,
+        owner: Identifier,
+    ) -> Result<(Option<Identity>, u64, u32), Failure> {
+        let (identity, metadata) = Identity::fetch_with_metadata(sdk.as_ref(), owner, None)
+            .await
+            .map_err(|_| Failure::Unavailable)?;
+        Ok((identity, metadata.height, metadata.core_chain_locked_height))
+    }
+    async fn nonce(&self, sdk: &Self::Sdk, owner: Identifier) -> Result<u64, Failure> {
+        sdk.get_identity_nonce(owner, true, None)
+            .await
+            .map_err(|_| Failure::Unavailable)
+    }
+    async fn anchor(
+        &self,
+        chain: &Chain,
+        wallet: &PlatformWallet,
+        height: u32,
+    ) -> Result<dashcore::BlockHash, Failure> {
+        core_payout::current_anchor(chain, wallet, height).await
+    }
+    async fn payout(
+        &self,
+        chain: &Chain,
+        sdk: &Self::Sdk,
+        network: dashcore::Network,
+        (id, anchor): (dashcore::Txid, dashcore::BlockHash),
+        height: u32,
+        retry: bool,
+    ) -> Result<dashcore::ScriptBuf, Failure> {
+        core_payout::lookup(
+            sdk,
+            &chain.reward_payout_cache,
+            network,
+            id,
+            anchor,
+            height,
+            retry,
+        )
+        .await
+    }
+    async fn refresh(
+        &self,
+        path: &Path,
+        sdk: &Self::Sdk,
+        owner: Identifier,
+    ) -> Result<bool, Failure> {
+        restored::refresh(path, sdk, owner).await
+    }
+    async fn wait_new_tip(&self, chain: &Chain, previous: u32) -> Option<()> {
+        let manager = chain.manager().await.ok()?;
+        loop {
+            let progress = manager.spv().sync_progress().await?;
+            if progress
+                .chainlocks()
+                .ok()?
+                .live_chainlock()
+                .is_some_and(|(height, _)| height > previous)
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        Some(())
+    }
+    async fn broadcast(&self, sdk: &Self::Sdk, transition: StateTransition) -> Result<(), Failure> {
+        use dash_sdk::platform::transition::broadcast::BroadcastStateTransition;
+        transition
+            .broadcast(sdk, None)
+            .await
+            .map(|_| ())
+            .map_err(|_| Failure::Unavailable)
+    }
+    async fn status(&self, chain: &Chain, attempt: &RewardAttempt) -> Result<Receipt, String> {
+        chain
+            .identity_withdrawal_status(
+                attempt.owner,
+                attempt.nonce,
+                attempt.amount,
+                &attempt.script,
+            )
+            .await
+    }
+}
+
+impl Chain {
+    async fn reward_identity<B: RewardBackend>(
+        &self,
+        backend: &B,
+        sdk: &B::Sdk,
         path: &Path,
         wallet: &PlatformWallet,
         owner: Identifier,
@@ -214,20 +355,19 @@ impl Chain {
         RewardIdentity::read(
             known.map(|node| node.voting_only),
             bound,
-            Self::proved_reward_balance(sdk, path, owner),
+            Self::proved_reward_balance(backend, sdk, path, owner),
         )
         .await
     }
 
-    async fn proved_reward_balance(
-        sdk: &dash_sdk::Sdk,
+    async fn proved_reward_balance<B: RewardBackend>(
+        backend: &B,
+        sdk: &B::Sdk,
         path: &Path,
         owner: Identifier,
     ) -> Result<(Identity, u32), RewardWithdrawalError> {
         use RewardWithdrawalError as Error;
-        let (identity, metadata) = Identity::fetch_with_metadata(sdk, owner, None)
-            .await
-            .map_err(|_| Error::Unavailable)?;
+        let (identity, proved_height, core_height) = backend.identity(sdk, owner).await?;
         let height: u64 = open_receipts(path)?
             .query_row(
                 "SELECT MAX(
@@ -237,13 +377,10 @@ impl Chain {
                 |row| read_unsigned(row, 0),
             )
             .map_err(|_| Error::Persistence)?;
-        if metadata.height < height {
+        if proved_height < height {
             return Err(Error::Unavailable);
         }
-        Ok((
-            identity.ok_or(Error::Unavailable)?,
-            metadata.core_chain_locked_height,
-        ))
+        Ok((identity.ok_or(Error::Unavailable)?, core_height))
     }
 
     async fn reward_path(
@@ -263,9 +400,10 @@ impl Chain {
         .ok_or(Error::MissingPayoutKey)
     }
 
-    async fn review_payout<'a>(
+    async fn review_payout<'a, B: RewardBackend>(
         &self,
-        sdk: &dash_sdk::Sdk,
+        backend: &B,
+        sdk: &B::Sdk,
         wallet: Arc<PlatformWallet>,
         state: &'a RewardIdentity,
         retry_failed_scan: bool,
@@ -282,14 +420,13 @@ impl Chain {
         }
         state
             .review(
-                || core_payout::current_anchor(self, &wallet, state.core_height),
+                || backend.anchor(self, &wallet, state.core_height),
                 |id, anchor| {
-                    core_payout::lookup(
+                    backend.payout(
+                        self,
                         sdk,
-                        &self.reward_payout_cache,
                         wallet.network(),
-                        id,
-                        anchor,
+                        (id, anchor),
                         state.core_height,
                         retry_failed_scan,
                     )
@@ -302,16 +439,17 @@ impl Chain {
     /// On a transient DAPI error only, wait locally for a different verified tip
     /// inside the original scan deadline. Authenticate a fresh Platform identity
     /// before the single follow-up read on that tip.
-    async fn review_for_read(
+    async fn review_for_read<B: RewardBackend>(
         &self,
-        sdk: &dash_sdk::Sdk,
+        backend: &B,
+        sdk: &B::Sdk,
         path: &Path,
         wallet: Arc<PlatformWallet>,
         state: &mut RewardIdentity,
         retry_failed_scan: bool,
     ) -> Option<evolite_api::RewardReview> {
         match self
-            .review_payout(sdk, wallet.clone(), state, retry_failed_scan)
+            .review_payout(backend, sdk, wallet.clone(), state, retry_failed_scan)
             .await
         {
             Ok((review, _, _)) => return Some(review),
@@ -329,22 +467,12 @@ impl Chain {
             state.core_height,
         )?;
         tokio::time::timeout_at(deadline, async {
-            let manager = self.manager().await.ok()?;
-            loop {
-                let progress = manager.spv().sync_progress().await?;
-                if progress
-                    .chainlocks()
-                    .ok()?
-                    .live_chainlock()
-                    .is_some_and(|(height, _)| height > state.core_height)
-                {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-            }
+            backend.wait_new_tip(self, state.core_height).await?;
             (state.identity, state.core_height) =
-                Self::proved_reward_balance(sdk, path, owner).await.ok()?;
-            self.review_payout(sdk, wallet, state, false)
+                Self::proved_reward_balance(backend, sdk, path, owner)
+                    .await
+                    .ok()?;
+            self.review_payout(backend, sdk, wallet, state, false)
                 .await
                 .ok()
                 .map(|(review, _, _)| review)
@@ -367,10 +495,34 @@ impl Chain {
         if !on(Feature::MasternodeWithdraw, crate::network::current()) {
             return Err(Error::NetworkDisabled);
         }
+        self.masternode_rewards_with(
+            &ChainRewardBackend,
+            path,
+            wallet,
+            owner,
+            retry_failed_scan,
+            typed,
+            vault_id,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "read request plus SDK")]
+    async fn masternode_rewards_with(
+        &self,
+        backend: &impl RewardBackend,
+        path: &Path,
+        wallet: Arc<PlatformWallet>,
+        owner: Identifier,
+        retry_failed_scan: bool,
+        typed: &std::collections::HashSet<[u8; 20]>,
+        vault_id: &str,
+    ) -> Result<evolite_api::MasternodeRewards, Failure> {
+        use RewardWithdrawalError as Error;
         open_wallet_receipts(path, &wallet.wallet_id(), vault_id)?;
-        let sdk = self.sdk().await.map_err(|_| Error::Unavailable)?;
+        let sdk = backend.acquire(self).await?;
         let mut state = self
-            .reward_identity(&sdk, path, &wallet, owner, typed)
+            .reward_identity(backend, &sdk, path, &wallet, owner, typed)
             .await?;
         // A proved TRANSFER hash and its local spending path authorize history.
         // Its reconstructed script here never supplies evidence of Core's script type.
@@ -400,10 +552,10 @@ impl Chain {
         let bound = has_wallet_key
             || reward_owner_bound(&open_receipts(path)?, &wallet.wallet_id(), owner)?;
         if bound {
-            self.recheck_recorded(path, owner).await?;
+            self.recheck_recorded(backend, path, owner).await?;
         }
         let listing =
-            owner_history_if_authorized(has_wallet_key, restored::refresh(path, &sdk, owner)).await;
+            owner_history_if_authorized(has_wallet_key, backend.refresh(path, &sdk, owner)).await;
         let history_complete = match listing {
             Ok(Some(_)) => true,
             Ok(None) | Err(Error::Unavailable) => false,
@@ -417,16 +569,16 @@ impl Chain {
         // A newly proved withdrawal may have spent the balance from the first read.
         if listing == Ok(Some(true)) {
             (state.identity, state.core_height) =
-                Self::proved_reward_balance(&sdk, path, owner).await?;
+                Self::proved_reward_balance(backend, &sdk, path, owner).await?;
         }
         let review = if has_wallet_key {
-            self.review_for_read(&sdk, path, wallet, &mut state, retry_failed_scan)
+            self.review_for_read(backend, &sdk, path, wallet, &mut state, retry_failed_scan)
                 .await
         } else {
             None
         };
         let identity = state.identity;
-        let version = sdk.version();
+        let version = backend.version(&sdk);
         let minimum = min_withdrawal_amount_with_core_fee(MIN_CORE_FEE_PER_BYTE, version);
         let reserve = version
             .fee_version
@@ -458,6 +610,7 @@ impl Chain {
     #[allow(clippy::too_many_arguments, reason = "withdrawal request args")]
     async fn prepare_reward_withdrawal(
         &self,
+        backend: &impl RewardBackend,
         path: &Path,
         wallet: Arc<PlatformWallet>,
         keys: &key_wallet::Wallet,
@@ -475,25 +628,23 @@ impl Chain {
             .map_err(|_| Error::InvalidDestination)?
             .require_network(wallet.network())
             .map_err(|_| Error::InvalidDestination)?;
-        let sdk = self.sdk().await.map_err(|_| Error::Unavailable)?;
+        let sdk = backend.acquire(self).await?;
         let expected = review.ok_or(Error::UnverifiedPayout)?;
         let state = self
-            .reward_identity(&sdk, path, &wallet, owner, &Default::default())
+            .reward_identity(backend, &sdk, path, &wallet, owner, &Default::default())
             .await?;
         let (current, reviewed_key, key_path) = self
-            .review_payout(&sdk, wallet.clone(), &state, false)
+            .review_payout(backend, &sdk, wallet.clone(), &state, false)
             .await?;
         if current != expected {
             return Err(Error::UnverifiedPayout);
         }
-        let nonce = sdk
-            .get_identity_nonce(owner, true, None)
-            .await
-            .map_err(|_| Error::Unavailable)?;
-        let (identity, core_height) = Self::proved_reward_balance(&sdk, path, owner).await?;
+        let nonce = backend.nonce(&sdk, owner).await?;
+        let (identity, core_height) =
+            Self::proved_reward_balance(backend, &sdk, path, owner).await?;
         let payout_hash = current.payout_hash;
         let transfer_key = recheck_reward_key(&current, reviewed_key, &identity, core_height)?;
-        check_amount(amount, identity.balance(), sdk.version())?;
+        check_amount(amount, identity.balance(), backend.version(&sdk))?;
         let mut signer = crate::key_signer::KeySigner::default();
         {
             let secret = keys
@@ -507,7 +658,8 @@ impl Chain {
             }
             signer.add_identity_public_keys([(transfer_key.clone(), *secret.to_bytes())]);
         }
-        if core_payout::current_anchor(self, &wallet, current.core_height)
+        if backend
+            .anchor(self, &wallet, current.core_height)
             .await?
             .to_byte_array()
             != current.block_hash
@@ -521,7 +673,7 @@ impl Chain {
             address.script_pubkey(),
             amount,
             nonce,
-            sdk.version(),
+            backend.version(&sdk),
         )
         .await
     }
@@ -920,22 +1072,52 @@ impl Chain {
         destination: &str,
         review: Option<evolite_api::RewardReview>,
     ) -> Result<([u8; 32], RewardWithdrawalOutcome), RewardWithdrawalError> {
-        use dash_sdk::platform::transition::broadcast::BroadcastStateTransition;
         if !on(Feature::MasternodeWithdraw, crate::network::current()) {
             return Err(RewardWithdrawalError::NetworkDisabled);
         }
+        self.withdraw_rewards_with(
+            &ChainRewardBackend,
+            path,
+            wallet,
+            keys,
+            owner,
+            amount,
+            destination,
+            review,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "withdrawal plus SDK")]
+    async fn withdraw_rewards_with(
+        &self,
+        backend: &impl RewardBackend,
+        path: &Path,
+        wallet: Arc<PlatformWallet>,
+        keys: &key_wallet::Wallet,
+        owner: Identifier,
+        amount: u64,
+        destination: &str,
+        review: Option<evolite_api::RewardReview>,
+    ) -> Result<([u8; 32], RewardWithdrawalOutcome), Failure> {
         let previous_request = RewardAttempt::last_request(&open_receipts(path)?, owner)?;
         if RewardAttempt::pending(&open_receipts(path)?, owner)?.is_some() {
             return Err(RewardWithdrawalError::AlreadyPending);
         }
         let wallet_id = wallet.wallet_id();
         let prepared = self
-            .prepare_reward_withdrawal(path, wallet, keys, owner, amount, destination, review)
+            .prepare_reward_withdrawal(
+                backend,
+                path,
+                wallet,
+                keys,
+                owner,
+                amount,
+                destination,
+                review,
+            )
             .await?;
-        let sdk = self
-            .sdk()
-            .await
-            .map_err(|_| RewardWithdrawalError::Unavailable)?;
+        let sdk = backend.acquire(self).await?;
         {
             let mut db = open_receipts(path)?;
             let tx = db
@@ -946,14 +1128,14 @@ impl Chain {
             tx.commit()
                 .map_err(|_| RewardWithdrawalError::Persistence)?;
         }
-        let _response = prepared.transition.broadcast(&sdk, None).await;
+        let _response = backend.broadcast(&sdk, prepared.transition).await;
         let id = identity_withdrawal_document_id(
             owner,
             prepared.attempt.nonce,
             &prepared.attempt.script,
         );
         let outcome = self
-            .check_reward_receipt(path, &prepared.attempt)
+            .check_reward_receipt(backend, path, &prepared.attempt)
             .await
             .unwrap_or(RewardWithdrawalOutcome::Unclear);
         Ok((id.into_buffer(), outcome))
@@ -962,6 +1144,7 @@ impl Chain {
     /// Reconcile unfinished payouts without constructing or broadcasting another transition.
     async fn recheck_recorded(
         &self,
+        backend: &impl RewardBackend,
         path: &Path,
         owner: Identifier,
     ) -> Result<(), RewardWithdrawalError> {
@@ -998,7 +1181,7 @@ impl Chain {
             unfinished
         };
         for (attempt, _) in unfinished {
-            self.check_reward_receipt(path, &attempt).await?;
+            self.check_reward_receipt(backend, path, &attempt).await?;
         }
         Ok(())
     }
@@ -1072,16 +1255,12 @@ impl Chain {
 
     async fn check_reward_receipt(
         &self,
+        backend: &impl RewardBackend,
         path: &Path,
         attempt: &RewardAttempt,
     ) -> Result<RewardWithdrawalOutcome, RewardWithdrawalError> {
-        let status = self
-            .identity_withdrawal_status(
-                attempt.owner,
-                attempt.nonce,
-                attempt.amount,
-                &attempt.script,
-            )
+        let status = backend
+            .status(self, attempt)
             .await
             // default-ok: an unread status proves nothing; the saved outcome stays Unclear
             .unwrap_or(None);
@@ -1475,5 +1654,925 @@ mod tests {
             next.saved_outcome(&reopened).unwrap(),
             RewardWithdrawalOutcome::Submitted(crate::journal::WithdrawalStatus::Failed)
         );
+    }
+
+    use crate::journal::WithdrawalStatus;
+    use dpp::platform_value::string_encoding::Encoding;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    #[test]
+    fn reward_withdrawal_gate_is_testnet_only() {
+        assert!(!on(
+            Feature::MasternodeWithdraw,
+            evolite_api::Network::Mainnet
+        ));
+        assert!(on(
+            Feature::MasternodeWithdraw,
+            evolite_api::Network::Testnet
+        ));
+    }
+
+    fn stored(
+        tx: dashcore::Transaction,
+    ) -> key_wallet::managed_account::transaction_record::TransactionRecord {
+        use key_wallet::managed_account::transaction_record::TransactionDirection;
+        use key_wallet::transaction_checking::transaction_router::TransactionType;
+        use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
+        key_wallet::managed_account::transaction_record::TransactionRecord::new(
+            tx,
+            key_wallet::account::AccountType::ProviderOwnerKeys,
+            TransactionContext::InBlock(BlockInfo::new(
+                100,
+                dashcore::BlockHash::from_byte_array([0; 32]),
+                1_700_000_000,
+            )),
+            TransactionType::Standard,
+            TransactionDirection::Outgoing,
+            Vec::new(),
+            Vec::new(),
+            0,
+        )
+    }
+
+    const AMOUNT: u64 = 100_000_000_000;
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Retry {
+        None,
+        NoDeadline,
+        Expired,
+        NoTip,
+        Stalled,
+        NewTip,
+    }
+
+    struct Offline {
+        path: std::path::PathBuf,
+        identity: Identity,
+        proved: Result<bool, Failure>,
+        height: u64,
+        script: dashcore::ScriptBuf,
+        listing: Result<bool, Failure>,
+        balance_after_listing: Option<u64>,
+        status: Result<Receipt, String>,
+        nonce: Result<u64, Failure>,
+        anchors: AtomicUsize,
+        change_at: usize,
+        proofs: AtomicUsize,
+        reads: AtomicUsize,
+        broadcasts: AtomicUsize,
+        retry: Retry,
+        waits: AtomicUsize,
+    }
+    #[async_trait::async_trait]
+    impl RewardBackend for Offline {
+        type Sdk = ();
+        async fn acquire(&self, _: &Chain) -> Result<(), Failure> {
+            Ok(())
+        }
+        fn version<'a>(&self, _: &'a ()) -> &'a PlatformVersion {
+            crate::network::version_known(evolite_api::Network::Testnet)
+        }
+        async fn identity(
+            &self,
+            _: &(),
+            owner: Identifier,
+        ) -> Result<(Option<Identity>, u64, u32), Failure> {
+            use dpp::identity::accessors::IdentitySettersV0;
+            assert_eq!(owner, self.identity.id());
+            let previous = self.proofs.fetch_add(1, Relaxed);
+            let mut identity = self.identity.clone();
+            if previous == 1
+                && let Some(balance) = self.balance_after_listing
+            {
+                identity.set_balance(balance);
+            }
+            Ok((
+                self.proved?.then_some(identity),
+                self.height,
+                if self.retry == Retry::NewTip && self.anchors.load(Relaxed) > 0 {
+                    12
+                } else {
+                    11
+                },
+            ))
+        }
+        async fn nonce(&self, _: &(), owner: Identifier) -> Result<u64, Failure> {
+            assert_eq!(owner, self.identity.id());
+            self.nonce
+        }
+        async fn anchor(
+            &self,
+            _: &Chain,
+            _: &PlatformWallet,
+            height: u32,
+        ) -> Result<dashcore::BlockHash, Failure> {
+            let changed = self.anchors.fetch_add(1, Relaxed) >= self.change_at;
+            Ok(dashcore::BlockHash::from_byte_array(
+                [if changed { 99 } else { height as u8 }; 32],
+            ))
+        }
+        async fn payout(
+            &self,
+            chain: &Chain,
+            _: &(),
+            network: dashcore::Network,
+            tip: (dashcore::Txid, dashcore::BlockHash),
+            height: u32,
+            retry: bool,
+        ) -> Result<dashcore::ScriptBuf, Failure> {
+            assert_eq!(
+                tip.0.to_string(),
+                self.identity.id().to_string(Encoding::Hex)
+            );
+            if self.retry != Retry::None && height == 11 {
+                if self.retry != Retry::NoDeadline {
+                    let deadline = match self.retry {
+                        Retry::Expired => Some(std::time::Instant::now()),
+                        // Only part of the original scan budget remains.
+                        Retry::Stalled => Some(
+                            (tokio::time::Instant::now() + std::time::Duration::from_secs(3))
+                                .into_std(),
+                        ),
+                        _ => None,
+                    };
+                    chain
+                        .reward_payout_cache
+                        .lock()
+                        .await
+                        .record_transient(network, tip.0, height, deadline);
+                }
+                return Err(Failure::Unavailable);
+            }
+            if height == 12 {
+                assert!(!retry);
+            }
+            Ok(self.script.clone())
+        }
+        async fn refresh(&self, path: &Path, _: &(), owner: Identifier) -> Result<bool, Failure> {
+            assert_eq!(path, self.path);
+            assert_eq!(owner, self.identity.id());
+            self.listing
+        }
+        async fn wait_new_tip(&self, _: &Chain, previous: u32) -> Option<()> {
+            assert_eq!(previous, 11);
+            self.waits.fetch_add(1, Relaxed);
+            match self.retry {
+                Retry::NewTip => Some(()),
+                Retry::NoTip => None,
+                Retry::Stalled => std::future::pending().await,
+                _ => panic!("no wait without a live retry deadline"),
+            }
+        }
+        async fn broadcast(&self, _: &(), transition: StateTransition) -> Result<(), Failure> {
+            let db = open_receipts(&self.path)?;
+            let owner = self.identity.id();
+            let pending =
+                RewardAttempt::pending(&db, owner)?.expect("reserve committed before transport");
+            assert_eq!(pending.hash, transition.transaction_id().unwrap());
+            assert_eq!((pending.amount, pending.nonce), (AMOUNT, 31));
+            assert_eq!(self.broadcasts.fetch_add(1, Relaxed), 0);
+            Err(Failure::Unavailable)
+        }
+        async fn status(&self, _: &Chain, attempt: &RewardAttempt) -> Result<Receipt, String> {
+            assert_eq!(attempt.owner, self.identity.id());
+            self.reads.fetch_add(1, Relaxed);
+            self.status.clone()
+        }
+    }
+
+    struct Case {
+        chain: Chain,
+        wallet: Arc<PlatformWallet>,
+        keys: key_wallet::Wallet,
+        backend: Offline,
+        owner: Identifier,
+        vault: String,
+        voting_hash: [u8; 20],
+        destination: String,
+        destination_script: dashcore::ScriptBuf,
+    }
+    impl Case {
+        async fn new(name: &str) -> Self {
+            use dashcore::transaction::special_transaction::provider_registration::ProviderMasternodeType;
+            use dpp::identity::identity_public_key::v0::IdentityPublicKeyV0;
+            let paths = super::super::super::addresses::tests::store_paths(name, true);
+            let chain = Chain::default();
+            chain.open_store_only(&paths).await.unwrap();
+            let seed = [39; 64];
+            let (id, wallet) = chain.open_wallet(&seed, 0).await.unwrap();
+            let keys = crate::keys_from(&seed).unwrap();
+            let vault = Identifier::new(id).to_string(Encoding::Hex);
+            let payout = chain.own_change_address(&wallet).await.unwrap();
+            let script = payout
+                .parse::<dashcore::Address<dashcore::address::NetworkUnchecked>>()
+                .unwrap()
+                .require_network(wallet.network())
+                .unwrap()
+                .script_pubkey();
+            let hash = super::super::key_hash(script.as_bytes()).unwrap();
+            let destination_script =
+                dashcore::ScriptBuf::new_p2pkh(&dashcore::PubkeyHash::from_byte_array([19; 20]));
+            assert_ne!(destination_script, script);
+            let destination = dashcore::Address::from_script(&destination_script, wallet.network())
+                .unwrap()
+                .to_string();
+            let tx = super::super::tests::registration(|p| {
+                p.masternode_type = ProviderMasternodeType::HighPerformance;
+                p.masternode_mode = 0;
+            });
+            let Some(dashcore::transaction::TransactionPayload::ProviderRegistrationPayloadType(
+                reg,
+            )) = &tx.special_transaction_payload
+            else {
+                panic!("expected registration")
+            };
+            let voting_hash = reg.voting_key_hash.to_byte_array();
+            let owner = Identifier::from_string(&tx.txid().to_string(), Encoding::Hex).unwrap();
+            chain.set_stored_history(Arc::new(vec![stored(tx)]));
+            let key = IdentityPublicKeyV0 {
+                id: 7,
+                purpose: Purpose::TRANSFER,
+                security_level: dpp::identity::SecurityLevel::CRITICAL,
+                contract_bounds: None,
+                key_type: KeyType::ECDSA_HASH160,
+                read_only: true,
+                data: hash.to_vec().into(),
+                disabled_at: None,
+            };
+            let identity = Identity::V0(dpp::identity::v0::IdentityV0 {
+                id: owner,
+                public_keys: [(7, key.into())].into(),
+                balance: 250_000_000_000,
+                revision: 1,
+            });
+            let backend = Offline {
+                path: paths.core_node.with_file_name("rewards.db"),
+                identity,
+                proved: Ok(true),
+                height: 100,
+                script,
+                listing: Ok(false),
+                balance_after_listing: None,
+                status: Ok(None),
+                nonce: Ok(31),
+                anchors: Default::default(),
+                change_at: usize::MAX,
+                proofs: Default::default(),
+                reads: Default::default(),
+                broadcasts: Default::default(),
+                retry: Retry::None,
+                waits: Default::default(),
+            };
+            Self {
+                chain,
+                wallet,
+                keys,
+                backend,
+                owner,
+                vault,
+                voting_hash,
+                destination,
+                destination_script,
+            }
+        }
+        fn ready(&self) {
+            self.chain.set_status(|s| {
+                s.masternodes = Some(crate::sync::Stage {
+                    height: 11,
+                    target: 11,
+                    done: true,
+                })
+            });
+        }
+        async fn read(&self) -> Result<evolite_api::MasternodeRewards, Failure> {
+            self.chain
+                .masternode_rewards_with(
+                    &self.backend,
+                    &self.backend.path,
+                    self.wallet.clone(),
+                    self.owner,
+                    true,
+                    &Default::default(),
+                    &self.vault,
+                )
+                .await
+        }
+        async fn review(&self) -> evolite_api::RewardReview {
+            let read = self.read().await.unwrap();
+            let evolite_api::RewardAccess::Ready(review) = read.access else {
+                panic!("expected a verified payout")
+            };
+            review
+        }
+        async fn prepare(
+            &self,
+            amount: u64,
+            review: Option<evolite_api::RewardReview>,
+        ) -> Result<PreparedRewardWithdrawal, Failure> {
+            self.chain
+                .prepare_reward_withdrawal(
+                    &self.backend,
+                    &self.backend.path,
+                    self.wallet.clone(),
+                    &self.keys,
+                    self.owner,
+                    amount,
+                    &self.destination,
+                    review,
+                )
+                .await
+        }
+        async fn withdraw(
+            &self,
+            review: evolite_api::RewardReview,
+        ) -> Result<([u8; 32], RewardWithdrawalOutcome), Failure> {
+            self.chain
+                .withdraw_rewards_with(
+                    &self.backend,
+                    &self.backend.path,
+                    self.wallet.clone(),
+                    &self.keys,
+                    self.owner,
+                    AMOUNT,
+                    &self.destination,
+                    Some(review),
+                )
+                .await
+        }
+        async fn finish(self) {
+            let root = self.backend.path.parent().unwrap().to_owned();
+            drop(self.wallet);
+            self.chain.stop().await;
+            drop(self.chain);
+            let _ = std::fs::remove_dir_all(root);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reward_identity_requires_authorization_and_a_fresh_proof() {
+        let mut case = Case::new("reward-proof-floor").await;
+        let empty = Chain::default();
+        let wallet = &case.wallet;
+        let path = &case.backend.path;
+        let owner = case.owner;
+        assert_eq!(
+            core_payout::current_anchor(&empty, wallet, 11).await,
+            Err(Failure::Unavailable)
+        );
+        assert_eq!(
+            empty
+                .masternode_rewards(
+                    path,
+                    wallet.clone(),
+                    owner,
+                    false,
+                    &Default::default(),
+                    "other"
+                )
+                .await,
+            Err(Failure::Persistence)
+        );
+        assert_eq!(
+            empty
+                .masternode_rewards(
+                    path,
+                    wallet.clone(),
+                    owner,
+                    false,
+                    &Default::default(),
+                    &case.vault
+                )
+                .await,
+            Err(Failure::Unavailable)
+        );
+        assert_eq!(
+            empty
+                .withdraw_rewards(
+                    path,
+                    wallet.clone(),
+                    &case.keys,
+                    owner,
+                    AMOUNT,
+                    "invalid",
+                    None
+                )
+                .await,
+            Err(Failure::InvalidDestination)
+        );
+        assert_eq!(
+            empty
+                .withdraw_rewards(
+                    path,
+                    wallet.clone(),
+                    &case.keys,
+                    owner,
+                    AMOUNT,
+                    &case.destination,
+                    None
+                )
+                .await,
+            Err(Failure::Unavailable)
+        );
+        assert_eq!(case.read().await, Err(Failure::Unavailable));
+        case.ready();
+        let b = &mut case.backend;
+        async fn proof(b: &Offline) -> Result<(Identity, u32), Failure> {
+            Chain::proved_reward_balance(b, &(), &b.path, b.identity.id()).await
+        }
+        let (identity, core_height) = proof(b).await.unwrap();
+        assert_eq!((identity.id(), core_height), (owner, 11));
+        b.proved = Ok(false);
+        assert!(matches!(proof(b).await, Err(Failure::Unavailable)));
+        b.proved = Err(Failure::Unavailable);
+        assert!(matches!(proof(b).await, Err(Failure::Unavailable)));
+        b.proved = Ok(true);
+        assert!(matches!(
+            Chain::proved_reward_balance(b, &(), b.path.parent().unwrap(), owner).await,
+            Err(Failure::Persistence)
+        ));
+        let db = open_receipts(&b.path).unwrap();
+        let row = RewardAttempt {
+            owner,
+            nonce: 11,
+            amount: AMOUNT,
+            balance_before: None,
+            script: b.script.to_bytes(),
+            hash: [2; 32],
+        };
+        row.reserve(&db, 0).unwrap();
+        row.mark_proved(&db, WithdrawalStatus::Complete, 101)
+            .unwrap();
+        assert!(matches!(proof(b).await, Err(Failure::Unavailable)));
+        b.height = 101;
+        assert_eq!(proof(b).await.unwrap().0.balance(), 250_000_000_000);
+        case.chain.set_stored_history(Arc::new(vec![]));
+        let before = b.proofs.load(Relaxed);
+        assert_eq!(case.read().await, Err(Failure::UnverifiedPayout));
+        assert_eq!(case.backend.proofs.load(Relaxed), before);
+        bind_reward_owner(&db, &wallet.wallet_id(), owner).unwrap();
+        let read = case.read().await.unwrap();
+        assert_eq!(read.access, evolite_api::RewardAccess::MissingKey);
+        assert!(!read.history_complete);
+        assert_eq!(read.history.len(), 1);
+        drop(db);
+        case.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reward_voting_only_proves_balance_without_binding_or_reading_owner_history() {
+        let mut case = Case::new("reward-voting-only").await;
+        case.ready();
+        let typed = [case.voting_hash].into();
+        // A refresh would fail the read. The pending row must also stay private.
+        case.backend.listing = Err(Failure::Persistence);
+        let b = &case.backend;
+        let db = open_receipts(&b.path).unwrap();
+        let other = RewardAttempt {
+            owner: case.owner,
+            nonce: 42,
+            amount: AMOUNT,
+            balance_before: None,
+            script: case.destination_script.to_bytes(),
+            hash: [24; 32],
+        };
+        other.reserve(&db, 0).unwrap();
+        bind_reward_owner(&db, &[88; 32], case.owner).unwrap();
+        let state = case
+            .chain
+            .reward_identity(b, &(), &b.path, &case.wallet, case.owner, &typed)
+            .await
+            .unwrap();
+        assert!(!state.known_node);
+        assert_eq!(state.identity.balance(), b.identity.balance());
+        let read = case
+            .chain
+            .masternode_rewards_with(
+                b,
+                &b.path,
+                case.wallet.clone(),
+                case.owner,
+                false,
+                &typed,
+                &case.vault,
+            )
+            .await
+            .unwrap();
+        assert_eq!(read.balance_credits, b.identity.balance());
+        assert_eq!(read.access, evolite_api::RewardAccess::MissingKey);
+        assert!(read.history.is_empty() && !read.pending && !read.history_complete);
+        assert!(!reward_owner_bound(&db, &case.wallet.wallet_id(), case.owner).unwrap());
+        assert!(reward_owner_bound(&db, &[88; 32], case.owner).unwrap());
+        assert_eq!(b.proofs.load(Relaxed), 2);
+        assert_eq!(b.reads.load(Relaxed), 0);
+        assert_eq!(b.anchors.load(Relaxed), 0);
+        assert_eq!(b.broadcasts.load(Relaxed), 0);
+        drop(db);
+        case.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reward_review_stops_without_a_deadline_or_when_the_tip_wait_times_out() {
+        let mut case = Case::new("reward-retry-deadlines").await;
+        case.ready();
+        let state = case
+            .chain
+            .reward_identity(
+                &case.backend,
+                &(),
+                &case.backend.path,
+                &case.wallet,
+                case.owner,
+                &Default::default(),
+            )
+            .await
+            .unwrap();
+        assert!(state.known_node);
+        // SDK shutdown needs the outer multi-thread runtime. Only the offline
+        // retry loop uses a paused clock, which Tokio supports on one thread.
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .start_paused(true)
+                .build()
+                .unwrap()
+                .block_on(check_retry_deadlines(&mut case, state));
+        });
+        case.finish().await;
+    }
+
+    async fn check_retry_deadlines(case: &mut Case, mut state: RewardIdentity) {
+        use tokio::time::{Duration, Instant, timeout};
+        for retry in [Retry::NoDeadline, Retry::Expired, Retry::Stalled] {
+            case.backend.retry = retry;
+            let b = &case.backend;
+            let started = Instant::now();
+            let result = timeout(
+                Duration::from_secs(30),
+                case.chain
+                    .review_for_read(b, &(), &b.path, case.wallet.clone(), &mut state, false),
+            )
+            .await
+            .expect("the original scan deadline must bound the wait");
+            assert!(result.is_none());
+            if retry == Retry::Stalled {
+                assert_eq!(b.waits.load(Relaxed), 1);
+                assert!(
+                    (Duration::from_secs(3)..Duration::from_secs(4)).contains(&started.elapsed())
+                );
+            } else {
+                assert_eq!(b.waits.load(Relaxed), 0);
+                assert_eq!(started.elapsed(), Duration::ZERO);
+            }
+            assert_eq!(b.proofs.load(Relaxed), 1);
+            assert_eq!(state.core_height, 11);
+            assert_eq!(b.broadcasts.load(Relaxed), 0);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reward_read_reproves_after_listing_and_only_retries_at_a_new_tip() {
+        let mut case = Case::new("reward-listing").await;
+        case.ready();
+        let script = case.backend.script.clone();
+        let path = Chain::reward_path(case.wallet.clone(), script.to_bytes())
+            .await
+            .unwrap();
+        let key = case.keys.derive_private_key(&path).unwrap();
+        let public = dashcore::PublicKey::new(key.public_key());
+        assert_eq!(
+            script,
+            dashcore::ScriptBuf::new_p2pkh(&public.pubkey_hash())
+        );
+        assert!(matches!(
+            Chain::reward_path(case.wallet.clone(), super::super::p2pkh_of(&[19; 20])).await,
+            Err(Failure::MissingPayoutKey)
+        ));
+        case.backend.listing = Ok(true);
+        let updated_balance = 45_000_000_000;
+        case.backend.balance_after_listing = Some(updated_balance);
+        let read = case.read().await.unwrap();
+        assert_eq!(case.backend.proofs.load(Relaxed), 2);
+        assert!(read.history_complete && !read.pending && read.history.is_empty());
+        let version = case.backend.version(&());
+        assert_ne!(updated_balance, case.backend.identity.balance());
+        assert_eq!(read.balance_credits, updated_balance);
+        let evolite_api::RewardAccess::Ready(review) = read.access else {
+            panic!("expected review after the second proof")
+        };
+        assert_eq!(review.balance_credits, updated_balance);
+        assert_eq!(
+            read.core_fee_duffs,
+            (dpp::withdrawal::core_fee_in_credits(MIN_CORE_FEE_PER_BYTE).unwrap() / 1000) as i64
+        );
+        assert_eq!(
+            read.minimum_duffs,
+            min_withdrawal_amount_with_core_fee(MIN_CORE_FEE_PER_BYTE, version).div_ceil(1000)
+                as i64
+        );
+        assert_eq!(
+            read.maximum_duffs,
+            ((updated_balance
+                - version
+                    .fee_version
+                    .state_transition_min_fees
+                    .credit_withdrawal)
+                .min(version.system_limits.max_withdrawal_amount)
+                / 1000) as i64
+        );
+        case.backend.listing = Err(Failure::Persistence);
+        assert_eq!(case.read().await, Err(Failure::Persistence));
+        case.backend.listing = Err(Failure::Unavailable);
+        case.backend.script = dashcore::ScriptBuf::new();
+        let read = case.read().await.unwrap();
+        assert!(!read.history_complete);
+        assert_eq!(read.access, evolite_api::RewardAccess::UnverifiedPayout);
+        case.backend.script = script;
+        case.backend.retry = Retry::NoTip;
+        case.backend.anchors.store(0, Relaxed);
+        let before = case.backend.proofs.load(Relaxed);
+        assert_eq!(
+            case.read().await.unwrap().access,
+            evolite_api::RewardAccess::UnverifiedPayout
+        );
+        assert_eq!(case.backend.waits.load(Relaxed), 1);
+        assert_eq!(case.backend.proofs.load(Relaxed), before + 1);
+        case.backend.anchors.store(0, Relaxed);
+        case.backend.retry = Retry::NewTip;
+        let before = case.backend.proofs.load(Relaxed);
+        let review = case.review().await;
+        assert_eq!(review.core_height, 12);
+        assert_eq!(review.block_hash, [12; 32]);
+        assert_eq!(case.backend.waits.load(Relaxed), 2);
+        assert_eq!(case.backend.proofs.load(Relaxed), before + 2);
+        assert_eq!(case.backend.broadcasts.load(Relaxed), 0);
+        case.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reward_prepare_checks_consent_key_balance_and_final_anchor_before_signing() {
+        use dpp::state_transition::identity_credit_withdrawal_transition::accessors::IdentityCreditWithdrawalTransitionAccessorsV0;
+        let mut case = Case::new("reward-prepare").await;
+        case.ready();
+        let review = case.review().await;
+        let signed = case.prepare(AMOUNT, Some(review)).await.unwrap();
+        assert_eq!(signed.attempt.owner, case.owner);
+        assert_eq!(signed.attempt.nonce, 31);
+        assert_eq!(signed.attempt.amount, AMOUNT);
+        assert_eq!(signed.attempt.balance_before, Some(review.balance_credits));
+        assert_eq!(
+            review.payout_hash,
+            super::super::key_hash(case.backend.script.as_bytes()).unwrap()
+        );
+        assert_eq!(review.transfer_key_id, 7);
+        let StateTransition::IdentityCreditWithdrawal(transition) = &signed.transition else {
+            panic!("expected withdrawal")
+        };
+        assert_eq!(
+            transition.output_script().unwrap().as_bytes(),
+            case.destination_script.as_bytes()
+        );
+        assert_eq!(signed.attempt.script, case.destination_script.as_bytes());
+        assert_eq!(
+            signed.attempt.hash,
+            signed.transition.transaction_id().unwrap()
+        );
+        let key = case.backend.identity.public_keys().get(&7).unwrap();
+        signed
+            .transition
+            .verify_identity_signed_signature(
+                key,
+                &dpp::bls::native_bls::NativeBlsModule,
+                case.backend.version(&()),
+            )
+            .unwrap();
+        assert!(matches!(
+            sign_withdrawal(
+                &case.backend.identity,
+                key,
+                Default::default(),
+                case.backend.script.clone(),
+                AMOUNT,
+                31,
+                case.backend.version(&())
+            )
+            .await,
+            Err(Failure::SignatureFailed)
+        ));
+        for (amount, approved, why) in [
+            (AMOUNT, None, Failure::UnverifiedPayout),
+            (
+                AMOUNT,
+                Some(evolite_api::RewardReview {
+                    transfer_key_id: 8,
+                    ..review
+                }),
+                Failure::UnverifiedPayout,
+            ),
+            (AMOUNT + 1, Some(review), Failure::InvalidAmount),
+            (
+                review.balance_credits,
+                Some(review),
+                Failure::InsufficientBalance,
+            ),
+        ] {
+            assert_eq!(case.prepare(amount, approved).await.err(), Some(why));
+        }
+        case.backend.nonce = Err(Failure::Unavailable);
+        assert_eq!(
+            case.prepare(AMOUNT, Some(review)).await.err(),
+            Some(Failure::Unavailable)
+        );
+        case.backend.nonce = Ok(31);
+        case.backend.change_at = case.backend.anchors.load(Relaxed) + 2;
+        assert_eq!(
+            case.prepare(AMOUNT, Some(review)).await.err(),
+            Some(Failure::UnverifiedPayout)
+        );
+        case.backend.change_at = usize::MAX;
+        case.keys = crate::keys_from(&[44; 64]).unwrap();
+        assert_eq!(
+            case.prepare(AMOUNT, Some(review)).await.err(),
+            Some(Failure::MissingPayoutKey)
+        );
+        assert_eq!(case.backend.broadcasts.load(Relaxed), 0);
+        case.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reward_reserve_precedes_transport_and_receipts_are_rechecked_without_resending() {
+        let mut case = Case::new("reward-reserve").await;
+        case.ready();
+        let review = case.review().await;
+        assert_eq!(case.backend.reads.load(Relaxed), 0);
+        let id =
+            identity_withdrawal_document_id(case.owner, 31, case.destination_script.as_bytes())
+                .into_buffer();
+        assert_eq!(
+            case.withdraw(review).await,
+            Ok((id, RewardWithdrawalOutcome::Unclear))
+        );
+        assert_eq!(case.backend.reads.load(Relaxed), 1);
+        let db = open_receipts(&case.backend.path).unwrap();
+        let pending = RewardAttempt::pending(&db, case.owner).unwrap().unwrap();
+        assert_eq!(pending.script, case.destination_script.as_bytes());
+        assert!(reward_owner_bound(&db, &case.wallet.wallet_id(), case.owner).unwrap());
+        assert_eq!(case.withdraw(review).await, Err(Failure::AlreadyPending));
+        assert_eq!(
+            case.chain
+                .withdraw_rewards(
+                    &case.backend.path,
+                    case.wallet.clone(),
+                    &case.keys,
+                    case.owner,
+                    0,
+                    "invalid",
+                    None
+                )
+                .await,
+            Err(Failure::AlreadyPending)
+        );
+        case.backend.status = Err("offline".into());
+        let read = case.read().await.unwrap();
+        assert!(read.pending);
+        assert_eq!(read.history.len(), 1);
+        assert_eq!(read.history[0].document_id, id);
+        assert_eq!(read.history[0].amount, (AMOUNT / 1000) as i64);
+        assert_eq!(read.history[0].to, case.destination);
+        assert_eq!(case.backend.reads.load(Relaxed), 2);
+        case.backend.status = Ok(Some((WithdrawalStatus::Complete, 99)));
+        let b = &case.backend;
+        case.chain
+            .recheck_recorded(b, &b.path, case.owner)
+            .await
+            .unwrap();
+        assert_eq!(b.reads.load(Relaxed), 2);
+        db.execute(
+            "UPDATE reward_receipt_reads SET started=unixepoch()-120",
+            [],
+        )
+        .unwrap();
+        case.chain
+            .recheck_recorded(b, &b.path, case.owner)
+            .await
+            .unwrap();
+        case.chain
+            .recheck_recorded(b, &b.path, case.owner)
+            .await
+            .unwrap();
+        assert_eq!(b.reads.load(Relaxed), 3);
+        assert_eq!(
+            pending.saved_outcome(&db).unwrap(),
+            RewardWithdrawalOutcome::Submitted(WithdrawalStatus::Complete)
+        );
+        let history = case
+            .chain
+            .reward_history(&b.path, case.owner, &case.wallet)
+            .await
+            .unwrap();
+        assert_eq!(
+            history[0].status,
+            Some(evolite_api::WithdrawalState::Complete)
+        );
+        assert_eq!(
+            case.chain
+                .check_reward_receipt(b, b.path.parent().unwrap(), &pending)
+                .await,
+            Ok(RewardWithdrawalOutcome::Unclear)
+        );
+        assert_eq!(b.broadcasts.load(Relaxed), 1);
+        drop(db);
+        case.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reward_history_merges_matching_documents_once_and_preserves_local_time() {
+        use evolite_api::WithdrawalState;
+        let case = Case::new("reward-merged-history").await;
+        let b = &case.backend;
+        let db = open_receipts(&b.path).unwrap();
+        let local = RewardAttempt {
+            owner: case.owner,
+            nonce: 31,
+            amount: AMOUNT,
+            balance_before: Some(b.identity.balance()),
+            script: case.destination_script.to_bytes(),
+            hash: [33; 32],
+        };
+        local.reserve(&db, 0).unwrap();
+        db.execute(
+            "UPDATE reward_withdrawals SET created_at=100 WHERE tx_hash=?1",
+            [local.hash.as_slice()],
+        )
+        .unwrap();
+        let matched = identity_withdrawal_document_id(case.owner, 31, &local.script);
+        let separate = identity_withdrawal_document_id(case.owner, 32, b.script.as_bytes());
+        // The restored copy is newer than both payments. The merged row keeps
+        // the original local timestamp and takes its status and net from proof.
+        for (id, amount, script, at, status) in [
+            (matched, AMOUNT, local.script.as_slice(), 300, 3),
+            (separate, AMOUNT / 2, b.script.as_bytes(), 200, 2),
+        ] {
+            let amount = sql_integer(amount).expect("fixture amount fits a SQLite INTEGER");
+            db.execute(
+                "INSERT INTO reward_documents(id, owner, amount, script, created_at, status, proved_height, core_fee)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, 99, 190000)",
+                rusqlite::params![id.as_slice(), case.owner.as_slice(), amount, script, at, status],
+            ).unwrap();
+        }
+        let history = case
+            .chain
+            .reward_history(&b.path, case.owner, &case.wallet)
+            .await
+            .unwrap();
+        assert_eq!(history.len(), 2);
+        let newer = &history[0];
+        assert_eq!((newer.document_id, newer.at), (separate.to_buffer(), 200));
+        assert_eq!(
+            newer.to,
+            dashcore::Address::from_script(&b.script, case.wallet.network())
+                .unwrap()
+                .to_string()
+        );
+        assert_eq!(newer.status, Some(WithdrawalState::Broadcasted));
+        assert_eq!(newer.amount, (AMOUNT / 2000) as i64);
+        assert_eq!(newer.net_duffs, Some(newer.amount - 190));
+        let older = &history[1];
+        assert_eq!((older.document_id, older.at), (matched.to_buffer(), 100));
+        assert_eq!(older.to, case.destination);
+        assert_eq!(older.amount, (AMOUNT / 1000) as i64);
+        assert_eq!(older.status, Some(WithdrawalState::Complete));
+        assert_eq!(older.net_duffs, Some(older.amount - 190));
+        assert_eq!(older.fee_credits, None);
+        assert_eq!(
+            local.saved_outcome(&db).unwrap(),
+            RewardWithdrawalOutcome::Submitted(WithdrawalStatus::Complete)
+        );
+        drop(db);
+        assert_eq!(
+            case.chain
+                .reward_history(&b.path, case.owner, &case.wallet)
+                .await
+                .unwrap(),
+            history
+        );
+        assert_eq!(b.reads.load(Relaxed), 0);
+        assert_eq!(b.broadcasts.load(Relaxed), 0);
+        case.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reward_proved_status_wins_even_after_a_transport_error() {
+        let mut case = Case::new("reward-submitted").await;
+        case.ready();
+        let review = case.review().await;
+        case.backend.status = Ok(Some((WithdrawalStatus::Queued, 98)));
+        let (_, outcome) = case.withdraw(review).await.unwrap();
+        assert_eq!(
+            outcome,
+            RewardWithdrawalOutcome::Submitted(WithdrawalStatus::Queued)
+        );
+        assert_eq!(case.backend.broadcasts.load(Relaxed), 1);
+        assert_eq!(case.backend.reads.load(Relaxed), 1);
+        case.finish().await;
     }
 }

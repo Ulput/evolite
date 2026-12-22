@@ -502,3 +502,439 @@ async fn core_payout_transfer_review_rejects_p2sh_replacement_before_key_access(
     ));
     assert_eq!(path_reads.get(), 0);
 }
+
+#[test]
+fn core_payout_anchor_requires_agreement_and_a_recent_tip() {
+    let hash = BlockHash::from_byte_array([3; 32]);
+    let at = |height| AnchorEvidence {
+        applied: Some((height, hash)),
+        live: Some((height, hash)),
+        platform: height,
+        validated: height,
+        tip: height,
+        target: height,
+        synced: true,
+    };
+    let good = at(9);
+    for bad in [
+        at(0),
+        AnchorEvidence {
+            applied: None,
+            ..good
+        },
+        AnchorEvidence { live: None, ..good },
+        AnchorEvidence {
+            live: Some((9, BlockHash::all_zeros())),
+            ..good
+        },
+        AnchorEvidence {
+            live: Some((10, hash)),
+            ..good
+        },
+        AnchorEvidence {
+            platform: 8,
+            ..good
+        },
+        AnchorEvidence {
+            validated: 8,
+            ..good
+        },
+        AnchorEvidence { tip: 8, ..good },
+        AnchorEvidence { target: 10, ..good },
+        AnchorEvidence {
+            synced: false,
+            ..good
+        },
+    ] {
+        assert_eq!(bad.verified(), Err(Error::UnverifiedPayout));
+    }
+    let verified = good.verified().unwrap();
+    assert_eq!(anchor_of(verified, 100, 1000), Ok(hash));
+    for now in [99, 1001] {
+        assert_eq!(anchor_of(verified, 100, now), Err(Error::UnverifiedPayout));
+    }
+}
+
+struct Blocks {
+    registration: Option<Transaction>,
+    blocks: Vec<Block>,
+    reads: std::sync::atomic::AtomicUsize,
+    transient: bool,
+    stall: bool,
+}
+impl Blocks {
+    fn new(tx: &Transaction, blocks: Vec<Block>) -> Self {
+        Self {
+            registration: Some(tx.clone()),
+            blocks,
+            reads: Default::default(),
+            transient: false,
+            stall: false,
+        }
+    }
+    fn count(&self) -> usize {
+        self.reads.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    fn charge(&self, settings: dash_sdk::RequestSettings, limit: usize) {
+        assert_eq!(settings.max_decoding_message_size, Some(limit));
+        assert_eq!(settings.retries, Some(0));
+        assert_eq!(settings.ban_failed_address, Some(false));
+        self.reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+impl PayoutFetch for Blocks {
+    async fn placement(
+        &self,
+        _id: Txid,
+        settings: dash_sdk::RequestSettings,
+    ) -> Result<Option<Transaction>, dash_sdk::Error> {
+        self.charge(settings, REGISTRATION_BYTES);
+        if self.stall {
+            return std::future::pending().await;
+        }
+        if self.transient {
+            return Err(dash_sdk::Error::DapiClientError(
+                dash_sdk::dapi_client::DapiClientError::NoAvailableAddresses,
+            ));
+        }
+        Ok(self.registration.clone())
+    }
+    async fn block(
+        &self,
+        hash: BlockHash,
+        settings: dash_sdk::RequestSettings,
+    ) -> Result<Option<Block>, dash_sdk::Error> {
+        self.charge(settings, BLOCK_BYTES);
+        Ok(self.blocks.iter().find(|b| b.block_hash() == hash).cloned())
+    }
+    fn now(&self) -> Result<u64, Error> {
+        Ok(1_800_000_000)
+    }
+}
+type Cache = tokio::sync::Mutex<PayoutCache>;
+const NETWORK: dashcore::Network = dashcore::Network::Testnet;
+fn fresh(previous: BlockHash, txs: &[Transaction]) -> Block {
+    let mut result = block(previous, txs);
+    result.header.time = 1_800_000_000;
+    result
+}
+
+#[tokio::test]
+async fn core_payout_lookup_authenticates_updates_and_reuses_only_exact_checkpoints() {
+    let tx = register();
+    let id = tx.txid();
+    let base = fresh(BlockHash::all_zeros(), std::slice::from_ref(&tx));
+    let child = fresh(base.block_hash(), &[]);
+    let replacement = ScriptBuf::from(super::super::super::p2pkh_of(&[7; 20]));
+    let updated = fresh(child.block_hash(), &[update(&tx, replacement.clone())]);
+    let cache = Cache::default();
+    let source = Blocks::new(&tx, vec![base.clone(), child.clone(), updated.clone()]);
+    let read = |hash, height| lookup_with(&source, &cache, NETWORK, id, hash, height, false);
+    let held = cache.lock().await;
+    assert_eq!(read(base.block_hash(), 1).await, Err(Error::Unavailable));
+    drop(held);
+    assert_eq!(read(base.block_hash(), 1).await, Ok(p2pkh()));
+    assert_eq!(read(base.block_hash(), 1).await, Ok(p2pkh()));
+    assert_eq!(source.count(), 2);
+    assert_eq!(read(child.block_hash(), 2).await, Ok(p2pkh()));
+    assert_eq!(source.count(), 4);
+    assert_eq!(read(updated.block_hash(), 3).await, Ok(replacement.clone()));
+    assert_eq!(read(updated.block_hash(), 4).await, Ok(replacement));
+    assert_eq!(source.count(), 8);
+}
+
+#[tokio::test]
+async fn core_payout_lookup_accepts_v2_and_rejects_invalid_registrations_before_scanning() {
+    use dashcore::consensus::encode::{deserialize, serialize};
+    use dashcore::transaction::special_transaction::provider_registration::ProviderRegistrationPayload;
+
+    let mut tx = register();
+    let Some(TransactionPayload::ProviderRegistrationPayloadType(reg)) =
+        &mut tx.special_transaction_payload
+    else {
+        panic!("registration")
+    };
+    *reg = ProviderRegistrationPayload::new(
+        ProviderMasternodeType::HighPerformance,
+        0,
+        reg.collateral_outpoint,
+        "192.0.2.1:19999".parse().unwrap(),
+        reg.owner_key_hash,
+        reg.operator_public_key,
+        reg.voting_key_hash,
+        reg.operator_reward,
+        p2pkh(),
+        reg.inputs_hash,
+        reg.signature.clone(),
+        reg.platform_node_id,
+        Some(26656),
+        Some(443),
+    );
+    assert_eq!(reg.version, 2);
+    let tx: Transaction = deserialize(&serialize(&tx)).unwrap();
+    let base = fresh(BlockHash::all_zeros(), std::slice::from_ref(&tx));
+    let cache = Cache::default();
+    let source = Blocks::new(&tx, vec![base.clone()]);
+    assert_eq!(
+        lookup_with(
+            &source,
+            &cache,
+            NETWORK,
+            tx.txid(),
+            base.block_hash(),
+            1,
+            false
+        )
+        .await,
+        Ok(p2pkh())
+    );
+    assert_eq!(source.count(), 2);
+    assert_eq!(
+        cache.lock().await.nodes[&(NETWORK, tx.txid())].checkpoint,
+        Some((base.block_hash(), 1, p2pkh()))
+    );
+
+    // Recompute the txid and the block commitment after each individual change.
+    let outside = tx.output.len() as u32;
+    for (kind, mode, collateral) in [
+        (ProviderMasternodeType::Regular, 0, None),
+        (ProviderMasternodeType::HighPerformance, 1, None),
+        (
+            ProviderMasternodeType::HighPerformance,
+            0,
+            Some(OutPoint::new(Txid::all_zeros(), outside)),
+        ),
+    ] {
+        let mut bad = tx.clone();
+        let Some(TransactionPayload::ProviderRegistrationPayloadType(reg)) =
+            &mut bad.special_transaction_payload
+        else {
+            panic!("registration")
+        };
+        reg.masternode_type = kind;
+        reg.masternode_mode = mode;
+        if let Some(outpoint) = collateral {
+            reg.collateral_outpoint = outpoint;
+        }
+        let base = fresh(BlockHash::all_zeros(), std::slice::from_ref(&bad));
+        let source = Blocks::new(&bad, vec![base.clone()]);
+        let cache = Cache::default();
+        let id = bad.txid();
+        assert_eq!(
+            lookup_with(&source, &cache, NETWORK, id, base.block_hash(), 1, false).await,
+            Err(Error::UnverifiedPayout)
+        );
+        assert_eq!(source.count(), 1);
+        assert!(
+            cache.lock().await.nodes[&(NETWORK, id)]
+                .checkpoint
+                .is_none()
+        );
+    }
+}
+
+#[tokio::test]
+async fn core_payout_lookup_stops_at_unsupported_payloads_above_a_proved_registration() {
+    use dashcore::bls_sig_utils::BLSSignature;
+    use dashcore::transaction::special_transaction::{
+        provider_update_revocation::ProviderUpdateRevocationPayload,
+        provider_update_service::ProviderUpdateServicePayload,
+    };
+    let tx = register();
+    let id = tx.txid();
+    let base = fresh(BlockHash::all_zeros(), std::slice::from_ref(&tx));
+    let mut service = ProviderUpdateServicePayload::new(
+        None,
+        id,
+        "192.0.2.7:19999".parse().unwrap(),
+        ScriptBuf::new(),
+        tx.hash_inputs(),
+        None,
+        None,
+        None,
+        BLSSignature::from([0; 96]),
+    );
+    let mut revocation =
+        ProviderUpdateRevocationPayload::new(id, 1, tx.hash_inputs(), BLSSignature::from([0; 96]));
+    let mut registrar = update(&tx, p2pkh());
+    let Some(TransactionPayload::ProviderUpdateRegistrarPayloadType(reg)) =
+        &mut registrar.special_transaction_payload
+    else {
+        panic!("registrar update")
+    };
+    reg.provider_mode = 1;
+    // Service version zero retains the legacy address encoding. Version four
+    // would require an extended address before the block could even be hashed.
+    service.version = 0;
+    revocation.version = 4;
+    for payload in [
+        TransactionPayload::ProviderUpdateServicePayloadType(service),
+        TransactionPayload::ProviderUpdateRevocationPayloadType(revocation),
+        TransactionPayload::RawPayloadType(0xffff, vec![1, 2, 3]),
+        registrar.special_transaction_payload.unwrap(),
+    ] {
+        let mut change = tx.clone();
+        change.special_transaction_payload = Some(payload);
+        let tip = fresh(base.block_hash(), &[change]);
+        assert!(tip.check_merkle_root());
+        assert!(tip.txdata[0].is_coin_base());
+        assert!(!tip.txdata[1].is_coin_base());
+        let source = Blocks::new(&tx, vec![base.clone(), tip.clone()]);
+        let cache = Cache::default();
+        assert_eq!(
+            lookup_with(&source, &cache, NETWORK, id, tip.block_hash(), 2, false).await,
+            Err(Error::UnverifiedPayout)
+        );
+        assert_eq!(
+            source.count(),
+            2,
+            "must reject the tip before fetching its parent"
+        );
+        {
+            let guard = cache.lock().await;
+            let node = &guard.nodes[&(NETWORK, id)];
+            assert!(node.checkpoint.is_none());
+            assert!(matches!(node.failure, Some(ScanFailure::Stopped)));
+        }
+        // The parent is available and authenticates a valid single payout.
+        assert_eq!(
+            lookup_with(&source, &cache, NETWORK, id, base.block_hash(), 1, true).await,
+            Ok(p2pkh())
+        );
+    }
+}
+
+#[tokio::test]
+async fn core_payout_lookup_rejects_bad_addresses_missing_or_incomplete_evidence() {
+    let tx = register();
+    let id = tx.txid();
+    let base = fresh(BlockHash::all_zeros(), std::slice::from_ref(&tx));
+    let mut stale = base.clone();
+    stale.header.time -= 901;
+    let mut broken = base.clone();
+    broken.txdata.pop();
+    let mut duplicate = base.clone();
+    duplicate.txdata.push(base.txdata[0].clone());
+    duplicate.header.merkle_root = duplicate.compute_merkle_root().unwrap();
+    let mut missing = base.clone();
+    missing.txdata.remove(0);
+    missing.header.merkle_root = missing.compute_merkle_root().unwrap();
+    let bad = fresh(base.block_hash(), &[update(&tx, ScriptBuf::new())]);
+    for invalid in [
+        stale,
+        broken,
+        duplicate,
+        missing,
+        bad,
+        fresh(base.block_hash(), &[]),
+    ] {
+        let hash = invalid.block_hash();
+        let source = Blocks::new(&tx, vec![invalid]);
+        let cache = Cache::default();
+        assert_eq!(
+            lookup_with(&source, &cache, NETWORK, id, hash, 0, false).await,
+            Err(Error::UnverifiedPayout)
+        );
+        assert_eq!(
+            lookup_with(&source, &cache, NETWORK, id, hash, 1, false).await,
+            Err(Error::Unavailable)
+        );
+        assert_eq!(source.count(), 2);
+    }
+    for registration in [None, Some(tx.clone()), Some(update(&tx, p2pkh()))] {
+        let source = Blocks {
+            registration,
+            ..Blocks::new(&tx, vec![])
+        };
+        assert_eq!(
+            lookup_with(
+                &source,
+                &Cache::default(),
+                NETWORK,
+                id,
+                base.block_hash(),
+                1,
+                false
+            )
+            .await,
+            Err(Error::UnverifiedPayout)
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn core_payout_lookup_retries_once_at_a_new_tip_then_stops_until_explicit_retry() {
+    let tx = register();
+    let id = tx.txid();
+    let base = fresh(BlockHash::all_zeros(), std::slice::from_ref(&tx));
+    let cache = Cache::default();
+    let mut source = Blocks {
+        transient: true,
+        ..Blocks::new(&tx, vec![base.clone()])
+    };
+    let hash = base.block_hash();
+    for height in [5, 5, 6, 7] {
+        assert_eq!(
+            lookup_with(&source, &cache, NETWORK, id, hash, height, false).await,
+            Err(Error::Unavailable)
+        );
+        let guard = cache.lock().await;
+        assert_eq!(guard.retry_deadline(NETWORK, id, 5).is_some(), height == 5);
+        assert!(guard.retry_deadline(NETWORK, id, 6).is_none());
+    }
+    assert_eq!(source.count(), 2);
+    source.transient = false;
+    assert_eq!(
+        lookup_with(&source, &cache, NETWORK, id, hash, 7, true).await,
+        Ok(p2pkh())
+    );
+    source.stall = true;
+    assert_eq!(
+        lookup_with(&source, &cache, NETWORK, id, hash, 8, false).await,
+        Err(Error::Unavailable)
+    );
+    assert_eq!(source.count(), 5);
+}
+
+#[tokio::test]
+async fn core_payout_lookup_charges_before_every_fetch_and_never_overscans() {
+    let tx = register();
+    let id = tx.txid();
+    let mut blocks = vec![fresh(BlockHash::all_zeros(), std::slice::from_ref(&tx))];
+    for _ in 0..MAX_BLOCKS {
+        blocks.push(fresh(blocks.last().unwrap().block_hash(), &[]));
+    }
+    let hash = blocks.last().unwrap().block_hash();
+    for bytes in [None, Some(REGISTRATION_BYTES + BLOCK_BYTES)] {
+        let cache = Cache::default();
+        if let Some(bytes) = bytes {
+            cache
+                .lock()
+                .await
+                .nodes
+                .entry((NETWORK, id))
+                .or_default()
+                .failure = Some(ScanFailure::RetryAtNextTip {
+                height: 10,
+                budget: ScanBudget {
+                    bytes,
+                    ..ScanBudget::full()
+                },
+            });
+        }
+        let source = Blocks::new(&tx, blocks.clone());
+        assert_eq!(
+            lookup_with(&source, &cache, NETWORK, id, hash, 11, false).await,
+            Err(Error::UnverifiedPayout)
+        );
+        assert_eq!(
+            source.count(),
+            if bytes.is_some() { 2 } else { MAX_BLOCKS + 1 }
+        );
+        assert!(matches!(
+            cache.lock().await.nodes[&(NETWORK, id)].failure,
+            Some(ScanFailure::Stopped)
+        ));
+    }
+}

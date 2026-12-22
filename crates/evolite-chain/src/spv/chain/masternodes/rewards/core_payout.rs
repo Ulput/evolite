@@ -203,6 +203,22 @@ impl CachedNode {
 }
 
 impl PayoutCache {
+    #[cfg(test)]
+    pub(super) fn record_transient(
+        &mut self,
+        network: dashcore::Network,
+        id: Txid,
+        height: u32,
+        deadline: Option<std::time::Instant>,
+    ) {
+        let mut budget = ScanBudget::full();
+        if let Some(deadline) = deadline {
+            budget.deadline = deadline;
+        }
+        self.nodes.entry((network, id)).or_default().failure =
+            Some(ScanFailure::RetryAtNextTip { height, budget });
+    }
+
     pub(super) fn retry_deadline(
         &self,
         network: dashcore::Network,
@@ -264,8 +280,57 @@ fn read_error(error: dash_sdk::Error) -> Error {
     }
 }
 
+trait PayoutFetch: Sync {
+    fn placement(
+        &self,
+        id: Txid,
+        settings: dash_sdk::RequestSettings,
+    ) -> impl Future<Output = Result<Option<Transaction>, dash_sdk::Error>> + Send;
+    fn block(
+        &self,
+        hash: BlockHash,
+        settings: dash_sdk::RequestSettings,
+    ) -> impl Future<Output = Result<Option<Block>, dash_sdk::Error>> + Send;
+    fn now(&self) -> Result<u64, Error>;
+}
+
+impl PayoutFetch for dash_sdk::Sdk {
+    async fn placement(
+        &self,
+        id: Txid,
+        settings: dash_sdk::RequestSettings,
+    ) -> Result<Option<Transaction>, dash_sdk::Error> {
+        Ok(self
+            .get_transaction_placement(&id.to_string(), settings)
+            .await?
+            .map(|p| p.transaction))
+    }
+    async fn block(
+        &self,
+        hash: BlockHash,
+        settings: dash_sdk::RequestSettings,
+    ) -> Result<Option<Block>, dash_sdk::Error> {
+        self.get_block_by_hash(&hash, settings).await
+    }
+    fn now(&self) -> Result<u64, Error> {
+        unix_time()
+    }
+}
+
 pub(super) async fn lookup(
     sdk: &dash_sdk::Sdk,
+    cache: &tokio::sync::Mutex<PayoutCache>,
+    network: dashcore::Network,
+    id: Txid,
+    anchor: BlockHash,
+    height: u32,
+    retry_failed_scan: bool,
+) -> Result<ScriptBuf, Error> {
+    lookup_with(sdk, cache, network, id, anchor, height, retry_failed_scan).await
+}
+
+async fn lookup_with(
+    fetch: &impl PayoutFetch,
     cache: &tokio::sync::Mutex<PayoutCache>,
     network: dashcore::Network,
     id: Txid,
@@ -292,12 +357,12 @@ pub(super) async fn lookup(
     let deadline = tokio::time::Instant::from_std(budget.deadline);
     let read = async {
         budget.charge(REGISTRATION_BYTES)?;
-        let fetched = sdk
-            .get_transaction_placement(&id.to_string(), settings(REGISTRATION_BYTES))
+        let fetched = fetch
+            .placement(id, settings(REGISTRATION_BYTES))
             .await
             .map_err(read_error)?
             .ok_or(Error::UnverifiedPayout)?;
-        let reg = Registration::from_transaction(id, &fetched.transaction)?;
+        let reg = Registration::from_transaction(id, &fetched)?;
         let mut walk = Walk {
             next: anchor,
             height,
@@ -305,12 +370,12 @@ pub(super) async fn lookup(
         while budget.blocks > 0 {
             budget.charge(BLOCK_BYTES)?;
             budget.blocks -= 1;
-            let block = sdk
-                .get_block_by_hash(&walk.next, settings(BLOCK_BYTES))
+            let block = fetch
+                .block(walk.next, settings(BLOCK_BYTES))
                 .await
                 .map_err(read_error)?
                 .ok_or(Error::UnverifiedPayout)?;
-            if walk.next == anchor && !recent(block.header.time, unix_time()?) {
+            if walk.next == anchor && !recent(block.header.time, fetch.now()?) {
                 return Err(Error::UnverifiedPayout);
             }
             if let Some(script) = walk.accept(&reg, &block, previous)? {
@@ -364,33 +429,64 @@ pub(super) async fn current_anchor(
         .ok_or(Error::Unavailable)?;
     let headers = progress.headers().map_err(|_| Error::Unavailable)?;
     let locks = progress.chainlocks().map_err(|_| Error::Unavailable)?;
-    let lock = wallet
+    let applied = wallet
         .state()
         .await
         .core_wallet
         .last_applied_chain_lock()
-        .cloned()
-        .ok_or(Error::UnverifiedPayout)?;
-    let height = lock.block_height;
-    if locks.live_chainlock() != Some((height, lock.block_hash))
-        || height == 0
-        || platform_core_height != height
-        || locks.best_validated_height() != height
-        || headers.tip_height() != height
-        || headers.target_height() != height
-        || headers.state() != dash_spv::SyncState::Synced
-    {
-        return Err(Error::UnverifiedPayout);
-    }
+        .map(|lock| (lock.block_height, lock.block_hash));
+    let evidence = AnchorEvidence {
+        applied,
+        live: locks.live_chainlock(),
+        platform: platform_core_height,
+        validated: locks.best_validated_height(),
+        tip: headers.tip_height(),
+        target: headers.target_height(),
+        synced: headers.state() == dash_spv::SyncState::Synced,
+    };
+    // Reject a disagreement before asking SPV for the tip time.
+    let hash = evidence.verified()?;
     let timestamp = manager
         .spv()
         .tip_block_time()
         .await
         .ok_or(Error::Unavailable)?;
-    if !recent(timestamp, unix_time()?) {
+    anchor_of(hash, timestamp, unix_time()?)
+}
+
+#[derive(Clone, Copy)]
+struct AnchorEvidence {
+    applied: Option<(u32, BlockHash)>,
+    live: Option<(u32, BlockHash)>,
+    platform: u32,
+    validated: u32,
+    tip: u32,
+    target: u32,
+    synced: bool,
+}
+
+impl AnchorEvidence {
+    fn verified(self) -> Result<BlockHash, Error> {
+        let (height, hash) = self.applied.ok_or(Error::UnverifiedPayout)?;
+        if self.live != self.applied
+            || height == 0
+            || self.platform != height
+            || self.validated != height
+            || self.tip != height
+            || self.target != height
+            || !self.synced
+        {
+            return Err(Error::UnverifiedPayout);
+        }
+        Ok(hash)
+    }
+}
+
+fn anchor_of(hash: BlockHash, timestamp: u32, now: u64) -> Result<BlockHash, Error> {
+    if !recent(timestamp, now) {
         return Err(Error::UnverifiedPayout);
     }
-    Ok(lock.block_hash)
+    Ok(hash)
 }
 
 #[cfg(test)]
