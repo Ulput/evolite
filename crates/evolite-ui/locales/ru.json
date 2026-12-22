@@ -326,7 +326,7 @@
   "The Private pool is not connected. Connect it to answer this private request.": "Приватный пул не подключён. Подключите его, чтобы ответить на этот приватный запрос.",
   "The network is unavailable. The request was not sent — check the connection and try again.": "Сеть недоступна. Запрос не отправлен — проверьте подключение и попробуйте снова.",
   "The payment channel to @{} is still being prepared. Sync again in a minute — the contact is fine.": "Канал для платежей @{} ещё готовится. Синхронизируйтесь ещё раз через минуту — контакт в порядке.",
-  "This identity does not have the keys needed for a private request.": "У этой identity нет ключей, нужных для приватного запроса.",
+  "This identity does not have the keys needed for a private request.": "У этой личности нет ключей, нужных для приватного запроса.",
   "This wallet's recovery phrase does not match its DashPay keys. The request was not sent and nothing was paid.": "Фраза восстановления кошелька не подходит к его ключам DashPay. Запрос не отправлен, оплаты не было.",
   "Top up the Private pool": "Пополнить «Приватный пул»",
   "You replied privately to {}": "Вы ответили {} приватно",
