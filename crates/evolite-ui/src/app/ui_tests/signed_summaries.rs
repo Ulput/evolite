@@ -37,7 +37,7 @@ fn now_and_after_stay_as_signed_while_the_write_runs() {
         .flow
         .set_stage(crate::components::spend_flow::Stage::Waiting {
             ask: 999_999,
-            signed: (),
+            signed: None,
         });
     with_wallet(&mut kit, move |w| w.balances.credits -= fee);
     kit.run_steps(3);
