@@ -8,7 +8,8 @@ read-only repository access. Keep secrets and write access out of pull requests.
 ## Admission
 
 Create and protect the GitHub environment `core-regtest` **before** enabling the
-job. Require a reviewer for every run and rerun. Disable protection bypass.
+job. Require independent review for each run and rerun. Prevent self-review
+and disable protection bypass.
 Do not approve a run if these rules are missing. The job cannot establish or
 verify its own reviewer policy.
 
@@ -32,7 +33,14 @@ as the candidate. For scheduled or manually dispatched nightly runs, verify
 the commit resolved by the `which` job. Reject unexpected changes before any
 runner starts. An altered workflow could omit its own checks.
 
-After approval, the job checks out three revisions independently, verifies
+After approval, before any checkout, the job checks the caller's repository
+and exact workflow path in `github.workflow_ref`. It accepts only this
+repository's `.github/workflows/ci.yml` for PRs and `.github/workflows/nightly.yml`
+for scheduled or manually dispatched nightly runs. A missing or mismatched
+caller blocks the job (exit 2). Confirm the caller context on the first
+approved Actions runs for both workflows.
+
+The job then checks out three revisions independently, verifies
 their HEADs and clean status, and compares both workflow files byte for byte
 with the reviewed copies. It also checks the candidate Rust probe against
 the reference. Only the reference launches the supervisor. The fetcher and
@@ -120,7 +128,7 @@ requires both actual EHF signals. Do not turn either gap into a pass.
 Offline contract checks are separate. Run each file with `python3 -I -S -B`.
 
 * `ci/reliability/dashcore/test_contract.py`
-* `ci/reliability/test_core_job.py`
+* `ci/reliability/test_core_job.py` (requires Bash for the first workflow step)
 * `tests/reliability/differential/test_contract.py`
 * `tests/reliability/special/test_contract.py`
 * `ci/test_nightly_verdict.py` (requires Bash)

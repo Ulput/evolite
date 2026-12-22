@@ -28,6 +28,7 @@ jobs:
       - name: Validate reviewed revisions and caller
         shell: bash
         env:
+          CALLER_REF: ${{ github.workflow_ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
@@ -36,11 +37,15 @@ jobs:
             { echo "BLOCKED trust configuration EXIT=2"; exit 2; }
           case "$GITHUB_EVENT_NAME:$MODE" in
             pull_request:pr)
+              caller=ci
               [[ "$TARGET_SHA" == "$PR_HEAD" ]] ||
                 { echo "BLOCKED unexpected PR target EXIT=2"; exit 2; } ;;
-            schedule:nightly|workflow_dispatch:nightly) ;;
+            schedule:nightly|workflow_dispatch:nightly) caller=nightly ;;
             *) echo "BLOCKED unexpected caller EXIT=2"; exit 2 ;;
           esac
+          [[ -n "${GITHUB_REPOSITORY:-}" &&
+             "${CALLER_REF:-}" == "$GITHUB_REPOSITORY/.github/workflows/$caller.yml@refs/"?* ]] ||
+            { echo "BLOCKED unexpected workflow reference EXIT=2"; exit 2; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TRUST_REVISION }}

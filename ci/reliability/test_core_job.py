@@ -3,8 +3,10 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
+import textwrap
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -16,6 +18,70 @@ import observations as obs
 import regtest
 import release
 import run
+
+
+class WorkflowContract(unittest.TestCase):
+    repository = "example/wallet"
+    pr = "example/wallet/.github/workflows/ci.yml@refs/pull/42/merge"
+    nightly = "example/wallet/.github/workflows/nightly.yml@refs/heads/master"
+
+    def setUp(self):
+        # Exercise the actual first step without a YAML dependency under python -I -S.
+        workflow = (ROOT / ".github/workflows/core-regtest.yml").read_text(encoding="utf-8")
+        steps = workflow.split("\n    steps:\n", 1)[1]
+        first, following = steps.split("\n      - ", 1)
+        self.assertTrue(following.startswith("uses: actions/checkout@"))
+        header, script = first.split("\n        run: |\n", 1)
+        self.assertIn("shell: bash", header)
+        self.assertIn("PR_HEAD: ${{ github.event.pull_request.head.sha }}", header)
+        self.script = textwrap.dedent(script)
+        self.header = header
+
+    def check_step(self, expected, event="pull_request", mode="pr", caller=pr, **changes):
+        env = dict(GITHUB_REPOSITORY=self.repository, GITHUB_EVENT_NAME=event, MODE=mode,
+                   TRUST_REVISION="a" * 40, WORKFLOW_SHA="b" * 40, TARGET_SHA="c" * 40,
+                   PR_HEAD="c" * 40 if event == "pull_request" else "")
+        if caller is not None:
+            env["CALLER_REF"] = caller
+        env.update(changes)
+        result = subprocess.run(["bash", "--noprofile", "--norc", "-c", self.script],
+                                env=env, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, expected)
+        if expected:
+            self.assertIn(b"BLOCKED", result.stdout)
+
+    def test_caller_ref_comes_from_github(self):
+        self.assertIn("CALLER_REF: ${{ github.workflow_ref }}", self.header)
+
+    def test_pr_merge_workflow_can_check_a_distinct_head(self):
+        self.check_step(0)
+
+    def test_scheduled_and_manual_nightly(self):
+        for event in ("schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.check_step(0, event, "nightly", self.nightly)
+
+    def test_wrong_or_missing_caller_blocks_before_checkout(self):
+        for event, mode, valid, other in (("pull_request", "pr", self.pr, self.nightly),
+                                          ("schedule", "nightly", self.nightly, self.pr),
+                                          ("workflow_dispatch", "nightly", self.nightly, self.pr)):
+            wrong_path = other.split("@")[0] + "@" + valid.split("@")[1]
+            for caller in (None, "", wrong_path, valid.replace("example/", "other/"),
+                           valid.replace(".yml@", ".yml.bak@"),
+                           valid.split("@")[0] + "@", valid.replace(".yml@", ".yml@copy.yml@")):
+                with self.subTest(event=event, caller=caller):
+                    self.check_step(2, event, mode, caller)
+
+    def test_wrong_event_mode_or_target_blocks_before_checkout(self):
+        self.check_step(2, "pull_request", "nightly", self.nightly)
+        self.check_step(2, "workflow_dispatch", "pr", self.pr)
+        self.check_step(2, "schedule", "pr", self.pr)
+        self.check_step(2, "push", "pr", self.pr)
+        self.check_step(2, PR_HEAD="d" * 40)
+        self.check_step(2, GITHUB_REPOSITORY="")
+        for name in ("TRUST_REVISION", "TARGET_SHA", "WORKFLOW_SHA"):
+            with self.subTest(name=name):
+                self.check_step(2, **{name: "dev"})
 
 
 class FetchContract(unittest.TestCase):
