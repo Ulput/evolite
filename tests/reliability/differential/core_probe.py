@@ -21,7 +21,7 @@ class SelectionOnly(Unavailable):
     """The selection guard is not a full wallet admission decision."""
 
 
-class Rejection(Exception):
+class Rejection(RuntimeError):
     """Only for a decoded JSON-RPC error from the requested operation."""
 
     def __init__(self, code, message):

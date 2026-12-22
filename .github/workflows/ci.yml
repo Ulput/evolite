@@ -39,6 +39,13 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  regtest:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/core-regtest.yml
+    with:
+      target: ${{ github.event.pull_request.head.sha }}
+      mode: pr
+
   linux:
     name: linux
     runs-on: ubuntu-24.04

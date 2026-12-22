@@ -93,6 +93,13 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
+  regtest:
+    needs: which
+    uses: ./.github/workflows/core-regtest.yml
+    with:
+      target: ${{ needs.which.outputs.sha }}
+      mode: nightly
+
   windows:
     name: windows (sweeps, clippy, command line)
     needs: which
@@ -267,7 +274,7 @@ jobs:
 
   verdict:
     name: verdict
-    needs: [which, windows, linux, security]
+    needs: [which, windows, linux, security, regtest]
     if: ${{ !cancelled() && needs.which.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     # Waits up to 90 minutes for ci.yml's run of the same commit.
@@ -294,10 +301,13 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           SHA: ${{ needs.which.outputs.sha }}
           NIGHTLY_JOBS: ${{ needs.windows.result }} ${{ needs.linux.result }} ${{ needs.security.result }}
+          CORE_REGTEST: ${{ needs.regtest.result }}
           # Off only when asked by hand: on the schedule `inputs` is empty.
           READ_CI: ${{ (github.event_name == 'workflow_dispatch' && inputs.ci == false && '--no-ci') || '--ci' }}
         run: |
           mkdir -p out
+          # A failed or missing real node check must never mint a green marker.
+          if [[ "$CORE_REGTEST" != success ]]; then export NIGHTLY_JOBS=blocked; fi
           set +e
           python3 evolite-rust/ci/nightly-verdict.py --sha "$SHA" --out "out/nightly-${SHA:0:8}.txt" "$READ_CI" \
             reports/reports-windows reports/reports-linux reports/reports-security

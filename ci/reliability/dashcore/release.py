@@ -11,6 +11,7 @@ from pathlib import Path
 VERSION = "24.0.0"
 SOURCE = f"https://github.com/dashpay/dash/releases/download/v{VERSION}/"
 ARCHIVE = f"dashcore-{VERSION}-x86_64-linux-gnu.tar.gz"
+ARCHIVE_SIZE = 67_629_483
 ARCHIVE_SHA256 = "1ffce395e035fb2ee617c92e6eeaab139ca3d10db6f83d4e816136b726512c5e"
 MANIFEST = "SHA256SUMS.asc"
 MANIFEST_SHA256 = "a75be6c411c4c0bf48bd24c738de1c3fcdbaf74300d1cb4e83af03c60778798b"

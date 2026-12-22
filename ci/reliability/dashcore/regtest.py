@@ -203,7 +203,7 @@ def bootstrap(rpc, report):
     expect(rpc("getbestblockhash") == tip["bestblockhash"])
 
 
-def run_node(work, report, authorize):
+def run_node(work, report, authorize, suite=None):
     data = work / "data"
     data.mkdir(mode=0o700)
     env = {"HOME": str(work), "TMPDIR": str(work), "LC_ALL": "C"}
@@ -243,10 +243,14 @@ def run_node(work, report, authorize):
             return result.stdout.decode("ascii").strip()
         return json.loads(result.stdout, parse_float=Decimal)
 
+    extra = []
+    if suite is not None:
+        rpc = suite.connect(data, port)
+        extra = ["-txindex=1", "-fallbackfee=0.0001", *suite.options()]
     authorize()
     start = time.monotonic()
     process = subprocess.Popen(
-        [work / "dashd", *common, *ISOLATION, "-server=1", "-daemon=0", "-printtoconsole=0"],
+        [work / "dashd", *common, *ISOLATION, *extra, "-server=1", "-daemon=0", "-printtoconsole=0"],
         cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -255,6 +259,12 @@ def run_node(work, report, authorize):
         report["rpc_ready_ms"] = wait_ready(rpc, process, start)
         report["evidence"]["rpc_ready"] = True
         bootstrap(rpc, report)
+        if suite is not None:
+            suite.measure(rpc)
+            current = check_network(rpc, report)
+            check_nodes(rpc, current["blocks"], report)
+            check_deployments(rpc("getdeploymentinfo"), current, report)
+            expect(rpc("getbestblockhash") == current["bestblockhash"])
         check_network(rpc, report)
         expect(process.poll() is None)
     finally:

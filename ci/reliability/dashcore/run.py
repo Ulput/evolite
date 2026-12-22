@@ -16,7 +16,8 @@ import time
 
 EXIT = {"PASS": 0, "FAIL": 1, "BLOCKED": 2}
 SOURCE = Path("ci/reliability/dashcore")
-MODULES = ("run.py", "admission.py", "release.py", "regtest.py")
+MODULES = ("run.py", "admission.py", "release.py", "regtest.py", "observations.py")
+PROBES = ("tests/reliability/differential/core_probe.py", "tests/reliability/special/regtest.py")
 
 
 def require(condition):
@@ -64,6 +65,14 @@ def check_revisions(args, report):
     target = args.target_root.resolve(strict=True)
     require(not target.is_relative_to(root) and not root.is_relative_to(target))
     check_head(target, args.sha)
+    if getattr(args, "profile", None):
+        for path in (*PROBES, "crates/evolite-chain/src/testdata/shared_dashd.json",
+                     "crates/evolite-chain/src/testdata/shared_update.json"):
+            src = root / path
+            require(src.resolve(strict=True) == src and src.is_file())
+            require(src.read_bytes() == git(root, "cat-file", "blob", f"{args.trust_revision}:{path}"))
+        for checkout in (root, target):
+            require(not git(checkout, "status", "--porcelain", "--untracked-files=all"))
     report["stage"] = "input_isolation"
     for path in (args.assets, args.bundle, args.authorization):
         require(path.is_absolute() and not path.resolve().is_relative_to(target))
@@ -82,7 +91,16 @@ def context(argv, report):
     parser.add_argument("--mode", required=True, choices=("pr", "nightly", "release"))
     parser.add_argument("--require-shares", action="store_true")
     parser.add_argument("--require-valid-nodes", action="store_true")
+    parser.add_argument("--profile", choices=("native", "shared"))
+    parser.add_argument("--worker", type=Path)
+    parser.add_argument("--worker-sha256")
+    parser.add_argument("--image")
     args = parser.parse_args(argv)
+    if args.profile:
+        require(args.worker and args.worker.is_absolute() and args.worker.is_file())
+        require(re.fullmatch("[0-9a-f]{64}", args.worker_sha256 or ""))
+        require(re.fullmatch("sha256:[0-9a-f]{64}", args.image or ""))
+        report.update(profile=args.profile, worker_sha256=args.worker_sha256, groups={})
     for revision in (args.sha, args.trust_revision):
         require(re.fullmatch("[0-9a-f]{40}", revision))
     require(re.fullmatch("[A-Za-z0-9_-]{1,80}", args.run))
@@ -99,11 +117,12 @@ def trusted_run(args, report):
     sys.path.append(str(directory))
     try:
         import admission
+        import observations
         import regtest
         import release
     finally:
         sys.path.pop()
-    for module in (admission, release, regtest):
+    for module in (admission, observations, release, regtest):
         require(Path(module.__file__).resolve() == directory / (module.__name__ + ".py"))
 
     full = args.mode in ("nightly", "release")
@@ -123,8 +142,12 @@ def trusted_run(args, report):
             admission.current(args, decision, report)
             report["stage"] = saved_stage
 
-        regtest.run_node(work, report, authorize)
-    except release.Blocked:
+        if report.get("profile"):
+            suite = observations.Suite(args, report, authorize, PROBES)
+            regtest.run_node(work, report, authorize, suite)
+        else:
+            regtest.run_node(work, report, authorize)
+    except (release.Blocked, regtest.RpcUnavailable):
         return
     finally:
         stage = report["stage"]
@@ -139,7 +162,18 @@ def trusted_run(args, report):
         admission.current(args, decision, report)
     except release.Blocked:
         return
-    regtest.classify(report, **report["required"])
+    if report.get("profile") == "shared":
+        # A controlled activation is never evidence for native EHF readiness.
+        report["scope"] = "controlled_shared_only"
+        report["native_ehf_verified"] = False
+        report["stage"] = "controlled_activation"
+        if report["groups"].get("shared", {}).get("result") == "PASS":
+            report["infrastructure"] = "PASS"
+    else:
+        regtest.classify(report, **report["required"])
+    if report.get("profile"):
+        observations.verdict(report)
+        report["finalized"] = True
 
 
 def execute(argv):
@@ -160,6 +194,9 @@ def execute(argv):
         report["infrastructure"] = "FAIL"
     if report["stage"] == "cleanup":
         report["infrastructure"] = "FAIL"
+    if "groups" in report and not report.get("finalized"):
+        # A revoked grant or a changed checkout invalidates earlier observations.
+        report.update(groups={}, finalized=False, evidence={})
     report["duration_ms"] = int((time.monotonic() - start) * 1000)
     return report
 
