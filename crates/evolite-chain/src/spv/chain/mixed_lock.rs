@@ -135,7 +135,10 @@ impl Chain {
         }
         // On 5.1: our own send is never expired as a peer's frozen spend.
         self.mark_own(signed.transaction().txid());
-        match wallet.core().broadcast_finalized_transaction(&signed).await {
+        let dispatch = wallet.core().broadcast_finalized_transaction(&signed);
+        #[cfg(test)]
+        let dispatch = tests::dispatch(wallet, &signed, dispatch);
+        match dispatch.await {
             Ok(_) => Ok(MixedLock {
                 out_point,
                 credit,
@@ -420,11 +423,230 @@ impl Chain {
 
 #[cfg(test)]
 mod tests {
-    use super::super::addresses::tests::{open_on, store_paths};
+    use super::super::addresses::tests::{close_store, open_on, store_paths};
     use super::*;
     use dpp::identity::state_transition::asset_lock_proof::chain::ChainAssetLockProof;
     use dpp::prelude::AssetLockProof;
     use key_wallet::dashcore::{PubkeyHash, TxOut, Txid};
+    use key_wallet::wallet::managed_wallet_info::transaction_builder::BuilderError;
+    use platform_wallet::{PlatformWalletError, TrackedAssetLock};
+    use std::collections::BTreeSet;
+
+    // Real CoinJoin inputs with paths the signer can derive. Keep one spare so
+    // the availability check can distinguish "held" from a failed build.
+    async fn fund(wallet: &PlatformWallet) -> [Utxo; 2] {
+        let mut state = wallet.state_mut().await;
+        let account = state
+            .core_wallet
+            .accounts
+            .coinjoin_accounts
+            .get_mut(&0)
+            .unwrap();
+        let addresses = account.keys().managed_account_type().all_addresses();
+        [0u8, 1].map(|n| {
+            let mut coin = fake_coin(70 + n);
+            coin.address = addresses[usize::from(n)].clone();
+            coin.txout.script_pubkey = coin.address.script_pubkey();
+            account.utxos.insert(coin.outpoint, coin.clone());
+            coin
+        })
+    }
+
+    // Only the SDK's funding step sees reservations. Drain all free inputs in
+    // an unsigned probe, releasing its own token before the lock can continue.
+    async fn available(wallet: &PlatformWallet) -> BTreeSet<OutPoint> {
+        let mut manager = wallet.wallet_manager().write().await;
+        let (held, info) = manager
+            .get_wallet_and_info_mut(&wallet.wallet_id())
+            .unwrap();
+        let funds = info
+            .core_wallet
+            .accounts
+            .coinjoin_accounts
+            .get_mut(&0)
+            .unwrap();
+        let script = funds.utxos.values().next().unwrap().address.script_pubkey();
+        let (tx, _, token) = crate::mixed_lock::lock_builder(&[], script)
+            .add_funding(funds, &held.accounts.coinjoin_accounts[&0])
+            .build_unsigned_reserved()
+            .expect("at least the spare is free");
+        funds.release_reservation_if_owner(&tx, token.unwrap());
+        tx.input.into_iter().map(|i| i.previous_output).collect()
+    }
+
+    #[derive(Clone, Copy)]
+    enum Dispatch {
+        Unstarted,
+        Stale,
+        Unclear,
+    }
+
+    struct Snapshot {
+        lock: TrackedAssetLock,
+        free: BTreeSet<OutPoint>,
+    }
+
+    tokio::task_local! {
+        static DISPATCH: (Dispatch, std::sync::mpsc::Sender<Snapshot>);
+    }
+
+    // Observe the actual signed lock before dispatch. The store-only SDK has no
+    // SPV client and rejects locally; the other two outcomes never poll it.
+    pub(super) async fn dispatch(
+        wallet: &PlatformWallet,
+        signed: &platform_wallet::wallet::core::SignedCoreTransaction,
+        send: impl std::future::Future<Output = Result<Txid, PlatformWalletError>>,
+    ) -> Result<Txid, PlatformWalletError> {
+        let Ok((reply, observations)) = DISPATCH.try_with(Clone::clone) else {
+            return send.await;
+        };
+        let mut locks = wallet.asset_locks().list_tracked_locks().await;
+        assert_eq!(locks.len(), 1, "tracked before dispatch");
+        let lock = locks.pop().unwrap();
+        assert_eq!(
+            signed.funding_accounts(),
+            &[AccountType::CoinJoin { index: 0 }]
+        );
+        assert!(signed.reservation_token().is_some());
+        assert!(lock.transaction == *signed.transaction());
+        assert_eq!(
+            lock.out_point,
+            OutPoint::new(signed.transaction().txid(), 0)
+        );
+        assert_eq!(lock.status, AssetLockStatus::Broadcast);
+        assert!(lock.proof.is_none());
+        observations
+            .send(Snapshot {
+                lock,
+                free: available(wallet).await,
+            })
+            .unwrap();
+        match reply {
+            Dispatch::Unstarted => send.await,
+            Dispatch::Stale => Err(PlatformWalletError::StaleReservation),
+            Dispatch::Unclear => Err(PlatformWalletError::TransactionBroadcastUnconfirmed(
+                "offline".into(),
+            )),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mixed_lock_build_and_signing_refusals_leave_no_tracking_or_reservation() {
+        let paths = store_paths("mixed-build-sign", true);
+        let (chain, wallet, keys) = open_on(&paths).await;
+        let [coin, spare] = fund(&wallet).await;
+        let all = BTreeSet::from([coin.outpoint, spare.outpoint]);
+        let purpose = MixedLockFor::Identity { slot: 2 };
+        let mut waiting = coin.clone();
+        waiting.is_confirmed = false;
+        waiting.is_instantlocked = false;
+        let (tx, rx) = std::sync::mpsc::channel();
+        DISPATCH
+            .scope((Dispatch::Unstarted, tx), async {
+                assert_eq!(
+                    chain.mixed_lock(&wallet, &keys, &[waiting], purpose).await,
+                    Err(BuilderError::FundsAwaitingFinality {
+                        waiting: coin.txout.value
+                    }
+                    .to_string())
+                );
+                assert!(wallet.asset_locks().list_tracked_locks().await.is_empty());
+                assert_eq!(available(&wallet).await, all);
+                let watch = keys.to_watch_only();
+                assert_eq!(
+                    chain.mixed_lock(&wallet, &watch, &[coin], purpose).await,
+                    Err(PlatformWalletError::TransactionBuild(
+                        BuilderError::WatchOnlyWallet.to_string()
+                    )
+                    .to_string())
+                );
+            })
+            .await;
+        assert!(rx.try_recv().is_err(), "neither failure reached dispatch");
+        assert!(wallet.asset_locks().list_tracked_locks().await.is_empty());
+        assert_eq!(available(&wallet).await, all);
+        drop(wallet);
+        close_store(&chain, &paths).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mixed_lock_tracks_the_funding_slot_and_releases_only_definite_refusals() {
+        let paths = store_paths("mixed-dispatch", true);
+        let (chain, wallet, keys) = open_on(&paths).await;
+        let id = wallet.wallet_id();
+        let [coin, spare] = fund(&wallet).await;
+        let held = BTreeSet::from([spare.outpoint]);
+        let free = BTreeSet::from([coin.outpoint, spare.outpoint]);
+        let mut kept = None;
+        for (purpose, funding, slot, reply) in [
+            (
+                MixedLockFor::Identity { slot: 3 },
+                AssetLockFundingType::IdentityRegistration,
+                3,
+                Dispatch::Unstarted,
+            ),
+            (
+                MixedLockFor::TopUp { slot: 7 },
+                AssetLockFundingType::IdentityTopUp,
+                7,
+                Dispatch::Stale,
+            ),
+            (
+                MixedLockFor::Pool,
+                AssetLockFundingType::AssetLockShieldedAddressTopUp,
+                0,
+                Dispatch::Unclear,
+            ),
+        ] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let result = DISPATCH
+                .scope(
+                    (reply, tx),
+                    chain.mixed_lock(&wallet, &keys, std::slice::from_ref(&coin), purpose),
+                )
+                .await;
+            let Snapshot { lock, free: during } = rx.try_recv().expect("reached dispatch");
+            assert!(rx.try_recv().is_err(), "one attempt");
+            assert_eq!(during, held);
+            assert_eq!(lock.account_index, 0);
+            assert_eq!((lock.funding_type, lock.identity_index), (funding, slot));
+            let inputs = &lock.transaction.input;
+            assert_eq!(inputs.len(), 1);
+            assert_eq!(inputs[0].previous_output, coin.outpoint);
+            assert!(!inputs[0].script_sig.is_empty());
+            let point = lock.out_point;
+            let error = match reply {
+                Dispatch::Unstarted => PlatformWalletError::TransactionBroadcast(
+                    "SPV broadcast not sent: client not started".into(),
+                ),
+                Dispatch::Stale => PlatformWalletError::StaleReservation,
+                Dispatch::Unclear => {
+                    let sent = result.unwrap();
+                    assert!(!sent.relayed);
+                    assert_eq!(sent.out_point, point);
+                    assert_eq!(sent.credit, lock.amount);
+                    assert_eq!(sent.credit + sent.fee, coin.txout.value);
+                    assert!(chain.tracks_lock(&wallet, &point).await);
+                    assert_eq!(available(&wallet).await, held);
+                    kept = Some(point);
+                    continue;
+                }
+            };
+            assert_eq!(result, Err(error.to_string()));
+            assert!(!chain.tracks_lock(&wallet, &point).await);
+            assert_eq!(available(&wallet).await, free);
+        }
+        drop(wallet);
+        chain.close_store_for_test().await;
+        let again = Chain::default();
+        again.open_store_only(&paths).await.unwrap();
+        let loaded = again.wallet(&id).await.unwrap();
+        let locks = loaded.asset_locks().list_tracked_locks().await;
+        assert_eq!(locks.len(), 1, "only the uncertain send survives restart");
+        assert_eq!(Some(locks[0].out_point), kept);
+        drop(loaded);
+        close_store(&again, &paths).await;
+    }
 
     /// The funding address a test lock credits, and whether it is marked used.
     async fn used(wallet: &PlatformWallet, purpose: MixedLockFor, address: &Address) -> bool {

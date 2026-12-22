@@ -342,6 +342,329 @@ impl Real {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::real::ops::contracts::offline;
+    use key_wallet::dashcore::{OutPoint, Transaction, TxIn, TxOut, Txid};
+    use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+    use key_wallet::managed_account::transaction_record::{
+        TransactionDirection, TransactionRecord,
+    };
+    use key_wallet::transaction_checking::TransactionContext;
+    use key_wallet::transaction_checking::transaction_router::TransactionType;
+    use platform_wallet::PlatformWallet;
+
+    // The preparation has change (round zero). Each later transaction exchanges one
+    // denomination with a stranger. Only the last output is still in the wallet.
+    async fn denomination(
+        core: &mut Real,
+        wallet: &PlatformWallet,
+        tag: u8,
+        value: u64,
+        rounds: u8,
+        confirmed: bool,
+    ) -> OutPoint {
+        let mut state = wallet.state_mut().await;
+        let account = state
+            .core_wallet
+            .accounts
+            .coinjoin_accounts
+            .get_mut(&0)
+            .unwrap();
+        let addresses = account.keys().managed_account_type().all_addresses();
+        let foreign = |n| OutPoint::new(Txid::from_byte_array([tag; 32]), n);
+        let mut point = foreign(0);
+        for round in 0..=rounds {
+            let at = &addresses[usize::from(round)];
+            let mut tx = Transaction {
+                version: 2,
+                lock_time: 0,
+                input: vec![TxIn {
+                    previous_output: point,
+                    ..Default::default()
+                }],
+                output: vec![TxOut {
+                    value,
+                    script_pubkey: at.script_pubkey(),
+                }],
+                special_transaction_payload: None,
+            };
+            if round > 0 {
+                tx.input.push(TxIn {
+                    previous_output: foreign(u32::from(round)),
+                    ..Default::default()
+                });
+            }
+            tx.output.push(TxOut {
+                value: if round == 0 { 42_000 } else { value },
+                script_pubkey: key_wallet::dashcore::ScriptBuf::new_p2pkh(
+                    &key_wallet::dashcore::PubkeyHash::from_byte_array([tag; 20]),
+                ),
+            });
+            point = OutPoint::new(tx.txid(), 0);
+            if round == rounds {
+                let mut coin =
+                    key_wallet::Utxo::new(point, tx.output[0].clone(), at.clone(), 900, false);
+                coin.is_confirmed = confirmed;
+                coin.is_instantlocked = !confirmed;
+                account.utxos.insert(point, coin);
+            }
+            core.stored_history.push(TransactionRecord::new(
+                tx,
+                key_wallet::account::AccountType::CoinJoin { index: 0 },
+                TransactionContext::Mempool,
+                TransactionType::Standard,
+                TransactionDirection::Internal,
+                Vec::new(),
+                Vec::new(),
+                0,
+            ));
+        }
+        point
+    }
+
+    async fn funded(name: &str) -> (Real, Receiver<Event>, Arc<PlatformWallet>, [OutPoint; 2]) {
+        let (mut core, rx) = offline::wallet(name).await;
+        let wallet = core
+            .chain
+            .wallet(&core.unlocked.as_ref().unwrap().id)
+            .await
+            .unwrap();
+        let large = denomination(&mut core, &wallet, 1, D01, 4, true).await;
+        let small = denomination(&mut core, &wallet, 2, D001, 4, true).await;
+        denomination(&mut core, &wallet, 3, D001, 3, true).await;
+        denomination(&mut core, &wallet, 4, D001, 4, false).await;
+        (core, rx, wallet, [large, small])
+    }
+
+    // A second quote alone cannot detect an SDK reservation. Let the funding
+    // account filter the inputs for a real unsigned build, then release only our probe.
+    async fn assert_free(wallet: &PlatformWallet, expected: [OutPoint; 2]) {
+        let mut manager = wallet.wallet_manager().write().await;
+        let (held, info) = manager
+            .get_wallet_and_info_mut(&wallet.wallet_id())
+            .unwrap();
+        let funds = info
+            .core_wallet
+            .accounts
+            .coinjoin_accounts
+            .get_mut(&0)
+            .unwrap();
+        let coins = expected.map(|point| funds.utxos[&point].clone());
+        let (tx, _, token) =
+            evolite_chain::mixed_lock::lock_builder(&coins, coins[0].address.script_pubkey())
+                .add_funding_reservation_only(funds, &held.accounts.coinjoin_accounts[&0])
+                .build_unsigned_reserved()
+                .expect("preview left the inputs available");
+        funds.release_reservation_if_owner(&tx, token.unwrap());
+        assert_eq!(tx.input.len(), expected.len());
+        assert!(
+            expected
+                .iter()
+                .all(|p| tx.input.iter().any(|i| i.previous_output == *p))
+        );
+        assert!(info.tracked_asset_locks.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn preview_selects_only_final_fully_mixed_inputs_without_reserving_them() {
+        let (core, _, wallet, points) = funded("mixed-preview").await;
+        assert_eq!(core.preview_mixed_lock(0).await, Err(CoreError::BadAmount));
+        // Even one duff over the nominal total cannot use a tail, a three-round
+        // denomination, or one with an unverified InstantLock.
+        assert_eq!(
+            core.preview_mixed_lock(11_000_001).await,
+            Err(CoreError::NotEnough)
+        );
+        let (coins, quote) = core.mixed_lock_choice(&wallet, 11_000_000).await.unwrap();
+        assert_eq!(coins.len(), 2);
+        assert!(
+            points
+                .iter()
+                .all(|p| coins.iter().any(|u| u.outpoint == *p))
+        );
+        assert!(quote.exact);
+        assert_eq!(quote.coins, 2);
+        assert_eq!(quote.fee, evolite_chain::mixed_pay::usual_fee(2) as Duffs);
+        core.chain.set_status(|s| s.masternodes = None);
+        assert_eq!(core.preview_mixed_lock(11_000_000).await, Ok(quote));
+        assert_eq!(
+            core.mixed_lock_start(11_000_000, 0).await.err(),
+            Some(CoreError::NotSynced)
+        );
+        core.chain.set_status(|s| s.phase = Phase::Error);
+        assert_eq!(
+            core.preview_mixed_lock(11_000_000).await,
+            Err(CoreError::NotSynced)
+        );
+        assert_free(&wallet, points).await;
+        drop(wallet);
+        offline::close_wallet(core).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mixed_lock_start_binds_consent_to_the_excess_one_duff_over_the_limit() {
+        let (core, _, wallet, points) = funded("mixed-limit").await;
+        let limit = MIXED_EXCESS_MAX;
+        assert_eq!(limit, 1_000_000);
+        let amount = 10_000_000 - limit;
+        for (requested, excess, confirm) in [(amount, limit, false), (amount - 1, limit + 1, true)]
+        {
+            let quote = core.preview_mixed_lock(requested).await.unwrap();
+            assert_eq!(
+                quote,
+                MixedLockQuote {
+                    amount: requested,
+                    nominal: 10_000_000,
+                    exact: false,
+                    excess,
+                    confirm,
+                    coins: 1,
+                    fee: evolite_chain::mixed_pay::usual_fee(1) as Duffs,
+                    exactly: Some(1_000_000),
+                }
+            );
+            let (_, _, _, coins) = core
+                .mixed_lock_start(requested, if confirm { excess } else { 0 })
+                .await
+                .unwrap();
+            assert_eq!(coins.len(), 1);
+            assert_eq!(coins[0].outpoint, points[0]);
+        }
+        for accepted in [0, limit, limit + 2] {
+            assert_eq!(
+                core.mixed_lock_start(amount - 1, accepted).await.err(),
+                Some(CoreError::MixedExcess {
+                    excess: limit + 1,
+                    suggested: Some(1_000_000),
+                })
+            );
+        }
+        assert_free(&wallet, points).await;
+        drop(wallet);
+        offline::close_wallet(core).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mixed_commands_require_consent_before_identity_and_pool_checks() {
+        let (mut core, rx, wallet, points) = funded("mixed-commands").await;
+        let amount = 8_999_999;
+        let excess = 1_000_001;
+        let busy = core.identity_busy.take().unwrap();
+        for refusal in [
+            core.create_identity_from_mixed(None, amount, 0).await,
+            core.top_up_from_mixed(amount, excess - 1).await,
+            core.shield_from_mixed(amount, excess + 1).await,
+        ] {
+            assert_eq!(
+                refusal,
+                Err(CoreError::MixedExcess {
+                    excess,
+                    suggested: Some(1_000_000)
+                })
+            );
+        }
+        assert_eq!(
+            core.create_identity_from_mixed(None, amount, excess).await,
+            Err(CoreError::NotAvailable(
+                tr!("An identity is already being made").into()
+            ))
+        );
+        assert!(core.identity_busy.is_busy());
+        drop(busy);
+        let reason = if cfg!(feature = "pool") {
+            tr!("The private pool is still connecting — try again in a minute")
+        } else {
+            tr!("This build of evolite has no private pool")
+        };
+        assert_eq!(
+            core.shield_from_mixed(amount, excess).await,
+            Err(CoreError::NotAvailable(reason.into()))
+        );
+        assert!(!core.pool_busy.load(Ordering::Relaxed));
+        assert!(rx.try_recv().is_err());
+
+        core.spend_ask = Some(41);
+        core.top_up_from_mixed(amount, excess).await.unwrap();
+        let Event::Done {
+            what: DoneWhat::TopUp,
+            result,
+            ask: Some(41),
+        } = offline::next(&rx).await
+        else {
+            panic!("expected the pinned top-up answer");
+        };
+        assert_eq!(
+            result,
+            Err(CoreError::NotAvailable(
+                tr!("Make an identity first").into()
+            ))
+        );
+        assert!(!core.identity_busy.is_busy());
+        assert_free(&wallet, points).await;
+        drop(wallet);
+        offline::close_wallet(core).await;
+    }
+
+    // From a real excess quote through the shown slot's signed lock. With no
+    // SPV client the SDK rejects locally, before top_up_from_lock can run.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mixed_top_up_uses_the_shown_slot_and_returns_the_unsent_inputs() {
+        let (mut core, rx, wallet, points) = funded("mixed-shown").await;
+        let id = wallet.wallet_id();
+        let shown = Identifier::from([9; 32]);
+        let slot = 7;
+        let identity = dpp::identity::Identity::V0(dpp::identity::v0::IdentityV0 {
+            id: shown,
+            public_keys: Default::default(),
+            balance: 0,
+            revision: 1,
+        });
+        wallet
+            .state_mut()
+            .await
+            .identity_manager
+            .add_identity(identity, slot, id, wallet.persister())
+            .unwrap();
+        core.shown_now = Some((id, shown));
+        assert!(
+            !wallet
+                .state()
+                .await
+                .core_wallet
+                .accounts
+                .identity_topup
+                .contains_key(&slot)
+        );
+        let quote = core.preview_mixed_lock(8_999_999).await.unwrap();
+        assert!(quote.confirm);
+        core.top_up_from_mixed(quote.amount, quote.excess)
+            .await
+            .unwrap();
+        let Event::Done {
+            what: DoneWhat::TopUp,
+            result,
+            ask: None,
+        } = offline::next(&rx).await
+        else {
+            panic!("expected the shown identity's top-up answer");
+        };
+        let refused = platform_wallet::PlatformWalletError::TransactionBroadcast(
+            "SPV broadcast not sent: client not started".into(),
+        );
+        assert_eq!(result, Err(CoreError::Failed(refused.to_string())));
+        assert!(
+            wallet
+                .state()
+                .await
+                .core_wallet
+                .accounts
+                .identity_topup
+                .contains_key(&slot)
+        );
+        assert!(!core.identity_busy.is_busy());
+        assert_free(&wallet, points).await;
+        drop(wallet);
+        offline::close_wallet(core).await;
+    }
 
     fn quote_of(amount: Duffs, values: &[u64]) -> MixedLockQuote {
         let pick = pick_denominations(amount as u64, values).unwrap();
