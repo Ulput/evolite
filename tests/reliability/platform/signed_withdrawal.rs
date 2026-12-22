@@ -16,7 +16,7 @@ use dpp::state_transition::address_credit_withdrawal_transition::v0::AddressCred
 use dpp::state_transition::{StateTransition, StateTransitionStructureValidation};
 use dpp::withdrawal::Pooling;
 use evolite_api::address_plan::{AddressMove, AddressPlan, address_plan};
-use key_wallet::dashcore::hashes::{Hash, hash160};
+use key_wallet::dashcore::hashes::hash160;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 

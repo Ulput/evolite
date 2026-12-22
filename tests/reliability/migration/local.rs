@@ -53,7 +53,7 @@ fn complete(data: &Contents) -> bool {
         && data
             .notes
             .get(SLOT)
-            .is_some_and(|n| !n.deleted && n.text == TEXT && n.transfer)
+            .is_some_and(|n| !n.deleted && n.text == TEXT && n.transfer == Some(true))
         && data
             .notes
             .get(DELETED)
