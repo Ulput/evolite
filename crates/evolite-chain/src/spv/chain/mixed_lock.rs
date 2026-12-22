@@ -785,6 +785,25 @@ mod tests {
         purpose: MixedLockFor,
         proof_index: Option<u32>,
     ) -> OutPoint {
+        register_as(
+            wallet,
+            n,
+            script,
+            purpose.funding_type(),
+            purpose.identity_index(),
+            proof_index,
+        )
+        .await
+    }
+
+    async fn register_as(
+        wallet: &PlatformWallet,
+        n: u8,
+        script: key_wallet::dashcore::ScriptBuf,
+        funding: AssetLockFundingType,
+        index: u32,
+        proof_index: Option<u32>,
+    ) -> OutPoint {
         let coins: Vec<Utxo> = (n..n + 3).map(fake_coin).collect();
         let (tx, _, _) = crate::mixed_lock::lock_builder(&coins, script.clone())
             .build_unsigned_reserved()
@@ -797,8 +816,8 @@ mod tests {
                 tx,
                 credit,
                 COINJOIN_ACCOUNT,
-                purpose.funding_type(),
-                purpose.identity_index(),
+                funding,
+                index,
                 out_point,
                 proof_index.map(|index| chain_proof(OutPoint::new(out_point.txid, index))),
             )
@@ -947,6 +966,263 @@ mod tests {
             assert_eq!(locks[0].status, status);
             assert_eq!(locks[0].proof, proof);
         }
+        chain.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pinned_recovery_rejects_an_address_proof_for_a_different_output() {
+        let paths = store_paths("foreign-funding-proof", true);
+        let (chain, wallet, keys) = open_on(&paths).await;
+        let script = fake_coin(99).address.script_pubkey();
+        let saved = register_as(
+            &wallet,
+            10,
+            script,
+            AssetLockFundingType::AssetLockAddressTopUp,
+            0,
+            Some(1),
+        )
+        .await;
+        let open = chain.open_fund_locks(&wallet).await;
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].out_point, saved);
+        let to = PlatformAddress::P2pkh([42; 20]);
+        assert_eq!(
+            chain.fund_address(&wallet, &keys, to, saved).await,
+            Err(ASSET_LOCK_PROOF_MISMATCH.into())
+        );
+        assert_foreign_proof(&wallet, saved).await;
+        chain.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pinned_recovery_rechecks_a_proof_replaced_during_the_address_balance_read() {
+        let paths = store_paths("late-funding-proof", true);
+        let (chain, wallet, keys) = open_on(&paths).await;
+        let saved = register_as(
+            &wallet,
+            10,
+            fake_coin(99).address.script_pubkey(),
+            AssetLockFundingType::AssetLockAddressTopUp,
+            0,
+            Some(0),
+        )
+        .await;
+        let to = PlatformAddress::P2pkh([42; 20]);
+        let read = async {
+            let mut manager = wallet.wallet_manager().write().await;
+            let info = manager.get_wallet_info_mut(&wallet.wallet_id()).unwrap();
+            let lock = info.tracked_asset_locks.get_mut(&saved).unwrap();
+            assert_eq!(lock.proof, Some(chain_proof(saved)));
+            lock.proof = Some(chain_proof(OutPoint::new(saved.txid, 1)));
+            Some(0)
+        };
+        assert_eq!(
+            chain
+                .fund_address_with_balance(&wallet, &keys, to, saved, read)
+                .await,
+            Err(ASSET_LOCK_PROOF_MISMATCH.into())
+        );
+        assert_foreign_proof(&wallet, saved).await;
+        chain.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pinned_recovery_refuses_a_replacement_owner_after_reading_the_balance() {
+        use dpp::identity::{Identity, v0::IdentityV0};
+        let (chain, wallet, _, keys) =
+            reopened_foreign_proof("owner-before", MixedLockFor::TopUp { slot: 0 }).await;
+        let paths = store_paths("owner-after", true);
+        let (other_chain, other, _) = open_on(&paths).await;
+        assert_eq!(wallet.wallet_id(), other.wallet_id());
+        let original = Identifier::from([7; 32]);
+        let replacement = Identifier::from([8; 32]);
+        for (store, id) in [(&wallet, original), (&other, replacement)] {
+            let identity = Identity::V0(IdentityV0 {
+                id,
+                public_keys: BTreeMap::new(),
+                balance: 123_000,
+                revision: 1,
+            });
+            store
+                .state_mut()
+                .await
+                .identity_manager
+                .add_identity(identity, 0, store.wallet_id(), store.persister())
+                .unwrap();
+        }
+        let lock = chain.unfinished_top_up(&wallet).await.unwrap();
+        assert_eq!(
+            chain.identity_in_slot(&wallet, lock.identity_index).await,
+            Some(original)
+        );
+        assert_eq!(
+            chain.identity_credits(&wallet, &original, false).await,
+            Some(123_000)
+        );
+        // Replace the identity view between the core's balance read and the chain's recheck.
+        {
+            let mut before = wallet.state_mut().await;
+            let mut after = other.state_mut().await;
+            std::mem::swap(&mut before.identity_manager, &mut after.identity_manager);
+        }
+        assert_eq!(
+            chain.identity_in_slot(&wallet, lock.identity_index).await,
+            Some(replacement)
+        );
+        assert_eq!(
+            chain.resume_top_up(&wallet, &keys, lock, &original).await,
+            Err(top_up_identity_unknown_text().into())
+        );
+        // The new owner passes the check. The bad proof stops the test before any SDK write.
+        assert_eq!(
+            chain
+                .resume_top_up(&wallet, &keys, lock, &replacement)
+                .await,
+            Err(ASSET_LOCK_PROOF_MISMATCH.into())
+        );
+        chain.stop().await;
+        other_chain.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pinned_recovery_never_substitutes_another_registration_in_the_same_slot() {
+        let paths = store_paths("pinned-registration", true);
+        let (chain, wallet, keys) = open_on(&paths).await;
+        let purpose = MixedLockFor::Identity { slot: 0 };
+        let address = chain
+            .take_credit_address(&wallet, &keys, purpose)
+            .await
+            .unwrap();
+        let a = register_to(&wallet, 10, address.script_pubkey(), purpose, Some(0)).await;
+        let address = chain
+            .take_credit_address(&wallet, &keys, purpose)
+            .await
+            .unwrap();
+        let b = register_to(&wallet, 20, address.script_pubkey(), purpose, Some(0)).await;
+        let first = chain.unfinished(&wallet).await.unwrap();
+        let other = if first.out_point == a { b } else { a };
+        let selected = Unfinished {
+            out_point: other,
+            ..first
+        };
+        let check = |target| chain.registration_to_resume(&wallet, target);
+        assert_eq!(check(ResumeCreation::Lock(selected)).await, Ok(selected));
+        assert!(
+            check(ResumeCreation::NameOnly(first.identity_index))
+                .await
+                .is_err()
+        );
+        for changed in [
+            Unfinished {
+                identity_index: first.identity_index + 1,
+                ..selected
+            },
+            Unfinished {
+                amount: selected.amount + 1,
+                ..selected
+            },
+            Unfinished {
+                out_point: OutPoint::new(other.txid, 1),
+                ..selected
+            },
+        ] {
+            assert!(check(ResumeCreation::Lock(changed)).await.is_err());
+        }
+        {
+            let mut manager = wallet.wallet_manager().write().await;
+            let info = manager.get_wallet_info_mut(&wallet.wallet_id()).unwrap();
+            info.tracked_asset_locks.get_mut(&other).unwrap().status = AssetLockStatus::Consumed;
+        }
+        assert!(check(ResumeCreation::Lock(selected)).await.is_err());
+        assert_eq!(check(ResumeCreation::Lock(first)).await, Ok(first));
+        chain.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pinned_recovery_checks_top_up_role_slot_amount_and_chain_lock_state() {
+        let paths = store_paths("pinned-top-up", true);
+        let (chain, wallet, keys) = open_on(&paths).await;
+        let purpose = MixedLockFor::TopUp { slot: 0 };
+        let address = chain
+            .take_credit_address(&wallet, &keys, purpose)
+            .await
+            .unwrap();
+        let a = register_to(&wallet, 10, address.script_pubkey(), purpose, Some(0)).await;
+        let address = chain
+            .take_credit_address(&wallet, &keys, purpose)
+            .await
+            .unwrap();
+        let b = register_to(&wallet, 20, address.script_pubkey(), purpose, Some(0)).await;
+        let registration = register(&wallet, 30).await;
+        let first = chain.unfinished_top_up(&wallet).await.unwrap();
+        let other = if first.out_point == a { b } else { a };
+        let selected = Unfinished {
+            out_point: other,
+            ..first
+        };
+        // No identity in this offline store. Only a current top-up reaches the owner check.
+        let missing = Identifier::from([7; 32]);
+        let resume = |lock| chain.resume_top_up(&wallet, &keys, lock, &missing);
+        let stale = tr!("There is no stopped top-up any more").to_string();
+        assert_eq!(
+            resume(selected).await,
+            Err(top_up_identity_unknown_text().into())
+        );
+        for changed in [
+            Unfinished {
+                out_point: registration,
+                ..selected
+            },
+            Unfinished {
+                out_point: OutPoint::new(other.txid, 1),
+                ..selected
+            },
+            Unfinished {
+                identity_index: 1,
+                ..selected
+            },
+            Unfinished {
+                amount: selected.amount + 1,
+                ..selected
+            },
+            Unfinished {
+                awaiting_chain_lock: true,
+                ..selected
+            },
+        ] {
+            assert_eq!(resume(changed).await, Err(stale.clone()));
+        }
+        assert!(
+            chain
+                .registration_to_resume(&wallet, ResumeCreation::Lock(selected))
+                .await
+                .is_err()
+        );
+        chain
+            .top_up_notes
+            .lock()
+            .unwrap()
+            .insert(other, TopUpNote::AwaitingChainLock);
+        assert_eq!(resume(selected).await, Err(stale.clone()));
+        let awaiting = Unfinished {
+            awaiting_chain_lock: true,
+            ..selected
+        };
+        assert_eq!(
+            resume(awaiting).await,
+            Err(top_up_identity_unknown_text().into())
+        );
+        chain
+            .top_up_notes
+            .lock()
+            .unwrap()
+            .insert(other, TopUpNote::Credited);
+        assert_eq!(resume(awaiting).await, Err(stale));
+        assert_eq!(
+            resume(first).await,
+            Err(top_up_identity_unknown_text().into())
+        );
         chain.stop().await;
     }
 

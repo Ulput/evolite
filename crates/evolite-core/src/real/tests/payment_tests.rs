@@ -845,7 +845,11 @@ fn the_four_lock_paths_and_nothing_else_are_checked() {
         shield(ShieldSource::PlatformAddress),
         Spend::ResumeTopUp,
         Spend::ResumeIdentity,
-        Spend::ResumeFundAddress,
+        Spend::ResumeFundAddress {
+            lock: format!("{}:0", "ab".repeat(32)),
+            address: "address".into(),
+            locked: 100_000,
+        },
         Spend::Unshield { amount: top_up },
     ] {
         assert_eq!(

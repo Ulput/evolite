@@ -1078,6 +1078,7 @@ fn long_identities_state(snapshot: &mut Snapshot) {
 fn interrupted_address_funding_state(snapshot: &mut Snapshot, recovered: bool) {
     if let Some(w) = snapshot.wallet.as_mut() {
         w.unfinished_address_top_up = Some(evolite_api::UnfinishedAddressTopUp {
+            lock: format!("{}:0", "ab".repeat(32)),
             locked: 10_012_000,
             // After a restore: the address shown now, not the one signed for.
             address: if recovered {

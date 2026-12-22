@@ -182,6 +182,21 @@ impl Chain {
             .collect()
     }
 
+    /// A recorded destination must still belong to the same payment account that signs
+    /// the funding, including a used address that is no longer the next one shown.
+    pub async fn owns_funding_address(&self, wallet: &PlatformWallet, to: PlatformAddress) -> bool {
+        let state = wallet.state().await;
+        state
+            .core_wallet
+            .platform_payment_managed_account_at_index(ACCOUNT)
+            .is_some_and(|account| {
+                account.addresses.addresses.values().any(|info| {
+                    key_wallet::PlatformP2PKHAddress::from_address_info(info)
+                        .is_ok_and(|address| PlatformAddress::P2pkh(address.to_bytes()) == to)
+                })
+            })
+    }
+
     /// Whether `address` is one of the wallet's own Core addresses, used or still to be.
     pub async fn owns_core_address(&self, wallet: &PlatformWallet, address: &Address) -> bool {
         wallet

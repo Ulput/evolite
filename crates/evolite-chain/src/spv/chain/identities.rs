@@ -7,7 +7,7 @@ pub const ASSET_LOCK_PROOF_MISMATCH: &str = "Asset lock proof does not match the
 
 /// The SDK can reuse a persisted proof without checking which credit output it proves.
 /// A lock without a proof can still wait for one in the normal recovery flow.
-async fn check_recovery_proof(
+pub(super) async fn check_recovery_proof(
     wallet: &PlatformWallet,
     funding: &AssetLockFunding,
 ) -> Result<(), String> {
@@ -109,7 +109,7 @@ pub(super) fn shown_of<T>(
 }
 
 /// Core funds locked for an identity that Platform has not made yet.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unfinished {
     pub out_point: key_wallet::dashcore::OutPoint,
     pub identity_index: u32,
@@ -118,6 +118,22 @@ pub struct Unfinished {
     /// For a top-up: Platform already said it took the lock; only its ChainLock is awaited to
     /// confirm that. Not to be sent as new, and it does not hold back a new top-up.
     pub awaiting_chain_lock: bool,
+}
+
+/// The creation checked before discovery. A pending name alone never authorizes a lock.
+#[derive(Clone, Copy, Debug)]
+pub enum ResumeCreation {
+    Lock(Unfinished),
+    NameOnly(u32),
+}
+
+impl ResumeCreation {
+    pub fn slot(self) -> u32 {
+        match self {
+            Self::Lock(lock) => lock.identity_index,
+            Self::NameOnly(index) => index,
+        }
+    }
 }
 
 /// What Platform answered about a top-up lock, beyond what the store keeps.
@@ -514,8 +530,8 @@ impl Chain {
         Ok(id.to_string(Encoding::Base58))
     }
 
-    /// Tops up `me` from the mixed-coin lock `out_point`
-    /// ([`Self::mixed_lock`] made it for `me`'s slot). The credits added.
+    /// Tops up `me` from the existing lock `out_point` for its slot, whether a new
+    /// mixed-coin lock or a resumed top-up. Returns the balance in credits.
     pub async fn top_up_from_lock(
         &self,
         wallet: &PlatformWallet,
@@ -558,9 +574,18 @@ impl Chain {
     /// An identity registration that did not finish: Core funds locked for slot
     /// `identity_index`, and no identity there yet that the wallet knows of.
     pub async fn unfinished(&self, wallet: &PlatformWallet) -> Option<Unfinished> {
+        self.unfinished_creations(wallet)
+            .await
+            .into_iter()
+            .min_by_key(|lock| (lock.identity_index, lock.out_point))
+    }
+
+    /// The order of tracked locks may change while discovery runs. Check a selected
+    /// output against all still-open registrations, including others for the same slot.
+    async fn unfinished_creations(&self, wallet: &PlatformWallet) -> Vec<Unfinished> {
         #[cfg(feature = "credit-demo")]
         if let Some(demo) = &self.demo {
-            return demo.unfinished(wallet).await;
+            return demo.unfinished_creations(wallet).await;
         }
         let have: Vec<u32> = {
             let state = wallet.state().await;
@@ -582,13 +607,13 @@ impl Chain {
                     && l.status != AssetLockStatus::RecoveredFromChain
                     && !have.contains(&l.identity_index)
             })
-            .min_by_key(|l| l.identity_index)
             .map(|l| Unfinished {
                 out_point: l.out_point,
                 identity_index: l.identity_index,
                 amount: l.amount,
                 awaiting_chain_lock: false,
             })
+            .collect()
     }
 
     /// The identity in slot `index` when it has no DPNS name yet: an identity made, its name
@@ -652,34 +677,31 @@ impl Chain {
         &self,
         wallet: &PlatformWallet,
         keys: &key_wallet::Wallet,
-        index: u32,
+        target: ResumeCreation,
         label: Option<&str>,
         needed: evolite_api::Duffs,
     ) -> Result<String, String> {
         // Platform may have taken the lock before the run was cut: look first.
         self.discover_every_identity(wallet, keys).await?;
+        let index = target.slot();
         // Made here and now, so the store's balance is Platform's proved answer; an identity
         // from an earlier attempt can have spent since: its credits are read or unknown.
-        let (id, just_made) = match self.unfinished(wallet).await {
-            Some(lock) if lock.identity_index == index => (
-                self.register_identity(
-                    wallet,
-                    keys,
-                    index,
-                    AssetLockFunding::FromExistingAssetLock {
-                        out_point: lock.out_point,
-                        consume_invitation_voucher: false,
-                    },
-                )
-                .await?,
-                true,
-            ),
-            _ => {
-                let state = wallet.state().await;
-                let id = in_slot(&state.identity_manager, wallet.wallet_id(), index)
-                    .map(|m| m.identity.id())
-                    .ok_or(tr!("There is no unfinished identity any more"))?;
-                (id, false)
+        let (id, just_made) = match self.identity_in_slot(wallet, index).await {
+            Some(id) => (id, false),
+            None => {
+                let lock = self.registration_to_resume(wallet, target).await?;
+                let id = self
+                    .register_identity(
+                        wallet,
+                        keys,
+                        index,
+                        AssetLockFunding::FromExistingAssetLock {
+                            out_point: lock.out_point,
+                            consume_invitation_voucher: false,
+                        },
+                    )
+                    .await?;
+                (id, true)
             }
         };
         if let Some(label) = label
@@ -689,6 +711,20 @@ impl Chain {
                 .await?;
         }
         Ok(id.to_string(Encoding::Base58))
+    }
+
+    /// Called only when discovery did not find an identity in the requested slot.
+    pub(super) async fn registration_to_resume(
+        &self,
+        wallet: &PlatformWallet,
+        target: ResumeCreation,
+    ) -> Result<Unfinished, String> {
+        if let ResumeCreation::Lock(lock) = target
+            && self.unfinished_creations(wallet).await.contains(&lock)
+        {
+            return Ok(lock);
+        }
+        Err(tr!("There is no unfinished identity any more").into())
     }
 
     /// Reads the credit balance of each of the wallet's identities from Platform (proved) and
@@ -858,7 +894,7 @@ impl Chain {
         self.unfinished_top_ups(wallet)
             .await
             .into_iter()
-            .min_by_key(|l| (l.awaiting_chain_lock, l.identity_index))
+            .min_by_key(|l| (l.awaiting_chain_lock, l.identity_index, l.out_point))
     }
 
     /// Every top-up [`Self::unfinished_top_up`] could name, in no order: the History marks
@@ -898,31 +934,24 @@ impl Chain {
         &self,
         wallet: &PlatformWallet,
         keys: &key_wallet::Wallet,
+        lock: Unfinished,
+        owner: &Identifier,
     ) -> Result<u64, String> {
-        let lock = self
-            .unfinished_top_up(wallet)
+        // The balance read and the History line belong to this exact output and owner.
+        // An equally priced lock in the same slot cannot replace it.
+        if !self.unfinished_top_ups(wallet).await.contains(&lock) {
+            return Err(tr!("There is no stopped top-up any more").into());
+        }
+        if self
+            .identity_in_slot(wallet, lock.identity_index)
             .await
-            .ok_or(tr!("There is no stopped top-up any more"))?;
-        let id = {
-            let state = wallet.state().await;
-            in_slot(
-                &state.identity_manager,
-                wallet.wallet_id(),
-                lock.identity_index,
-            )
-            .map(|m| m.identity.id())
-            .ok_or(top_up_identity_unknown_text())?
-        };
-        self.top_up(
-            wallet,
-            keys,
-            &id,
-            AssetLockFunding::FromExistingAssetLock {
-                out_point: lock.out_point,
-                consume_invitation_voucher: false,
-            },
-        )
-        .await
+            .as_ref()
+            != Some(owner)
+        {
+            return Err(top_up_identity_unknown_text().into());
+        }
+        self.top_up_from_lock(wallet, keys, owner, lock.out_point)
+            .await
     }
 
     /// The credits of the identity `id` as the store has them.

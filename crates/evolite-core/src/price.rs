@@ -222,7 +222,7 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
         }
         // The lock is paid for already: nothing more was promised.
         Spend::ResumeTopUp => of("resume_top_up", 0, true),
-        Spend::ResumeFundAddress => of("resume_fund_address", 0, true),
+        Spend::ResumeFundAddress { .. } => of("resume_fund_address", 0, true),
         Spend::ResumeIdentity => of("resume_identity", 0, true),
         // A contested name's claim — the preorder and the domain at their bound (the
         // credits check's own), and the link's write when there is one. The fund is not a fee:
@@ -635,7 +635,11 @@ pub(crate) mod tests {
             Spend::TopUpIdentity { amount: 100 },
             Spend::ResumeTopUp,
             Spend::FundAddress { amount: 100 },
-            Spend::ResumeFundAddress,
+            Spend::ResumeFundAddress {
+                lock: format!("{}:0", "ab".repeat(32)),
+                address: "address".into(),
+                locked: 100_000,
+            },
             Spend::CreateIdentity {
                 name: Some("bob".into()),
                 top_up: 100,

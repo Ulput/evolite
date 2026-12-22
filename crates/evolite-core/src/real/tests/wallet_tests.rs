@@ -1073,7 +1073,11 @@ async fn every_spend_that_takes_the_identity_waits_before_the_password() {
         Spend::TopUpIdentity { amount: 10_000_000 },
         Spend::ResumeTopUp,
         Spend::FundAddress { amount: 10_000_000 },
-        Spend::ResumeFundAddress,
+        Spend::ResumeFundAddress {
+            lock: format!("{}:0", "ab".repeat(32)),
+            address: "address".into(),
+            locked: 100_000,
+        },
         Spend::AddName {
             name: "sam".into(),
             contest_fund: None,

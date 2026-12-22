@@ -143,11 +143,15 @@ impl Real {
             let result = async {
                 let wallet = chain.wallet(&id).await.ok_or(NOT_LOADED)?;
                 let names = pending.load();
-                let index = match chain.unfinished(&wallet).await {
-                    Some(lock) => Some(lock.identity_index),
-                    None => nameless_slot(&chain, &wallet, &names).await,
+                let target = match chain.unfinished(&wallet).await {
+                    Some(lock) => chain::ResumeCreation::Lock(lock),
+                    None => chain::ResumeCreation::NameOnly(
+                        nameless_slot(&chain, &wallet, &names)
+                            .await
+                            .ok_or(tr!("There is no unfinished identity"))?,
+                    ),
                 };
-                let index = index.ok_or(tr!("There is no unfinished identity"))?;
+                let index = target.slot();
                 let label = names.get(&index).map(String::as_str);
                 // (4): A name not seen yet may still land: a new preorder only after
                 // its quiet.
@@ -156,7 +160,7 @@ impl Real {
                 }
                 watch_creation(chain.clone(), wallet.clone(), index, busy.flag(), out, wake);
                 if let Err(e) = chain
-                    .resume_identity(&wallet, &keys, index, label, needed)
+                    .resume_identity(&wallet, &keys, target, label, needed)
                     .await
                 {
                     name_not_seen(&chain, &wallet, index, label, &e, &unclear).await;
@@ -724,28 +728,30 @@ impl Real {
                 let wallet = chain.wallet(&id).await.ok_or(NOT_LOADED)?;
                 // The lock's own identity, which need not be the one worked as: it is the one
                 // credited, and with a shown identity's balance the amount would be wrong.
-                let unfinished = chain.unfinished_top_up(&wallet).await;
-                let owner = match &unfinished {
-                    Some(lock) => {
-                        let state = wallet.state().await;
-                        lock_owner(
-                            state
-                                .identity_manager
-                                .managed_identities()
-                                .filter(|m| m.wallet_id == Some(id))
-                                .map(|m| (m.identity_index, m.identity.id())),
-                            lock.identity_index,
-                        )
-                    }
-                    None => None,
+                let lock = chain
+                    .unfinished_top_up(&wallet)
+                    .await
+                    .ok_or(tr!("There is no stopped top-up any more"))?;
+                let owner = {
+                    let state = wallet.state().await;
+                    lock_owner(
+                        state
+                            .identity_manager
+                            .managed_identities()
+                            .filter(|m| m.wallet_id == Some(id))
+                            .map(|m| (m.identity_index, m.identity.id())),
+                        lock.identity_index,
+                    )
+                    .ok_or(chain::top_up_identity_unknown_text())?
                 };
-                let credits_before = match &owner {
-                    Some(owner) => chain.identity_credits(&wallet, owner, true).await,
-                    None => None,
-                };
-                let lock = unfinished.map(|l| l.out_point.txid.to_string());
-                let after = chain.resume_top_up(&wallet, &keys).await?;
-                keep_added(&journal, lock, credits_before, after);
+                let credits_before = chain.identity_credits(&wallet, &owner, true).await;
+                let after = chain.resume_top_up(&wallet, &keys, lock, &owner).await?;
+                keep_added(
+                    &journal,
+                    Some(lock.out_point.txid.to_string()),
+                    credits_before,
+                    after,
+                );
                 Ok::<u64, String>(after)
             }
             .await

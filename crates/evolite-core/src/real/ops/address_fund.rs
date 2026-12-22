@@ -19,11 +19,11 @@ fn refusal(why: FundRefusal) -> CoreError {
 /// Whether the funding waiting for «Continue» holds a new one back: it does until its
 /// «Continue» fails in this run — then a new lock may be made, and the old one is
 /// still offered.
-fn holds_back(
+pub(in crate::real) fn holds_back(
     waiting: Option<&FundLock>,
-    resume_failed: &std::collections::HashSet<String>,
+    resume_failed: &std::collections::HashSet<key_wallet::dashcore::OutPoint>,
 ) -> bool {
-    waiting.is_some_and(|l| !resume_failed.contains(&l.txid))
+    waiting.is_some_and(|l| !resume_failed.contains(&l.out_point))
 }
 
 /// Not on mainnet until it is measured there — the network
@@ -113,20 +113,46 @@ impl Real {
     }
 
     /// Finishes the cut-short funding in the background with the lock already made: no new
-    /// money. Refused when nothing waits (an earlier one went through: no second transition).
-    pub(in crate::real) async fn resume_fund_address(&mut self) -> Result<(), CoreError> {
+    /// money. A missing or changed candidate does not prove that Platform credited it.
+    pub(in crate::real) async fn resume_fund_address(
+        &mut self,
+        lock: &str,
+        address: &str,
+        locked: Duffs,
+    ) -> Result<(), CoreError> {
         let (wallet, keys, shown) = self.fund_ready().await?;
-        let Some(waiting) = self.waiting_fund(&wallet).await else {
+        let Some(waiting) = self
+            .waiting_fund_for(&wallet, Some(lock))
+            .await
+            .filter(|l| i64::try_from(l.amount) == Ok(locked))
+        else {
             return Err(CoreError::NotAvailable(
-                tr!("Nothing to continue: the top-up of the Platform address is already credited")
-                    .into(),
+                tr!("Check the payment again").into(),
             ));
         };
         // To the address it was signed for, as recorded; with no record (a restore),
         // to the one shown now — the dialog says which (`resume_address`).
-        let to = PlatformAddress::from_bech32m_string(&self.resume_address(&waiting, &shown))
-            .unwrap_or(shown);
+        if address != self.resume_address(&waiting, &shown) {
+            // A stale or altered command is not an attempt on the current row.
+            return Err(CoreError::BadAddress);
+        }
+        let Ok(to) = PlatformAddress::from_bech32m_string(address) else {
+            return Err(self.invalid_funding_destination(&waiting));
+        };
+        if !platform_address_here(address) || !self.chain.owns_funding_address(&wallet, to).await {
+            return Err(self.invalid_funding_destination(&waiting));
+        }
         self.fund_in_background(wallet, keys, to, 0, Some(waiting))
+    }
+
+    /// Only after all reviewed fields matched. Nothing was submitted, so keep any
+    /// proved NotSeen answer that makes a recovered lock visible in the next snapshot.
+    fn invalid_funding_destination(&self, waiting: &FundLock) -> CoreError {
+        self.fund_resume_failed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(waiting.out_point);
+        CoreError::BadAddress
     }
 
     /// Where «Continue» of `lock` credits: the address recorded when it
@@ -149,7 +175,20 @@ impl Real {
         &self,
         wallet: &platform_wallet::PlatformWallet,
     ) -> Option<FundLock> {
-        let open = self.chain.open_fund_locks(wallet).await;
+        self.waiting_fund_for(wallet, None).await
+    }
+
+    /// Restrict the candidates before checking Platform's answers. A new first entry
+    /// must neither replace the reviewed output nor hide a still eligible one.
+    async fn waiting_fund_for(
+        &self,
+        wallet: &platform_wallet::PlatformWallet,
+        selected: Option<&str>,
+    ) -> Option<FundLock> {
+        let mut open = self.chain.open_fund_locks(wallet).await;
+        if let Some(selected) = selected {
+            open.retain(|l| l.out_point.to_string() == selected);
+        }
         // A set-aside lock-status.json says nothing of what Platform took before.
         let known = !self.lock_status.was_set_aside();
         evolite_chain::chain::address_fund::waiting_lock_knowing(
@@ -247,7 +286,7 @@ impl Real {
                 failed
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .insert(resumed.txid.clone());
+                    .insert(resumed.out_point);
                 lock_status.ask_again(&resumed.txid);
             }
             drop(busy);
@@ -286,7 +325,12 @@ mod tests {
             holds_back(Some(&lock), &failed),
             "finish the stopped one first"
         );
-        failed.insert(lock.txid.clone());
+        failed.insert(key_wallet::dashcore::OutPoint::new(lock.out_point.txid, 1));
+        assert!(
+            holds_back(Some(&lock), &failed),
+            "a different credit output failed"
+        );
+        failed.insert(lock.out_point);
         assert!(!holds_back(Some(&lock), &failed), "its «Continue» failed");
     }
 
@@ -335,6 +379,33 @@ mod resume_tests {
 mod offline {
     use super::*;
     use crate::real::ops::contracts::offline::{close_wallet, next, wallet};
+
+    fn recheck() -> CoreError {
+        CoreError::NotAvailable("Check the payment again".into())
+    }
+
+    fn pending(index: u32) -> FundLock {
+        let txid = key_wallet::dashcore::Txid::from_byte_array([31; 32]);
+        FundLock {
+            txid: txid.to_string(),
+            out_point: key_wallet::dashcore::OutPoint::new(txid, index),
+            amount: 121_000,
+            made_here: true,
+            instant: true,
+        }
+    }
+
+    async fn shown(core: &mut Real) -> (UnfinishedAddressTopUp, Duffs) {
+        // A snapshot reads the store-only wallet's height. Restore the offline peer's
+        // synced height for the next command in this test.
+        let tip = core.chain.status().headers.unwrap().height;
+        let wallet = core.snapshot().await.wallet.unwrap();
+        core.chain.note_wallet_synced(Some(tip));
+        (
+            wallet.unfinished_address_top_up.unwrap(),
+            wallet.balances.platform_address,
+        )
+    }
 
     async fn done(rx: &Receiver<Event>) -> Result<(), CoreError> {
         let Event::Done {
@@ -395,23 +466,238 @@ mod offline {
             core.fund_address(least).await,
             Err(CoreError::NotAvailable(_))
         ));
-        core.resume_fund_address().await.unwrap();
+        let lock = point.to_string();
+        let address = to.to_bech32m_string(crate::network::dash());
+        core.resume_fund_address(&lock, &address, plan.lock)
+            .await
+            .unwrap();
         assert_eq!(
             done(&rx).await,
             Err(CoreError::Failed("retry later".into()))
         );
-        assert!(core.fund_resume_failed.lock().unwrap().contains(&txid));
-        core.resume_fund_address().await.unwrap();
+        assert!(core.fund_resume_failed.lock().unwrap().contains(&point));
+        core.resume_fund_address(&lock, &address, plan.lock)
+            .await
+            .unwrap();
         assert!(matches!(next(&rx).await,Event::AddressFunded{credited} if credited==least+1));
         assert_eq!(done(&rx).await, Ok(()));
-        assert!(matches!(
-            core.resume_fund_address().await,
-            Err(CoreError::NotAvailable(_))
-        ));
+        assert_eq!(
+            core.resume_fund_address(&lock, &address, plan.lock).await,
+            Err(recheck())
+        );
         assert_eq!(
             core.chain.fund_calls_for_test().unwrap().1,
             vec![(point, to); 3]
         );
+        assert!(rx.try_recv().is_err());
+        close_wallet(core).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pinned_recovery_rejects_a_changed_output_amount_or_address_before_funding() {
+        let (mut core, rx) = wallet("fund-pinned").await;
+        core.chain
+            .fund_replies_for_test(Some(0), vec![Err("stopped".into()), Ok(90_000_000)]);
+        core.fund_address(100_000).await.unwrap();
+        assert_eq!(done(&rx).await, Err(CoreError::Failed("stopped".into())));
+        let (amount, calls) = core.chain.fund_calls_for_test().unwrap();
+        let amount = amount.unwrap() as Duffs;
+        let (point, to) = calls[0];
+        let txid = point.txid.to_string();
+        let lock = point.to_string();
+        let address = to.to_bech32m_string(crate::network::dash());
+        let original = shown(&mut core).await;
+        assert!(original.0.holds_back);
+        for (wrong, value) in [
+            (format!("{txid}:1"), amount),
+            (format!("{}:0", "12".repeat(32)), amount),
+            (lock.clone(), amount + 1),
+        ] {
+            assert_eq!(
+                core.resume_fund_address(&wrong, &address, value).await,
+                Err(recheck())
+            );
+            assert_eq!(shown(&mut core).await, original);
+            assert_eq!(core.chain.fund_calls_for_test().unwrap().1, calls);
+            assert!(rx.try_recv().is_err());
+        }
+        let foreign = PlatformAddress::P2pkh([42; 20]).to_bech32m_string(crate::network::dash());
+        assert_eq!(
+            core.resume_fund_address(&lock, &foreign, amount).await,
+            Err(CoreError::BadAddress)
+        );
+        assert_eq!(shown(&mut core).await, original);
+        for recorded in [
+            foreign,
+            "invalid".to_owned(),
+            to.to_bech32m_string(key_wallet::Network::Mainnet),
+        ] {
+            core.fund_intents
+                .put(&txid, &recorded, evolite_chain::fund_intents::unix_now());
+            assert_eq!(
+                core.resume_fund_address(&lock, &recorded, amount).await,
+                Err(CoreError::BadAddress)
+            );
+            assert_eq!(
+                core.resume_fund_address(&lock, &address, amount).await,
+                Err(CoreError::BadAddress)
+            );
+        }
+        assert_eq!(core.chain.fund_calls_for_test().unwrap().1, calls);
+        assert!(rx.try_recv().is_err());
+        core.fund_intents
+            .put(&txid, &address, evolite_chain::fund_intents::unix_now());
+        core.resume_fund_address(&lock, &address, amount)
+            .await
+            .unwrap();
+        assert!(matches!(
+            next(&rx).await,
+            Event::AddressFunded { credited: 90_000 }
+        ));
+        assert_eq!(done(&rx).await, Ok(()));
+        assert_eq!(
+            core.chain.fund_calls_for_test().unwrap().1,
+            vec![(point, to); 2]
+        );
+        close_wallet(core).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pinned_recovery_bad_saved_destination_keeps_the_lock_and_allows_new_funding() {
+        let foreign = PlatformAddress::P2pkh([42; 20]);
+        for (name, recorded) in [
+            ("fund-invalid", "invalid".to_owned()),
+            (
+                "fund-foreign",
+                foreign.to_bech32m_string(crate::network::dash()),
+            ),
+            (
+                "fund-other-network",
+                foreign.to_bech32m_string(key_wallet::Network::Mainnet),
+            ),
+        ] {
+            let (mut core, rx) = wallet(name).await;
+            let old = pending(0);
+            core.chain
+                .fund_replies_for_test(Some(0), vec![Ok(100_000_000)]);
+            core.chain.fund_pending_for_test(vec![old.clone()]);
+            core.fund_intents.put(
+                &old.txid,
+                &recorded,
+                evolite_chain::fund_intents::unix_now(),
+            );
+            let (mut row, balance) = shown(&mut core).await;
+            assert_eq!(row.lock, old.out_point.to_string());
+            assert_eq!(row.address, recorded);
+            assert!(row.holds_back);
+            assert_eq!(
+                core.resume_fund_address(&row.lock, "changed", row.locked)
+                    .await,
+                Err(CoreError::BadAddress)
+            );
+            assert_eq!(shown(&mut core).await, (row.clone(), balance));
+            assert!(matches!(
+                core.fund_address(100_000).await,
+                Err(CoreError::NotAvailable(_))
+            ));
+            assert_eq!(
+                core.resume_fund_address(&row.lock, &row.address, row.locked)
+                    .await,
+                Err(CoreError::BadAddress)
+            );
+            row.holds_back = false;
+            assert_eq!(shown(&mut core).await, (row.clone(), balance));
+            assert_eq!(core.chain.fund_calls_for_test().unwrap(), (None, vec![]));
+            assert!(
+                rx.try_recv().is_err(),
+                "no AddressFunded or background answer"
+            );
+            // Do not repair the bad record. An independent funding can now complete.
+            core.fund_address(100_000).await.unwrap();
+            assert!(matches!(
+                next(&rx).await,
+                Event::AddressFunded { credited: 100_000 }
+            ));
+            assert_eq!(done(&rx).await, Ok(()));
+            let (locked, calls) = core.chain.fund_calls_for_test().unwrap();
+            assert!(locked.is_some());
+            assert_eq!(calls.len(), 1);
+            assert_ne!(calls[0].0, old.out_point);
+            assert_eq!(shown(&mut core).await.0, row);
+            assert!(rx.try_recv().is_err());
+            close_wallet(core).await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pinned_recovery_keeps_the_selected_address_output_when_equal_locks_reorder() {
+        let (mut core, rx) = wallet("fund-reordered").await;
+        let (selected, other) = (pending(0), pending(1));
+        core.chain
+            .fund_replies_for_test(Some(0), vec![Ok(100_000_000)]);
+        core.chain
+            .fund_pending_for_test(vec![selected.clone(), other.clone()]);
+        let (review, _) = shown(&mut core).await;
+        assert_eq!(review.lock, selected.out_point.to_string());
+        core.chain
+            .fund_pending_for_test(vec![other.clone(), selected.clone()]);
+        let (now, _) = shown(&mut core).await;
+        assert_eq!(now.lock, other.out_point.to_string());
+        assert_eq!(now.locked, review.locked);
+        assert_eq!(now.address, review.address);
+        core.resume_fund_address(&review.lock, &review.address, review.locked)
+            .await
+            .unwrap();
+        assert!(matches!(
+            next(&rx).await,
+            Event::AddressFunded { credited: 100_000 }
+        ));
+        assert_eq!(done(&rx).await, Ok(()));
+        assert_eq!(
+            core.resume_fund_address(&review.lock, &review.address, review.locked)
+                .await,
+            Err(recheck())
+        );
+        let to = PlatformAddress::from_bech32m_string(&review.address).unwrap();
+        assert_eq!(
+            core.chain.fund_calls_for_test().unwrap(),
+            (None, vec![(selected.out_point, to)])
+        );
+        assert_eq!(shown(&mut core).await.0, now);
+        assert!(rx.try_recv().is_err());
+        close_wallet(core).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pinned_recovery_unknown_platform_status_is_not_a_credit() {
+        let (mut core, rx) = wallet("fund-unproved-lock").await;
+        let old = pending(0);
+        core.chain.fund_replies_for_test(Some(0), vec![]);
+        core.chain.fund_pending_for_test(vec![old.clone()]);
+        let (row, balance) = shown(&mut core).await;
+        // A recovered lock with no answer yet is neither selectable nor proved credited.
+        core.chain.fund_pending_for_test(vec![FundLock {
+            made_here: false,
+            ..old.clone()
+        }]);
+        assert_eq!(
+            core.resume_fund_address(&row.lock, &row.address, row.locked)
+                .await,
+            Err(recheck())
+        );
+        let snapshot = core.snapshot().await.wallet.unwrap();
+        assert!(snapshot.unfinished_address_top_up.is_none());
+        assert_eq!(snapshot.balances.platform_address, balance);
+        let wallet = core
+            .chain
+            .wallet(&core.unlocked.as_ref().unwrap().id)
+            .await
+            .unwrap();
+        let pending = core.chain.open_fund_locks(&wallet).await;
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].out_point, old.out_point);
+        drop(wallet);
+        assert_eq!(core.chain.fund_calls_for_test().unwrap(), (None, vec![]));
         assert!(rx.try_recv().is_err());
         close_wallet(core).await;
     }
@@ -423,10 +709,17 @@ mod offline {
             .fund_replies_for_test(None, vec![Ok(120_000_000)]);
         core.fund_address(100_000).await.unwrap();
         assert_eq!(done(&rx).await, Ok(()));
-        assert!(matches!(
-            core.resume_fund_address().await,
-            Err(CoreError::NotAvailable(_))
-        ));
+        let (locked, calls) = core.chain.fund_calls_for_test().unwrap();
+        let (point, to) = calls[0];
+        assert_eq!(
+            core.resume_fund_address(
+                &point.to_string(),
+                &to.to_bech32m_string(crate::network::dash()),
+                locked.unwrap() as Duffs
+            )
+            .await,
+            Err(recheck())
+        );
         assert_eq!(core.chain.fund_calls_for_test().unwrap().1.len(), 1);
         assert!(rx.try_recv().is_err());
         close_wallet(core).await;

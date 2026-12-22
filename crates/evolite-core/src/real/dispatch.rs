@@ -18,7 +18,7 @@ fn busy_refusal(op: &Spend) -> CoreError {
         | Spend::ResumeTopUp
         | Spend::AddName { .. }
         | Spend::FundAddress { .. }
-        | Spend::ResumeFundAddress => {
+        | Spend::ResumeFundAddress { .. } => {
             CoreError::NotAvailable(tr!("An identity is already being made or topped up").into())
         }
         _ => ops::identity_keys::identity_busy(),
@@ -407,7 +407,11 @@ impl Real {
                     ask: None,
                 },
             },
-            Spend::ResumeFundAddress => match self.resume_fund_address().await {
+            Spend::ResumeFundAddress {
+                lock,
+                address,
+                locked,
+            } => match self.resume_fund_address(&lock, &address, locked).await {
                 Ok(()) => return (None, true),
                 Err(e) => Event::Done {
                     what: DoneWhat::FundAddress,

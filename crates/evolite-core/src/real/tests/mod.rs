@@ -295,7 +295,11 @@ pub(super) fn every_spend() -> Vec<Spend> {
         Spend::TopUpIdentity { amount: 10_000 },
         Spend::ResumeTopUp,
         Spend::FundAddress { amount: 10_000 },
-        Spend::ResumeFundAddress,
+        Spend::ResumeFundAddress {
+            lock: format!("{}:0", "ab".repeat(32)),
+            address: "address".into(),
+            locked: 100_000,
+        },
         Spend::CreateIdentity {
             name: Some("satoshi-test".into()),
             top_up: 10_000,

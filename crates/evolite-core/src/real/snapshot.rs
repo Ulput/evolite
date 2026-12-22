@@ -367,8 +367,8 @@ struct WalletRead {
     unfinished_top_up: Option<UnfinishedTopUp>,
     /// Duffs locked for a funding of the Platform address not taken yet (stage 2),
     /// whether it holds a new one back.
-    /// With it: the address «Continue» credits and whether its lock has an InstantLock.
-    unfinished_address_fund: Option<(u64, bool, String, bool)>,
+    /// With it: the address «Continue» credits and the exact credit outpoint.
+    unfinished_address_fund: Option<(u64, bool, String, String)>,
     lost_block: Option<mined::Lost>,
     /// How far the wallet's filters are: back where a rescan was asked, it has finished.
     synced: u32,
@@ -739,8 +739,9 @@ impl Real {
         // after a restore, the one shown), with what Platform keeps: one estimate, whatever the
         // proof (AC-T5).
         let unfinished_address_top_up =
-            unfinished_address_fund.map(|(locked, holds_back, address, _instant)| {
+            unfinished_address_fund.map(|(locked, holds_back, address, lock)| {
                 evolite_api::UnfinishedAddressTopUp {
+                    lock,
                     locked: locked as Duffs,
                     address,
                     on_top: fees.address_fund_on_top(),
@@ -1043,7 +1044,12 @@ impl Real {
                         self.fund_intents.address(&l.txid),
                         shown,
                     );
-                    (l.amount, !failed.contains(&l.txid), address, l.instant)
+                    (
+                        l.amount,
+                        super::ops::address_fund::holds_back(Some(&l), &failed),
+                        address,
+                        l.out_point.to_string(),
+                    )
                 });
         let unfinished_top_up =
             turn::timed("unfinished_top_up", self.unfinished_top_up(&wallet)).await;

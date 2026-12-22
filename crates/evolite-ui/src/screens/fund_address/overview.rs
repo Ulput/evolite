@@ -104,7 +104,11 @@ fn steps_dialog(ui: &mut Ui, a: &mut Assets, state: &mut FundAddressState, walle
         return;
     };
     // Step 1 is done once the lock is made: the snapshot holds it, not taken yet.
-    let locked = wallet.unfinished_address_top_up.as_ref().map(|u| u.locked);
+    let locked = state
+        .resume_review
+        .as_ref()
+        .or(wallet.unfinished_address_top_up.as_ref())
+        .map(|u| u.locked);
     let current = Some(if locked.is_some() { 2 } else { 1 });
     let shell = Dialog::titled(
         "fund-address-steps",
@@ -150,8 +154,10 @@ fn steps_dialog(ui: &mut Ui, a: &mut Assets, state: &mut FundAddressState, walle
                 ),
                 StepState::of(3, current),
                 |ui| {
+                    let address = state.resume_review.as_ref()
+                        .map_or(wallet.platform_address.as_str(), |u| u.address.as_str());
                     ui.label(
-                        egui::RichText::new(&wallet.platform_address)
+                        egui::RichText::new(address)
                             .font(mono(12.0, Weight::Regular))
                             .color(p.muted),
                     );
@@ -175,10 +181,20 @@ fn resume_dialog(
     wallet: &Wallet,
     asked: &mut Vec<evolite_api::Command>,
 ) {
-    let Some(unfinished) = wallet.unfinished_address_top_up.clone() else {
+    let Some(unfinished) = wallet.unfinished_address_top_up.as_ref().filter(|current| {
+        state
+            .resume_review
+            .as_ref()
+            .is_none_or(|review| review == *current)
+    }) else {
         state.resume_open = false;
+        state.resume_review = None;
+        state.resume.password.forget();
         return;
     };
+    if state.resume_review.is_none() {
+        state.resume_review = Some(unfinished.clone());
+    }
     let ask = wallet.password_each_send;
     let mut go = false;
     let shell = crate::components::Dialog::titled(
@@ -263,16 +279,22 @@ fn resume_dialog(
     if go {
         let expected = unfinished.locked.saturating_sub(unfinished.on_top);
         state.close_result();
-        if let Some(command) = state
-            .resume
-            .command(Spend::ResumeFundAddress, ask, expected)
-        {
+        if let Some(command) = state.resume.command(
+            Spend::ResumeFundAddress {
+                lock: unfinished.lock.clone(),
+                address: unfinished.address.clone(),
+                locked: unfinished.locked,
+            },
+            ask,
+            expected,
+        ) {
             asked.push(command);
             state.resume_open = false;
             state.steps_open = true;
         }
     } else if close {
         state.resume_open = false;
+        state.resume_review = None;
         state.resume.password.forget();
     }
 }

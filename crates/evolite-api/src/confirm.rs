@@ -92,7 +92,7 @@ pub fn outgoing(op: &Spend, fees: &Fees) -> Option<Duffs> {
         | Spend::ContinueSeries { fee_max, .. }
         | Spend::CreateModel { fee_max, .. } => Some(*fee_max),
         Spend::ResumeTopUp
-        | Spend::ResumeFundAddress
+        | Spend::ResumeFundAddress { .. }
         | Spend::ResumeIdentity
         | Spend::CreateProposal { .. }
         | Spend::ProposalVote { .. }
@@ -271,7 +271,14 @@ mod tests {
             (Spend::TopUpIdentity { amount: 7 }, Some(7)),
             (Spend::ResumeTopUp, None),
             (Spend::FundAddress { amount: 8 }, Some(8)),
-            (Spend::ResumeFundAddress, None),
+            (
+                Spend::ResumeFundAddress {
+                    lock: format!("{}:0", "ab".repeat(32)),
+                    address: "address".into(),
+                    locked: 100_000,
+                },
+                None,
+            ),
             (
                 Spend::CreateIdentity {
                     name: None,

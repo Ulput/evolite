@@ -40,6 +40,8 @@ pub struct FundAddressState {
     pub steps_open: bool,
     /// «Continue the top-up» (24b) open.
     pub resume_open: bool,
+    /// The output and destination reviewed together. A refresh cannot retarget the dialog.
+    resume_review: Option<evolite_api::UnfinishedAddressTopUp>,
     /// What the address gained, as the core proved it (AC-T4), until its «Done».
     pub credited: Option<Duffs>,
 }
@@ -58,6 +60,7 @@ impl FundAddressState {
         let credited = self.credited.take();
         if self.flow.on_done(ask, result) || self.resume.on_done(ask, result) {
             self.shown_credited = credited.filter(|_| result.is_ok());
+            self.resume_review = None;
         }
     }
 

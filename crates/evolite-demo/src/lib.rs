@@ -2829,8 +2829,12 @@ impl Mock {
                     ask: None,
                 };
             }
-            Spend::ResumeFundAddress => {
-                let result = self.resume_fund_address();
+            Spend::ResumeFundAddress {
+                lock,
+                address,
+                locked,
+            } => {
+                let result = self.resume_fund_address(&lock, &address, locked);
                 return Event::Done {
                     what: DoneWhat::FundAddress,
                     result,
@@ -3686,19 +3690,31 @@ impl Mock {
 
     /// «Continue the top-up» in the demo: the stopped funding's lock reaches the address, no new
     /// money; refused when nothing is stopped.
-    fn resume_fund_address(&mut self) -> Result<(), CoreError> {
+    fn resume_fund_address(
+        &mut self,
+        lock: &str,
+        address: &str,
+        locked: Duffs,
+    ) -> Result<(), CoreError> {
         let wallet = self
             .snapshot
             .wallet
             .as_mut()
             .ok_or(CoreError::NotAvailable(NO_WALLET.into()))?;
-        let Some(unfinished) = wallet.unfinished_address_top_up.take() else {
+        let Some(unfinished) = wallet
+            .unfinished_address_top_up
+            .as_ref()
+            .filter(|u| u.lock == lock && u.locked == locked)
+        else {
             return Err(CoreError::NotAvailable(
-                tr!("Nothing to continue: the top-up of the Platform address is already credited")
-                    .into(),
+                tr!("Check the payment again").into(),
             ));
         };
+        if unfinished.address != address {
+            return Err(CoreError::BadAddress);
+        }
         let arrives = unfinished.locked - unfinished.on_top;
+        wallet.unfinished_address_top_up = None;
         credit_address(wallet, arrives.max(0));
         Ok(())
     }
@@ -5140,6 +5156,72 @@ mod tests {
         assert_eq!(m.snapshot.wallet.as_ref().unwrap().identities.len(), 4);
     }
 
+    #[test]
+    fn pinned_recovery_in_demo_credits_only_the_reviewed_funding_once() {
+        let (mut m, _tx, _rx) = mock();
+        let wallet = m.snapshot.wallet.as_mut().unwrap();
+        let before = wallet.balances.platform_address;
+        let funding = UnfinishedAddressTopUp {
+            lock: format!("{}:0", "ab".repeat(32)),
+            address: wallet.platform_address.clone(),
+            locked: 100_000,
+            on_top: 21_000,
+            holds_back: true,
+        };
+        wallet.unfinished_address_top_up = Some(funding.clone());
+        let submit = |m: &mut Mock, lock: &str, address: &str, locked| {
+            let Event::Done {
+                what: DoneWhat::FundAddress,
+                result,
+                ..
+            } = m.spend(Spend::ResumeFundAddress {
+                lock: lock.into(),
+                address: address.into(),
+                locked,
+            })
+            else {
+                panic!("expected the funding result")
+            };
+            result
+        };
+        for (lock, address, amount) in [
+            (
+                format!("{}:1", "ab".repeat(32)),
+                funding.address.clone(),
+                funding.locked,
+            ),
+            (
+                funding.lock.clone(),
+                funding.address.clone(),
+                funding.locked + 1,
+            ),
+        ] {
+            assert_eq!(
+                submit(&mut m, &lock, &address, amount),
+                Err(CoreError::NotAvailable("Check the payment again".into()))
+            );
+            let wallet = m.snapshot.wallet.as_ref().unwrap();
+            assert_eq!(wallet.unfinished_address_top_up.as_ref(), Some(&funding));
+            assert_eq!(wallet.balances.platform_address, before);
+        }
+        assert_eq!(
+            submit(&mut m, &funding.lock, "changed", funding.locked),
+            Err(CoreError::BadAddress)
+        );
+        let resume = |m: &mut Mock| submit(m, &funding.lock, &funding.address, funding.locked);
+        assert_eq!(resume(&mut m), Ok(()));
+        assert_eq!(
+            resume(&mut m),
+            Err(CoreError::NotAvailable("Check the payment again".into()))
+        );
+        let wallet = m.snapshot.wallet.as_ref().unwrap();
+        assert!(wallet.unfinished_address_top_up.is_none());
+        assert_eq!(
+            wallet.balances.platform_address,
+            before + funding.locked - funding.on_top
+        );
+    }
+
     /// AC-T8: the demo changes the example identity's keys by the real core's plan —
     /// the main key replaced at max+1, the old one dated — and refuses in the same words.
     #[test]
@@ -5589,7 +5671,11 @@ mod tests {
             Spend::TopUpIdentity { amount: 1 },
             Spend::ResumeTopUp,
             Spend::FundAddress { amount: 1 },
-            Spend::ResumeFundAddress,
+            Spend::ResumeFundAddress {
+                lock: format!("{}:0", "ab".repeat(32)),
+                address: "address".into(),
+                locked: 100_000,
+            },
             Spend::CreateIdentity {
                 name: Some("alice".into()),
                 top_up: 1,

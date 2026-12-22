@@ -462,7 +462,8 @@ struct Parked {
     /// before «Add a wallet» still holding the identity.
     identity_busy: busy::BusyFlag,
     unclear: sent::Unclear,
-    fund_resume_failed: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    fund_resume_failed:
+        Arc<std::sync::Mutex<std::collections::HashSet<key_wallet::dashcore::OutPoint>>>,
 }
 
 /// What the masternodes were read at: the masternode list's height and the stored
@@ -756,9 +757,10 @@ struct Real {
     /// The own transactions whose lock this unlock saw verified.
     own_locks: std::sync::Mutex<ops::kept_locks::OwnLocks>,
     lock_status_busy: Arc<AtomicBool>,
-    /// The address fundings whose «Continue» failed in this run, by txid: they no longer hold
+    /// The address fundings whose «Continue» failed in this run, by credit output: they no longer hold
     /// a new funding back.
-    fund_resume_failed: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    fund_resume_failed:
+        Arc<std::sync::Mutex<std::collections::HashSet<key_wallet::dashcore::OutPoint>>>,
     /// When the next pass is due; `None`: as soon as the identities are known.
     history_next: Option<std::time::Instant>,
     proposal_pages: Arc<ops::proposals::ProposalPages>,
