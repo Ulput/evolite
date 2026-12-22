@@ -24,7 +24,14 @@ impl Root {
                 "SELECT (SELECT count(*) FROM proposal_drafts),
                         count(*), count(DISTINCT fee_tx) FROM own_proposals",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| {
+                    let count = |column: usize| {
+                        let value = row.get::<_, i64>(column)?;
+                        usize::try_from(value)
+                            .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(column, value))
+                    };
+                    Ok((count(0)?, count(1)?, count(2)?))
+                },
             )
         })
         .expect("read committed journal counts")
