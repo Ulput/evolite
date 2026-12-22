@@ -64,6 +64,9 @@ pub struct SendForm {
     /// The number of the last payment handed to the core: its answer ([`Event::Sent`]) is told
     /// from an earlier one's by it (ids only grow, also across a form replaced).
     pub last_payment: u64,
+    /// Payment numbers survive a wallet switch. Replies up to this number
+    /// belong to earlier wallets, even after this form is replaced again.
+    pub(crate) previous_wallet_last_payment: Option<u64>,
     /// A signed identity-to-name payment; an unknown outcome closes the old payment form.
     pub(crate) signed_identity_payment: Option<u64>,
     /// The last payment whose own answer has come: after it an earlier one's changes nothing.
@@ -204,6 +207,7 @@ impl SendForm {
         *self = SendForm {
             waiting,
             last_payment,
+            previous_wallet_last_payment: self.previous_wallet_last_payment,
             last_answered,
             credit_message_owner: self.credit_message_owner,
             outstanding_credit: std::mem::take(&mut self.outstanding_credit),
@@ -290,6 +294,13 @@ impl SendForm {
     }
 
     pub fn on_sent(&mut self, id: u64, result: &Result<SentPayment, CoreError>) {
+        if id > self.last_payment
+            || self
+                .previous_wallet_last_payment
+                .is_some_and(|last| id <= last)
+        {
+            return;
+        }
         if id == self.last_payment {
             self.credit_message_owner = match result {
                 Err(CoreError::Unclear) => Some(id),
@@ -299,10 +310,6 @@ impl SendForm {
         }
         if !matches!(result, Err(CoreError::Unclear)) {
             self.outstanding_credit.remove(&id);
-        }
-        // A number this form never gave.
-        if id > self.last_payment {
-            return;
         }
         // A later verdict belongs to the closed confirmation. Preserve the new draft.
         if self.signed_identity_payment == Some(id) && self.last_answered == id {
@@ -654,6 +661,7 @@ impl Default for SendForm {
             confirming: false,
             waiting: 0,
             last_payment: 0,
+            previous_wallet_last_payment: None,
             signed_identity_payment: None,
             last_answered: 0,
             outstanding_credit: Default::default(),
@@ -935,7 +943,15 @@ impl crate::screen_state::ScreenState for SendForm {
                 self.contact_result = None;
                 self.contact_flow.forget();
             }
-            _ => self.on_lock(),
+            crate::screen_state::Why::Lock => self.on_lock(),
+            crate::screen_state::Why::WalletSwitch => {
+                self.on_lock();
+                // The old core can still send replies on the shared channel.
+                self.previous_wallet_last_payment = Some(self.last_payment);
+                self.waiting = 0;
+                self.last_answered = 0;
+                self.sent_to.zeroize();
+            }
         }
     }
 }
