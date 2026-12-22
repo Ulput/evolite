@@ -18,6 +18,9 @@ use key_wallet_manager::WalletInterface;
 use platform_wallet::PlatformWallet;
 use std::collections::BTreeSet;
 
+#[path = "../preview_signing/client.rs"]
+mod preview_signing;
+
 fn keys() -> Wallet {
     Wallet::from_seed_bytes(
         [47; 64],

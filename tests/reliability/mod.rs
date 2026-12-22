@@ -10,6 +10,7 @@ pub(crate) mod masternode;
 pub(crate) mod migration;
 mod payment;
 mod platform;
+pub(crate) mod preview_signing;
 mod process;
 pub(crate) mod properties;
 pub(crate) mod proposal;

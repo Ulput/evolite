@@ -7,6 +7,9 @@ use serde_json::json;
 use std::io;
 use std::time::{Duration, Instant};
 
+#[path = "../preview_signing/proposal.rs"]
+mod preview_signing;
+
 const CHILD: &str = "reliability::proposal::proposal_child";
 
 struct Run {
