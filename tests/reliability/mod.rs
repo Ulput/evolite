@@ -16,6 +16,9 @@ pub(crate) mod properties;
 pub(crate) mod proposal;
 pub(crate) mod reorg;
 pub(crate) mod shared_masternodes;
+#[cfg(feature = "pool")]
+pub(crate) mod shielded;
+pub(crate) mod state_model;
 mod storage;
 mod transport;
 pub(crate) mod updates;

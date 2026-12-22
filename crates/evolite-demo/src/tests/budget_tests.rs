@@ -1,6 +1,9 @@
 use super::*;
 use scenario::State::Budget;
 
+#[path = "../../../../tests/reliability/state_model/demo.rs"]
+mod state_model;
+
 fn example(states: &'static [scenario::State]) -> (Mock, Sender<Event>, Receiver<Event>) {
     let (mut model, tx, rx) = mock();
     model.scenario = scenario::Scenario {

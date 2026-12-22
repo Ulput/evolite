@@ -4,6 +4,9 @@ use crate::governance::store::tests::{Sandbox, candidate};
 use evolite_api::{BudgetProposalFailureReason, ProposalOutpoint};
 use key_wallet::dashcore::{Transaction, consensus::deserialize};
 
+#[path = "../../../../../tests/reliability/state_model/real.rs"]
+mod state_model;
+
 fn draft(fields: ProposalDraft) -> Draft {
     Draft {
         draft_id: "draft".into(),
