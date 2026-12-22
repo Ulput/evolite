@@ -1,0 +1,21 @@
+{
+  "all": [
+    "2dd59f799b2d1ce4f9d1178a5bbf565fc82d1d1d331c14d89a8d906699444b29",
+    "d79dfb0ad34e64fdae15b4640c06e6968e19df61a69c1fb137bc434767d496b6"
+  ],
+  "github_fingerprint": "29590362EC878A81FD3C202B52527BEDABE87984",
+  "github_matches_builder": true,
+  "guix_url": "https://raw.githubusercontent.com/dashpay/guix.sigs/d2f79052372bebe4481545e619c0f49e099eea84/builder-keys/pasta.pgp",
+  "identity": "pasta",
+  "keybase_sha256": "28f2b63e00ee226832bd4742f34729727fd5c1fd0481671a50325da14153f34c",
+  "keybase_url": "https://keybase.io/pasta/pgp_keys.asc",
+  "keyring_sha256": "bb64b6930b2484dd3951fb5d4505a915983e557456ae030c5b910946cce12985",
+  "noncodesigned": [
+    "eb4f3c265b83b6e86b48540e20e20342b7b94d1bf45dbf3bab62dbdab2d62a70",
+    "fe53b6f7152807a74bb6f5a34d64e14e6170f79bd80c77d8ed49be36b5cc5a95"
+  ],
+  "primary": "29590362EC878A81FD3C202B52527BEDABE87984",
+  "signer": "8D2EF4D3ED560BA7A3E1C8DE16A695332E3224B3",
+  "source_sha256": "28f2b63e00ee226832bd4742f34729727fd5c1fd0481671a50325da14153f34c",
+  "verified": "2026-12-22"
+}

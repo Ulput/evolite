@@ -26,7 +26,7 @@ class ProviderContract(unittest.TestCase):
     def test_limit_to_isolated_regtest(self):
         for chain, enabled in (("test", False), ("main", False), ("regtest", True)):
             rpc = Mock(side_effect=[{"chain": chain, "blocks": 501},
-                                    {"version": 240000, "networkactive": enabled}])
+                                    {"version": 240007, "networkactive": enabled}])
             with self.assertRaises(probe.CheckFailed):
                 probe.run(rpc, Mock())
             self.assertLessEqual(rpc.call_count, 2)
@@ -37,7 +37,7 @@ class ProviderContract(unittest.TestCase):
             first = {"type": "bip9", "active": True, "bip9": active}
             second = dict(first, bip9={**active, **change})
             rpc = Mock(side_effect=[{"chain": "regtest", "blocks": 501, "bestblockhash": "tip"},
-                                    {"version": 240000, "networkactive": False, "connections": 0},
+                                    {"version": 240007, "networkactive": False, "connections": 0},
                                     [], {"hash": "tip", "deployments": {"v24": first,
                                                                         "evo_shares": second}}])
             with self.assertRaisesRegex(probe.CheckFailed, "field mismatch"):
@@ -67,7 +67,7 @@ class ProviderContract(unittest.TestCase):
     def test_native_registration_does_not_require_active_ehf(self):
         rpc = Mock(side_effect=[
             {"chain": "regtest", "blocks": 501, "bestblockhash": "tip"},
-            {"version": 240000, "networkactive": False, "connections": 0}, [],
+            {"version": 240007, "networkactive": False, "connections": 0}, [],
             {"hash": "tip", "deployments": {name: {"bip9": {"ehf": True}, "active": False}
                                              for name in ("v24", "evo_shares")}},
         ])

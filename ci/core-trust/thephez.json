@@ -1,0 +1,21 @@
+{
+  "all": [
+    "cfeb36ab50a8fc2c14d99876dc1854e34874597234ac9dd8f265e267b5021ab0",
+    "8a3c9b070f2e446903281389f003e84149bf10639c2db0308cb64e7c5f79c289"
+  ],
+  "github_fingerprint": "1BD5E39EA0A60FF06606F950BBC8A06DBE236099",
+  "github_matches_builder": false,
+  "guix_url": "https://raw.githubusercontent.com/dashpay/guix.sigs/d2f79052372bebe4481545e619c0f49e099eea84/builder-keys/thephez.pgp",
+  "identity": "thephez",
+  "keybase_sha256": "5e3ecd78bec2804a36ac61b2e393adf3e60233487b49300c42a8088c869fce63",
+  "keybase_url": "https://keybase.io/thephez/pgp_keys.asc",
+  "keyring_sha256": "7a45ff1ce863adbf9f1e845645d55c77d2f27f5f3bd0de1d48b081c7b294888f",
+  "noncodesigned": [
+    "ce768801f16181476a1d1dab6b9e3a70317021c3754b251e1e8cdb4abec88293",
+    "e9bc59de937ddf9785c32f1756aa2e9674db28bb27a4af07154bb62afe1c9da3"
+  ],
+  "primary": "FD4A3062EE42C95FE9B34DBC6317F01E6F491072",
+  "signer": "FD4A3062EE42C95FE9B34DBC6317F01E6F491072",
+  "source_sha256": "37f7cdcdcc6dbe66d64b381d36bc77d2e1e3d4aebde15f9a2581e49b8f1880d6",
+  "verified": "2026-12-22"
+}

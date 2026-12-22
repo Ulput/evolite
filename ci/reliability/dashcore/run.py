@@ -16,7 +16,7 @@ import time
 
 EXIT = {"PASS": 0, "FAIL": 1, "BLOCKED": 2}
 SOURCE = Path("ci/reliability/dashcore")
-MODULES = ("run.py", "admission.py", "release.py", "regtest.py", "observations.py")
+MODULES = ("run.py", "admission.py", "release.py", "regtest.py", "observations.py", "blocks.py")
 PROBES = ("tests/reliability/differential/core_probe.py", "tests/reliability/special/regtest.py")
 
 
@@ -117,12 +117,13 @@ def trusted_run(args, report):
     sys.path.append(str(directory))
     try:
         import admission
+        import blocks
         import observations
         import regtest
         import release
     finally:
         sys.path.pop()
-    for module in (admission, observations, release, regtest):
+    for module in (admission, blocks, observations, release, regtest):
         require(Path(module.__file__).resolve() == directory / (module.__name__ + ".py"))
 
     full = args.mode in ("nightly", "release")

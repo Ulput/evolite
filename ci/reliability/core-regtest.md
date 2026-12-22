@@ -21,22 +21,43 @@ approving a run. Configure three non-secret variables there.
   public-key pin. Do not use credentials in this URL. A missing grant, TLS error,
   expired decision, or unavailable authority blocks the run.
 
-For initial approval, the customer appoints an owner, an independent reviewer and
-a delivery/revocation operator. Confirm each signer's authority, full primary
-and signing fingerprints, subkey binding, usage, validity and revocation history
-at signing and at review over a previously authenticated independent channel.
-Verify the release and the two other builders independently. Only then change
-the three signer/keyring pins in `dashcore/release.py` and the decision digest in
-`dashcore/admission.py` by separate review. Never copy issuer metadata directly
-into trust pins. No secret keys or user wallets belong in either checkout.
+## Reference 24.0.7
 
-The reviewed reference contains `ci/core-trust/decision.json` in the exact
-`admission.check_decision` schema, `release.gpg` and `guix-1/`, `guix-2/`, each
-with its own minimal public `builder.gpg`, `all.SHA256SUMS` and
-`all.SHA256SUMS.asc`. Record the evidence digest for each identity, two
-independent approvals, the approved validity interval and Guix revision. Hash
-the exact UTF-8 bytes of the final decision. The decision does not reference its
-own future Git commit. The live grant binds that commit separately.
+The [release](https://github.com/dashpay/dash/releases/tag/v24.0.7) is pinned to
+commit `2bd3a73303ad5c34259afbc540f37671098443dd`. The current approval runs
+from 2026-12-22 00:00 UTC until **2027-01-21 00:00 UTC**, subject to immediate
+revocation. The decision and certificate evidence hashes are in `ci/core-trust`.
+Only public metadata is checked in. The release signature and the first manifest
+signature bind Pasta's signing subkey ending in 2E3224B3 to the primary ending in
+ABE87984. The second manifest signature is knst's. Both cover the identical
+SHA384 cleartext envelope. Both must produce identical verified plaintext.
+Use the GitHub release manifest, not the single-signature torrent variant.
+
+* Linux x86_64 archive, 67,828,311 bytes,
+  `7bf05f38125ed778b9423f8a624573e47b913f71b40680a1c8bb3a29dbd2c9a0`.
+* Local cross-check only, Windows win64.zip, 64,271,829 bytes,
+  `2f2cb181b7b7f4d9eb2c27c7d9c93183958434cf88ed4902bd363fde45ea617c`.
+  It cannot replace the Linux artifact in CI.
+
+For the initial review, all three builder certificates were matched to their
+respective Keybase profiles. Both signed lists (all and noncodesigned) from
+each builder matched both archive entries at
+[the pinned Guix revision](https://github.com/dashpay/guix.sigs/tree/d2f79052372bebe4481545e619c0f49e099eea84/24.0.7).
+The GitHub account key ending in BE236099 is different from thephez's Guix
+key ending in 6F491072 and is not authorized to sign this attestation.
+The full Pasta certificate includes unrelated expired subkeys. After checking
+self-signatures, bindings, lifetimes and revocations, export only the selected
+signing subkey and primary. Never ignore expiration or revocation status on
+the actual verification keyring.
+
+The fetcher checks the decision digest and approval window before obtaining
+the pinned public inputs. It uses separate empty GnuPG homes, checks certificate
+bytes before import and verifies the exact exported ring digests. An unfamiliar
+certificate or different export blocks execution. Each run verifies the archive
+signature, both manifest signers and independent all.SHA256SUMS signatures from
+knst and thephez. Renew the pins and decision only after repeating independent
+review of current public certificates and release provenance. A frozen keyring
+alone cannot detect subsequent revocation.
 
 The operator serves a fresh non-cacheable JSON record at
 `/<run_id>-<run_attempt>-<profile>.json` per profile (`native`, `shared`).
@@ -53,15 +74,19 @@ and checks it again after cleanup. Polling alone cannot revoke an in-flight call
 Run `bash ci/reliability/core-job.sh` from the exact read-only reference, with
 its sibling detached `candidate` checkout and the environment shown in
 `.github/workflows/core-regtest.yml`. Use a disposable Ubuntu 24.04 x86_64
-runner with Git, curl, Docker, rustup, gpgv and Python 3.12. The script downloads
-only the pinned release archive and signed manifest for the node. It checks size
-and SHA-256, verifies the first complete signed message and two independent
-Guix signatures, and checks their exact target entries before extracting only
+runner with Git, curl, Docker, rustup, gpg, gpgv and Python 3.12. The script downloads
+only pinned public inputs for the node and its admission. It checks size
+and SHA-256, verifies both manifest signatures, the detached archive signature and
+two independent Guix signatures, and checks their exact target entries before extracting only
 dashd and dash-cli. The build container fetches ordinary build dependencies
 separately. There is no host Cargo cache or writable candidate checkout.
 
 The supervisor starts two independent private datadirs and loopback RPC servers
-in succession. Neither node has peers. Native registration, service, registrar,
+in succession. Neither node has peers. The published binary lacks the optional
+RPC miner. Use getblocktemplate and submitblock on the private regtest chain.
+The node checks proof of work and every transaction. Only high-hash allows a new
+nonce. Check each resulting tip, height and complete transaction list.
+Native registration, service, registrar,
 revocation and a second voting provider exercise the actual SML. The ordinary
 payment, collateral/DAO and vote probes pass only the private case input to the
 exact ignored Rust worker in separate networkless containers. Core observations

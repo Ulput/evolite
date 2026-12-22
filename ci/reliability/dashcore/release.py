@@ -8,19 +8,23 @@ import tarfile
 from pathlib import Path
 
 
-VERSION = "24.0.0"
+VERSION = "24.0.7"
 SOURCE = f"https://github.com/dashpay/dash/releases/download/v{VERSION}/"
 ARCHIVE = f"dashcore-{VERSION}-x86_64-linux-gnu.tar.gz"
-ARCHIVE_SIZE = 67_629_483
-ARCHIVE_SHA256 = "1ffce395e035fb2ee617c92e6eeaab139ca3d10db6f83d4e816136b726512c5e"
+ARCHIVE_SIZE = 67_828_311
+ARCHIVE_SHA256 = "7bf05f38125ed778b9423f8a624573e47b913f71b40680a1c8bb3a29dbd2c9a0"
 MANIFEST = "SHA256SUMS.asc"
-MANIFEST_SHA256 = "a75be6c411c4c0bf48bd24c738de1c3fcdbaf74300d1cb4e83af03c60778798b"
+MANIFEST_SHA256 = "211d636a4aa71d9325262c2875a7f8eb8922cb5de307fcea4fcc37a3a38934d6"
 
-# Install the independently authenticated primary fingerprint by reviewed change.
-# Neither the release assets nor command-line arguments can supply this pin.
-PRIMARY_FINGERPRINT = None
-SIGNING_FINGERPRINT = None
-KEYRING_SHA256 = None
+ARCHIVE_SIGNATURE_SHA256 = "89017a7d0aa00f2538a43459bcafb62282a6c94f6541a4383f57c8980a155e7e"
+MANIFEST_SIZE = 2217
+SIGNATURE_SIZE = 309
+TAG_COMMIT = "2bd3a73303ad5c34259afbc540f37671098443dd"
+GUIX_REVISION = "d2f79052372bebe4481545e619c0f49e099eea84"
+PRIMARY_FINGERPRINT = "29590362EC878A81FD3C202B52527BEDABE87984"
+SIGNING_FINGERPRINT = "8D2EF4D3ED560BA7A3E1C8DE16A695332E3224B3"
+COSIGNER = "15191D05B5CF956FE37C95962176C4A5D01EA524"
+KEYRING_SHA256 = "bb64b6930b2484dd3951fb5d4505a915983e557456ae030c5b910946cce12985"
 
 
 class Blocked(Exception):
@@ -58,21 +62,21 @@ def check_signer(status, primary, signer, signature_class=b"01"):
         })
         if kind == b"VALIDSIG":
             require(len(fields) == 12 and fields[10] == signature_class)
-            require(fields[9] in ((b"8",) if signature_class == b"01" else (b"8", b"9", b"10")))
+            require(fields[9] in ((b"9",) if signature_class == b"01" else (b"8", b"9", b"10")))
             signatures.append((fields[2], fields[11]))
     require(signatures == [(signer.encode("ascii"), primary.encode("ascii"))])
 
 
-def first_message(data):
-    # This pinned release appends two other armored signatures. Verify the
-    # complete first clearsigned object, without rewriting any signed bytes.
+def signed_messages(data):
+    # Both signatures cover the same canonical text. The second armor block
+    # follows the first directly and has no terminal newline in this release.
     begin = b"-----BEGIN PGP SIGNATURE-----\n"
-    end = b"-----END PGP SIGNATURE-----\n"
-    require(data.startswith(b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n"))
-    require(data.count(begin) == data.count(end) == 3 and data.endswith(end))
-    message, _, tail = data.partition(end)
-    require(message.count(begin) == 1 and tail.startswith(begin))
-    return message + end
+    end = b"-----END PGP SIGNATURE-----"
+    require(data.startswith(b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA384\n\n"))
+    require(data.count(begin) == data.count(end) == 2)
+    body, first, second = data.split(begin)
+    require(first.endswith(end + b"\n") and second.endswith(end))
+    return body + begin + first, body + begin + second
 
 
 def verify_signature(work, keyring, arguments, primary, signer, signature_class):
@@ -87,12 +91,18 @@ def verify_signature(work, keyring, arguments, primary, signer, signature_class)
     check_signer(result.stdout, primary, signer, signature_class)
 
 
-def verify_manifest(work, keyring):
+def verify_manifest(work, keyring, cosigner):
     signed = work / "release.asc"
-    signed.write_bytes(first_message((work / MANIFEST).read_bytes()))
+    first, second = signed_messages((work / MANIFEST).read_bytes())
+    signed.write_bytes(first)
     plaintext = work / "verified-sums"
     verify_signature(work, keyring, ["--output", plaintext, signed],
                      PRIMARY_FINGERPRINT, SIGNING_FINGERPRINT, b"01")
+    other = work / "cosigner.asc"
+    other.write_bytes(second)
+    confirmed = work / "cosigned-sums"
+    verify_signature(work, cosigner, ["--output", confirmed, other], COSIGNER, COSIGNER, b"01")
+    require(confirmed.read_bytes() == plaintext.read_bytes())
     return plaintext.read_bytes()
 
 
@@ -131,7 +141,7 @@ def check_pins():
     require(KEYRING_SHA256 and re.fullmatch("[0-9a-f]{64}", KEYRING_SHA256))
 
 
-def verify_release(assets: Path, keyring: Path, work: Path, report):
+def verify_release(assets: Path, keyring: Path, work: Path, report, cosigner):
     report["stage"] = "trust_root"
     check_pins()
     report["stage"] = "keyring_digest"
@@ -139,13 +149,23 @@ def verify_release(assets: Path, keyring: Path, work: Path, report):
     snapshot(keyring, trusted, KEYRING_SHA256, 1024 * 1024)
     report["stage"] = "manifest_digest"
     snapshot(assets / MANIFEST, work / MANIFEST, MANIFEST_SHA256, 1024 * 1024)
+    require((work / MANIFEST).stat().st_size == MANIFEST_SIZE)
     report["stage"] = "manifest_signer"
-    plaintext = verify_manifest(work, trusted)
+    plaintext = verify_manifest(work, trusted, cosigner)
     report["stage"] = "manifest_entry"
     check_entry(plaintext)
     report["evidence"]["independently_trusted_release_signature"] = True
     report["stage"] = "archive_digest"
     archive = work / ARCHIVE
     snapshot(assets / ARCHIVE, archive, ARCHIVE_SHA256, 512 * 1024 * 1024)
+    require(archive.stat().st_size == ARCHIVE_SIZE)
+    report["stage"] = "archive_signature"
+    signature = work / (ARCHIVE + ".asc")
+    snapshot(assets / signature.name, signature, ARCHIVE_SIGNATURE_SHA256, SIGNATURE_SIZE)
+    require(signature.stat().st_size == SIGNATURE_SIZE)
+    verify_signature(work, trusted, [signature, archive], PRIMARY_FINGERPRINT,
+                     SIGNING_FINGERPRINT, b"00")
+    report["evidence"]["archive_signature"] = True
+    report["evidence"]["manifest_signatures"] = 2
     report["evidence"]["pinned_sha256_before_unpack"] = True
     return archive

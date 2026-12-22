@@ -132,5 +132,54 @@ class Contract(unittest.TestCase):
         self.assertEqual(report["infrastructure"], "BLOCKED")
 
 
+class TemplateMining(unittest.TestCase):
+    def setUp(self):
+        self.template = dict(previousblockhash="a" * 64, height=1, bits="207fffff",
+                             version=4, curtime=1, transactions=[], coinbase_payload="",
+                             coinbasevalue=50, masternode=[], superblock=[])
+        self.chain = dict(chain="regtest", bestblockhash="a" * 64, blocks=0)
+        self.submissions = []
+
+    def rpc(self, method, *args):
+        if method == "submitblock":
+            self.submissions.append(bytes.fromhex(args[0]))
+            return next(self.replies)
+        if method == "getblock":
+            tx = self.submissions[-1][81:]
+            return {"tx": [obs.blocks.digest(tx)[::-1].hex()]}
+        return {
+            "getblockchaininfo": self.chain,
+            "getnetworkinfo": dict(networkactive=False, connections=0),
+            "getpeerinfo": [],
+            "getaddressinfo": dict(ismine=True, address="local", scriptPubKey="51"),
+            "getblocktemplate": self.template,
+            "getblockhash": "b" * 64,
+            "getbestblockhash": "b" * 64,
+        }[method]
+
+    def test_only_high_hash_retries_and_only_nonce_changes(self):
+        self.replies = iter(["high-hash", None])
+        self.assertEqual(obs.blocks.mine(self.rpc, 1, "local", 10), ["b" * 64])
+        first, second = self.submissions
+        self.assertEqual(first[:76] + first[80:], second[:76] + second[80:])
+        self.assertNotEqual(first[76:80], second[76:80])
+
+    def test_rejection_or_uncertain_response_never_retries(self):
+        for result in ("bad-cb-amount", "duplicate", "inconclusive", False):
+            self.submissions.clear()
+            self.replies = iter([result, None])
+            with self.assertRaises(regtest.Failure):
+                obs.blocks.mine(self.rpc, 1, "local", 10)
+            self.assertEqual(len(self.submissions), 1)
+
+    def test_never_submit_on_wrong_chain_stale_tip_or_altered_transaction(self):
+        for target, key, wrong in ((self.chain, "chain", "test"),
+                                   (self.template, "previousblockhash", "c" * 64),
+                                   (self.template, "transactions", [{"data": "00", "hash": "0" * 64}])):
+            with patch.dict(target, {key: wrong}), self.assertRaises(regtest.Failure):
+                obs.blocks.mine(self.rpc, 1, "local", 10)
+            self.assertFalse(self.submissions)
+
+
 if __name__ == "__main__":
     unittest.main()

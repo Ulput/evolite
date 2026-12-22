@@ -72,7 +72,7 @@ def check_isolation(rpc, shared):
     chain = rpc("getblockchaininfo")
     check(chain["chain"] == "regtest" and chain["blocks"] >= 501, "regtest chain")
     network = rpc("getnetworkinfo")
-    check(network["version"] == 240000 and network["networkactive"] is False
+    check(network["version"] == 240007 and network["networkactive"] is False
           and network["connections"] == 0 and rpc("getpeerinfo") == [], "isolation")
     info = rpc("getdeploymentinfo")
     check(info["hash"] == chain["bestblockhash"], "deployment tip")

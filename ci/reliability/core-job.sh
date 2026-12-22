@@ -105,7 +105,7 @@ for profile in native shared; do
   watcher=$!
   code=0
   python3 -I -S -B ci/reliability/dashcore/run.py \
-    --assets "$work/assets" --bundle "$bundle" --authorization "$work/$attempt.current" \
+    --assets "$work/assets" --bundle "$work/bundle" --authorization "$work/$attempt.current" \
     --trust-revision "$TRUST_REVISION" --target-root "$target" --sha "$TARGET_SHA" \
     --mode "$MODE" --run "$attempt" --require-valid-nodes --require-shares \
     --profile "$profile" --worker "$work/probe" --worker-sha256 "$sha" --image "$image" || code=$?

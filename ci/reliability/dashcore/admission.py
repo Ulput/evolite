@@ -10,7 +10,7 @@ from release import Blocked, require
 
 
 # The trust revision pins the decision; the decision cannot pin its own commit.
-DECISION_SHA256 = None
+DECISION_SHA256 = "a2b3cda04cc3a1053d966ee5cafb45376bccb3f1d10e148ae1e32bbbc92000ca"
 
 
 def identifier(value):
@@ -60,6 +60,7 @@ def check_decision(decision, report):
     report["stage"] = "guix_policy"
     require(isinstance(decision["guix_revision"], str)
             and re.fullmatch("[0-9a-f]{40}", decision["guix_revision"]))
+    require(decision["guix_revision"] == release.GUIX_REVISION)
     builders = decision["builders"]
     require(isinstance(builders, list) and len(builders) == 2)
     identities, fingerprints, keyrings = set(), set(), set()
@@ -124,7 +125,11 @@ def prepare(args, work, report):
     check_decision(decision, report)
     current(args, decision, report)
     report["decision_id"] = decision["id"]
-    archive = release.verify_release(args.assets, args.bundle / "release.gpg", work, report)
+    cosigner = work / "cosigner.gpg"
+    co = decision["builders"][0]
+    require(co["primary"] == co["signer"] == release.COSIGNER)
+    release.snapshot(args.bundle / "guix-1" / "builder.gpg", cosigner, co["keyring_sha256"], 1024 * 1024)
+    archive = release.verify_release(args.assets, args.bundle / "release.gpg", work, report, cosigner)
     for number, person in enumerate(decision["builders"], 1):
         name = f"guix-{number}"
         report["stage"] = name

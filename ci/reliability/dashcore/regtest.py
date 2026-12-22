@@ -1,6 +1,5 @@
 """Single-process regtest fixture. Raw RPC results stay inside the fixture."""
 
-import json
 import re
 import socket
 import subprocess
@@ -21,7 +20,7 @@ ISOLATION = (
 RPC_METHODS = frozenset({
     "getblockcount", "getblockchaininfo", "getnetworkinfo", "getpeerinfo",
     "getdeploymentinfo", "getblockhash", "getbestblockhash", "getblock",
-    "createwallet", "getnewaddress", "generatetoaddress", "listunspent", "gettxout",
+    "createwallet", "getnewaddress", "listunspent", "gettxout",
     "getrawmempool", "getmempoolentry", "getrawtransaction", "gettransaction",
     "sendrawtransaction", "protx", "gobject", "getgovernanceinfo",
 })
@@ -70,7 +69,7 @@ def check_network(rpc, report):
     report["checks"]["regtest"] = True
     report["stage"] = "rpc_version"
     network = rpc("getnetworkinfo")
-    expect(type(network["version"]) is int and network["version"] == 240000)
+    expect(type(network["version"]) is int and network["version"] == 240007)
     expect(network["subversion"] == f"/Dash Core:{VERSION}/")
     report["checks"]["rpc_version"] = True
     report["stage"] = "isolation"
@@ -178,7 +177,7 @@ def bootstrap(rpc, report):
     rpc("createwallet", "fixture")
     destination = rpc("getnewaddress")
     expect(isinstance(destination, str) and destination.isalnum())
-    mined = rpc("generatetoaddress", BLOCKS, destination, timeout=180)
+    mined = rpc("mine_fixture", BLOCKS, destination, timeout=180)
     expect(isinstance(mined, list) and len(mined) == BLOCKS)
     expect(all(valid_hash(item) for item in mined) and len(set(mined)) == BLOCKS)
     tip = rpc("getblockchaininfo")
@@ -221,30 +220,11 @@ def run_node(work, report, authorize, suite=None):
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
     common = ["-regtest", f"-datadir={data}", f"-rpcport={port}"]
-    cli = [work / "dash-cli", *common, f"-rpcconnect={HOST}", "-stdin"]
-
-    def rpc(method, *args, timeout=30):
-        # dash-cli reads the random cookie from the private data directory.
-        # Pass parameters through stdin, including all synthetic identifiers.
-        authorize()
-        expect(method in RPC_METHODS)
-        lines = [str(arg) for arg in args]
-        expect(all("\n" not in line and "\r" not in line for line in lines))
-        try:
-            result = subprocess.run(
-                [*cli, method], input="".join(line + "\n" for line in lines).encode(),
-                cwd=work, env=env, timeout=timeout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            )
-        except subprocess.TimeoutExpired:
-            raise RpcUnavailable from None
-        if result.returncode:
-            raise RpcUnavailable
-        if method in ("getnewaddress", "getbestblockhash", "getblockhash", "sendrawtransaction"):
-            return result.stdout.decode("ascii").strip()
-        return json.loads(result.stdout, parse_float=Decimal)
-
-    extra = []
-    if suite is not None:
+    if suite is None:
+        from observations import client
+        rpc = client(data, port, authorize, lambda code, message: Failure())
+        extra = []
+    else:
         rpc = suite.connect(data, port)
         extra = ["-txindex=1", "-fallbackfee=0.0001", *suite.options()]
     authorize()

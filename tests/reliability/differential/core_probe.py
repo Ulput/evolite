@@ -102,7 +102,7 @@ def tip(rpc):
     chain = rpc("getblockchaininfo")
     net = rpc("getnetworkinfo")
     require(chain["chain"] == "regtest" and chain["initialblockdownload"] is False
-            and net["version"] == 240000 and net["networkactive"] is False
+            and net["version"] == 240007 and net["networkactive"] is False
             and net["connections"] == 0 and rpc("getpeerinfo") == [])
     wire(chain["bestblockhash"])
     require(type(chain["blocks"]) is int and chain["blocks"] == chain["headers"])
@@ -214,7 +214,7 @@ def spend(rpc, commitment=None):
     require(original_accepted and rpc("getrawmempool") == [txid])
     paid = duffs(rpc("getmempoolentry", txid)["fees"]["base"])
     require(paid == fee and paid == value - sum(n for n, _ in decoded[-1]))
-    blocks = rpc("generatetoaddress", depth, destination)
+    blocks = rpc("mine_fixture", depth, destination)
     require(isinstance(blocks, list) and len(blocks) == len(set(blocks)) == depth)
     for height, block_id in enumerate(blocks, chain["blocks"] + 1):
         wire(block_id)

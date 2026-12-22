@@ -29,7 +29,7 @@ def digest(data):
 
 
 def signature_status(primary=PRIMARY, signer=SIGNER):
-    return (f"[GNUPG:] VALIDSIG {signer} 2026-01-01 1 0 4 0 22 8 01 {primary}\n").encode()
+    return (f"[GNUPG:] VALIDSIG {signer} 2026-01-01 1 0 4 0 22 9 01 {primary}\n").encode()
 
 
 class ReleaseContract(unittest.TestCase):
@@ -50,13 +50,16 @@ class ReleaseContract(unittest.TestCase):
         checksum = digest(self.archive.read_bytes())
         self.line = f"{checksum}  {release.ARCHIVE}\n".encode()
         self.block = b"-----BEGIN PGP SIGNATURE-----\n\nsynthetic\n-----END PGP SIGNATURE-----\n"
-        header = b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n"
+        header = b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA384\n\n"
         self.manifest = self.assets / release.MANIFEST
-        self.manifest.write_bytes(header + self.line + self.block * 3)
+        self.manifest.write_bytes(header + self.line + self.block + self.block.rstrip(b"\n"))
+        (self.assets / (release.ARCHIVE + ".asc")).write_bytes(b"detached")
         self.report = {"evidence": {}, "checks": {}}
         self.enter_patch(patch.multiple(
             release, PRIMARY_FINGERPRINT=PRIMARY, SIGNING_FINGERPRINT=SIGNER,
             KEYRING_SHA256=digest(b"synthetic"), ARCHIVE_SHA256=checksum,
+            MANIFEST_SIZE=self.manifest.stat().st_size, ARCHIVE_SIZE=self.archive.stat().st_size,
+            COSIGNER="C" * 40, ARCHIVE_SIGNATURE_SHA256=digest(b"detached"), SIGNATURE_SIZE=8,
             MANIFEST_SHA256=digest(self.manifest.read_bytes()),
         ))
         self.args = SimpleNamespace(bundle=self.assets, assets=self.assets, run="attempt-3", mode="pr",
@@ -69,9 +72,9 @@ class ReleaseContract(unittest.TestCase):
             "sha256": checksum, "manifest_sha256": release.MANIFEST_SHA256,
             "release": {"identity": "release", "primary": PRIMARY, "signer": SIGNER,
                         "keyring_sha256": digest(b"synthetic"), "authority_record": "a" * 64},
-            "guix_revision": "e" * 40, "builders": [],
+            "guix_revision": release.GUIX_REVISION, "builders": [],
         }
-        for index, (primary, signer) in enumerate((("C", "D"), ("E", "F")), 1):
+        for index, (primary, signer) in enumerate((("C", "C"), ("E", "F")), 1):
             folder = self.assets / f"guix-{index}"
             folder.mkdir()
             ring = f"synthetic-{index}".encode()
@@ -94,13 +97,17 @@ class ReleaseContract(unittest.TestCase):
         self.verdict = Mock(returncode=0, stdout=signature_status())
 
         def verify(command, **kwargs):
+            if command[-1].name == release.ARCHIVE:
+                return Mock(returncode=0, stdout=signature_status().replace(b" 01 ", b" 00 "))
             if "--output" not in command:
                 index = int(command[-1].parent.name[-1])
-                primary, signer = (("C", "D"), ("E", "F"))[index - 1]
+                primary, signer = (("C", "C"), ("E", "F"))[index - 1]
                 status = signature_status(primary * 40, signer * 40).replace(b" 01 ", b" 00 ")
                 return Mock(returncode=0, stdout=status)
             output = command[command.index("--output") + 1]
             output.write_bytes(self.line)
+            if command[-1].name == "cosigner.asc":
+                return Mock(returncode=0, stdout=signature_status("C" * 40, "C" * 40))
             return self.verdict
 
         self.gpgv.side_effect = verify
@@ -130,10 +137,10 @@ class ReleaseContract(unittest.TestCase):
 
     def test_authenticated_snapshot(self):
         self.prepare()
-        self.assertEqual(self.gpgv.call_count, 3)
+        self.assertEqual(self.gpgv.call_count, 5)
         self.assertEqual(self.report["checks"]["guix_verified"], 2)
         self.assertEqual((self.work / "release.asc").read_bytes(),
-                         self.manifest.read_bytes()[:-2 * len(self.block)])
+                         self.manifest.read_bytes()[:-len(self.block) + 1])
         self.assertTrue(self.report["evidence"]["pinned_sha256_before_unpack"])
         self.assertEqual((self.work / "dashd").read_bytes(), b"x")
         self.assertEqual((self.work / "dash-cli").read_bytes(), b"x")
@@ -159,7 +166,7 @@ class ReleaseContract(unittest.TestCase):
 
         def revoke(*args, **kwargs):
             verdict = verify(*args, **kwargs)
-            if self.gpgv.call_count == 3:
+            if self.gpgv.call_count == 5:
                 self.grant["status"] = "REVOKED"
                 self.args.authorization.write_bytes(json.dumps(self.grant).encode())
             return verdict
@@ -223,7 +230,7 @@ class ReleaseContract(unittest.TestCase):
 
         def reject(*args, **kwargs):
             verdict = verify(*args, **kwargs)
-            if self.gpgv.call_count == 3:
+            if self.gpgv.call_count == 5:
                 verdict.returncode = 1
             return verdict
 
@@ -241,6 +248,34 @@ class ReleaseContract(unittest.TestCase):
         self.keyring.write_bytes(b"other")
         self.blocked_before_tar("keyring_digest")
         self.gpgv.assert_not_called()
+
+    def test_missing_archive_signature(self):
+        (self.assets / (release.ARCHIVE + ".asc")).write_bytes(b"replaced")
+        self.blocked_before_tar("archive_signature")
+
+    def test_release_signer_cannot_replace_cosigner(self):
+        verify = self.gpgv.side_effect
+
+        def substitute(command, **kwargs):
+            result = verify(command, **kwargs)
+            if command[-1].name == "cosigner.asc":
+                result.stdout = signature_status()
+            return result
+
+        self.gpgv.side_effect = substitute
+        self.blocked_before_tar("manifest_signer")
+
+    def test_wrong_detached_signer(self):
+        verify = self.gpgv.side_effect
+
+        def substitute(command, **kwargs):
+            result = verify(command, **kwargs)
+            if command[-1].name == release.ARCHIVE:
+                result.stdout = signature_status("C" * 40, "C" * 40).replace(b" 01 ", b" 00 ")
+            return result
+
+        self.gpgv.side_effect = substitute
+        self.blocked_before_tar("archive_signature")
 
     def test_changed_manifest(self):
         self.manifest.write_bytes(self.manifest.read_bytes() + b"\n")
@@ -288,7 +323,7 @@ class NodeContract(unittest.TestCase):
         self.report = {"checks": {}, "evidence": {}}
         self.tip = {"chain": "regtest", "blocks": 501, "headers": 501,
                     "bestblockhash": TIP, "initialblockdownload": False}
-        self.network = {"version": 240000, "subversion": "/Dash Core:24.0.0/",
+        self.network = {"version": 240007, "subversion": "/Dash Core:24.0.7/",
                         "networkactive": False, "connections": 0}
         self.rules = {name: {"type": "buried", "active": True, "height": 432}
                       for name in ("dip0003", "v20")}
@@ -302,7 +337,7 @@ class NodeContract(unittest.TestCase):
         self.mined = False
 
     def rpc(self, method, *args, **kwargs):
-        if method == "generatetoaddress":
+        if method == "mine_fixture":
             self.mined = True
             return [f"{i:064x}" for i in range(500)] + [TIP]
         return {
@@ -444,7 +479,7 @@ class RunnerContract(unittest.TestCase):
         report = {"checks": {}, "evidence": {}}
         child = Mock(returncode=0)
         child.poll.return_value = None
-        version = Mock(returncode=0, stdout=b"Dash Core version v24.0.0\n")
+        version = Mock(returncode=0, stdout=b"Dash Core version v24.0.7\n")
         with tempfile.TemporaryDirectory() as work, \
                 patch.object(regtest.socket, "socket") as socket, \
                 patch.object(regtest.subprocess, "run", return_value=version), \

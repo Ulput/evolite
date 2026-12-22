@@ -18,10 +18,11 @@ import time
 import uuid
 
 import regtest
+import blocks
 from regtest import expect, RpcUnavailable
 
 METHODS = regtest.RPC_METHODS | {
-    "getindexinfo", "mnsync", "getaddressinfo", "decoderawtransaction",
+    "getblocktemplate", "submitblock", "getindexinfo", "mnsync", "getaddressinfo", "decoderawtransaction",
     "signrawtransactionwithwallet", "signmessage", "voteraw", "bls", "sendtoaddress",
     "createrawtransaction", "testmempoolaccept",
 }
@@ -69,6 +70,8 @@ def client(data, port, authorize, rejection):
     def rpc(method, *args, timeout=30):
         nonlocal sequence
         authorize()
+        if method == "mine_fixture":
+            return blocks.mine(rpc, *args, timeout)
         expect(method in METHODS)
         sequence += 1
         # The original CLI probes use textual boolean parameters.
@@ -225,7 +228,7 @@ class Suite:
     def measure(self, rpc):
         def mine(count):
             prior = rpc("getblockcount")
-            blocks = rpc("generatetoaddress", count, rpc("getnewaddress"), timeout=180)
+            blocks = rpc("mine_fixture", count, rpc("getnewaddress"), timeout=180)
             expect(len(blocks) == len(set(blocks)) == count and count > 0)
             expect(rpc("getblockcount") == prior + count and blocks[-1] == rpc("getbestblockhash"))
             wait_index(rpc)

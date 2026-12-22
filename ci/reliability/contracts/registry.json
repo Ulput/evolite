@@ -9,7 +9,7 @@
     "process": "file-sqlite-independent-receiver",
     "spv": "isolated-dash-spv-native-governance",
     "payment_spv": "isolated-dash-spv-native-payment",
-    "core": "dashd-v24.0.0-linux-x86_64-regtest",
+    "core": "dashd-v24.0.7-linux-x86_64-regtest",
     "sdk15": "platform-v5.1.0-3dce832c4b4e2ea1e51a89b99d2e8e315d99a4f5-pv15",
     "sdk14": "platform-v5.1.0-3dce832c4b4e2ea1e51a89b99d2e8e315d99a4f5-pv14"
   },
