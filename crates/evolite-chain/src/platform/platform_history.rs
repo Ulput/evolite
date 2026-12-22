@@ -238,10 +238,20 @@ pub async fn read(
         // default-ok: no mark yet: read this identity from the start
         let mark = marks.identities.get(&b58).cloned().unwrap_or_default();
         let (sdk, contracts, gate) = (sdk.clone(), contracts.clone(), gate.clone());
+        #[cfg(test)]
+        let pages = tests::PAGES.try_with(Arc::clone).ok();
         reads.spawn(async move {
             let _turn = gate.acquire_owned().await;
             let mut requests = 0;
-            let read = read_identity(&sdk, &contracts, me, &mark, names_known, &mut requests).await;
+            let read = read_identity(&sdk, &contracts, me, &mark, names_known, &mut requests);
+            #[cfg(test)]
+            let read = async move {
+                match pages {
+                    Some(pages) => tests::PAGES.scope(pages, read).await,
+                    None => read.await,
+                }
+            };
+            let read = read.await;
             (b58, read, requests)
         });
     }
@@ -329,9 +339,16 @@ async fn read_identity(
     }
     // The identity itself, proved — its revision and keys against the base kept.
     *requests += 1;
-    let identity = dpp::identity::Identity::fetch(sdk, me)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
+    let identity = dpp::identity::Identity::fetch(sdk, me);
+    #[cfg(test)]
+    let identity = async {
+        if tests::PAGES.try_with(|_| ()).is_ok() {
+            Ok(None)
+        } else {
+            identity.await
+        }
+    };
+    let identity = identity.await.map_err(|e| format!("{e:?}"))?;
     if let Some(identity) = identity {
         let revision = identity.revision();
         let read: BTreeMap<u32, bool> = identity
@@ -412,6 +429,10 @@ pub(crate) fn query(
 }
 
 async fn fetch(sdk: &dash_sdk::Sdk, query: DocumentQuery) -> Result<Vec<Document>, String> {
+    #[cfg(test)]
+    if let Ok(result) = tests::PAGES.try_with(|pages| pages(&query)) {
+        return result;
+    }
     Ok(Document::fetch_many(sdk, query)
         .await
         .map_err(|e| format!("{e:?}"))?
@@ -832,6 +853,155 @@ fn contact_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    type FetchPage = Arc<dyn Fn(&DocumentQuery) -> Result<Vec<Document>, String> + Send + Sync>;
+    tokio::task_local! {pub(super) static PAGES: FetchPage;}
+
+    fn payout_doc(owner: Identifier, n: u8) -> Document {
+        let mut script = vec![0x76, 0xa9, 0x14];
+        script.extend([7; 20]);
+        script.extend([0x88, 0xac]);
+        Document::V0(dpp::document::DocumentV0 {
+            id: Identifier::from([n; 32]),
+            owner_id: owner,
+            created_at: Some(1_700_000_000_000),
+            updated_at: Some(u64::from(n)),
+            properties: [
+                ("amount".into(), Value::U64(100_000)),
+                ("outputScript".into(), Value::Bytes(script)),
+            ]
+            .into(),
+            ..Default::default()
+        })
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn offline_history_partial_identity_keeps_its_cursor_and_replays_once() {
+        use crate::journal::Journal;
+        use dpp::identity::{Identity, v0::IdentityV0};
+        let (chain, wallet, paths) = crate::chain::offline_wallet("offline-history-pages").await;
+        let id = wallet.wallet_id();
+        let names = Default::default();
+        let named = Default::default();
+        let empty = PAGES
+            .scope(
+                Arc::new(|_| panic!("empty wallet issued a query")),
+                read(&chain, &wallet, id, &Marks::default(), &names, &named),
+            )
+            .await
+            .unwrap();
+        assert_eq!((empty.identities, empty.requests, empty.failed), (0, 0, 0));
+        let a = Identifier::from([201; 32]);
+        let b = Identifier::from([202; 32]);
+        for (slot, owner) in [(0, a), (1, b)] {
+            let identity = Identity::V0(IdentityV0 {
+                id: owner,
+                public_keys: Default::default(),
+                balance: 0,
+                revision: 1,
+            });
+            wallet
+                .state_mut()
+                .await
+                .identity_manager
+                .add_identity(identity, slot, id, wallet.persister())
+                .unwrap();
+        }
+        let marks_path = paths.store.with_file_name("history-marks.json");
+        let journal_path = paths.store.with_file_name("history-lines.json");
+        let b58 = |owner: Identifier| owner.to_string(Encoding::Base58);
+        let mut marks = empty.marks;
+        for owner in [a, b] {
+            marks.identities.insert(
+                b58(owner),
+                IdentityMarks {
+                    withdrawal_indexes: true,
+                    withdrawals_updated_at: 1,
+                    ..Default::default()
+                },
+            );
+        }
+        for pass_number in 0..3 {
+            let fetch: FetchPage = Arc::new(move |q| {
+                let owner = &q.where_clauses[0].value;
+                if q.document_type_name == "profile" {
+                    return Ok(vec![]);
+                }
+                assert_eq!(q.document_type_name, "withdrawal");
+                assert_eq!(q.limit, 100);
+                assert_eq!(q.where_clauses.len(), 2);
+                assert_eq!(q.where_clauses[0].field, "$ownerId");
+                assert_eq!(q.where_clauses[0].operator, WhereOperator::Equal);
+                assert_eq!(q.where_clauses[1].field, "$updatedAt");
+                assert_eq!(
+                    q.where_clauses[1].operator,
+                    WhereOperator::GreaterThanOrEquals
+                );
+                assert_eq!(q.order_by_clauses.len(), 1);
+                assert_eq!(q.order_by_clauses[0].field, "$updatedAt");
+                assert!(q.order_by_clauses[0].ascending);
+                let Value::U64(from) = q.where_clauses[1].value.clone() else {
+                    panic!("missing withdrawal cursor")
+                };
+                if owner == &Value::Identifier(a.to_buffer()) {
+                    assert_eq!(from, if pass_number == 0 { 1 } else { 120 });
+                    let malformed = Document::V0(dpp::document::DocumentV0 {
+                        owner_id: a,
+                        ..Default::default()
+                    });
+                    return Ok(vec![malformed, payout_doc(a, 120)]);
+                }
+                assert_eq!(owner, &Value::Identifier(b.to_buffer()));
+                match (pass_number, from) {
+                    (0 | 1, 1) => Ok((2..=101).map(|n| payout_doc(b, n)).collect()),
+                    (0, 101) => Err("second page unavailable".into()),
+                    (1, 101) => Ok(vec![payout_doc(b, 101), payout_doc(b, 102)]),
+                    (2, 102) => Ok(vec![]),
+                    _ => panic!("unexpected cursor {from}"),
+                }
+            });
+            let pass = PAGES
+                .scope(fetch, read(&chain, &wallet, id, &marks, &names, &named))
+                .await
+                .unwrap();
+            assert_eq!(pass.identities, 2);
+            assert_eq!(pass.requests, if pass_number == 2 { 6 } else { 7 });
+            assert_eq!(pass.failed, u32::from(pass_number == 0));
+            assert_eq!(pass.marks.identities[&b58(a)].withdrawals_updated_at, 120);
+            assert_eq!(
+                pass.marks.identities[&b58(b)].withdrawals_updated_at,
+                if pass_number == 0 { 1 } else { 102 }
+            );
+            if pass_number == 0 {
+                assert_eq!(pass.entries.len(), 1);
+            }
+            let changed = Journal::new(journal_path.clone())
+                .merge_network(pass.entries)
+                .unwrap();
+            assert_eq!(changed, pass_number < 2);
+            pass.marks.save(&marks_path).unwrap();
+            marks = Marks::load(&marks_path);
+            let kept = Journal::new(journal_path.clone()).entries();
+            assert_eq!(kept.len(), if pass_number == 0 { 1 } else { 102 });
+            assert_eq!(
+                kept.iter()
+                    .filter(|e| e.identity.as_ref() == Some(&b58(a)))
+                    .count(),
+                1
+            );
+            assert_eq!(
+                kept.iter()
+                    .filter(|e| e.identity.as_ref() == Some(&b58(b)))
+                    .count(),
+                if pass_number == 0 { 0 } else { 101 }
+            );
+            assert!(
+                kept.iter()
+                    .all(|e| matches!(e.what, What::Withdrawal { .. }) && e.moved == 100)
+            );
+        }
+        chain.stop().await;
+    }
 
     fn stamp(height: u32, at: u64) -> RequestStamp {
         RequestStamp::of(&platform_wallet::ContactRequest::new(

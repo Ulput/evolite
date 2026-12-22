@@ -21,6 +21,23 @@ mod governance_fee;
 mod held_spends;
 #[cfg(test)]
 mod legacy_tests;
+
+#[cfg(test)]
+pub(crate) async fn offline_wallet(name: &str) -> (Chain, Arc<PlatformWallet>, ChainPaths) {
+    let paths = addresses::tests::store_paths(name, true);
+    let (chain, wallet, _) = addresses::tests::open_on(&paths).await;
+    chain.set_status(|s| {
+        s.masternodes = Some(crate::sync::Stage {
+            height: 100,
+            target: 100,
+            done: true,
+        })
+    });
+    (chain, wallet, paths)
+}
+
+#[cfg(test)]
+mod manual_inputs;
 pub mod shared_reserve;
 pub use held_spends::unconfirmed_txids;
 mod identities;
@@ -41,7 +58,11 @@ pub(crate) use registration::PendingAddressWrite;
 mod registration_claims;
 mod shared_flow;
 pub mod sign_message;
+#[cfg(feature = "test-support")]
+mod snapshot_fixture;
 mod store_read;
+#[cfg(feature = "test-support")]
+pub use snapshot_fixture::SnapshotFixture;
 mod token_actions;
 mod token_manage;
 mod tokens;
@@ -51,8 +72,8 @@ pub use contracts::WriteToken;
 pub use identities::*;
 pub use masternodes::{
     MasternodesRead, Mine, PHRASE_VOTING_KEYS, RewardWithdrawalError, RewardWithdrawalOutcome,
-    fork_v24, held_collateral, list_has_v3, lists_in, our_voting_keys, same_masternode_history,
-    wallet_masternodes,
+    ShareRewards, fork_v24, held_collateral, list_has_v3, lists_in, our_voting_keys,
+    same_masternode_history, wallet_masternodes,
 };
 pub use name_give_up::{
     GiveUpChoices, GiveUpError, GiveUpTarget, NameNow, give_up_failure, name_now_of,
@@ -221,8 +242,12 @@ pub struct Chain {
     /// One local load with a stale balance mirror, before publication.
     #[cfg(test)]
     pub(crate) mismatch_next_balance: AtomicBool,
+    #[cfg(test)]
+    forbid_payment: bool,
     /// The network's contracts kept on this computer (C5), opened with the store.
     contracts: Mutex<Option<Arc<crate::platform::contracts::ContractCache>>>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) workshop_fixture: Mutex<Option<Arc<crate::workshop_read::WorkshopFixture>>>,
     /// W7 «Given»: which model a Workshop copy is of — read once, kept (it never changes).
     pub(crate) instance_models: Mutex<std::collections::HashMap<Identifier, Identifier>>,
     /// The Workshop's model pictures read this run, to draw ([`Self::workshop_picture`]).
@@ -331,7 +356,11 @@ impl Default for Chain {
             test_masternode_list: Default::default(),
             #[cfg(test)]
             mismatch_next_balance: AtomicBool::new(false),
+            #[cfg(test)]
+            forbid_payment: false,
             contracts: Mutex::new(None),
+            #[cfg(any(test, feature = "test-support"))]
+            workshop_fixture: Mutex::new(None),
             instance_models: Mutex::new(std::collections::HashMap::new()),
             workshop_pictures: Mutex::new(Vec::new()),
             nft_models: Default::default(),
@@ -1401,6 +1430,17 @@ impl Chain {
         self.mark_offline_running()
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_workshop_fixture_for_test(
+        &self,
+        fixture: Option<Arc<crate::workshop_read::WorkshopFixture>>,
+    ) {
+        *self
+            .workshop_fixture
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = fixture;
+    }
+
     /// Makes [`Chain::registration_listed`] answer as the checked list would (tests only).
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_registration_listed_for_test(
@@ -1922,6 +1962,19 @@ impl Chain {
         .await
     }
 
+    // Either kind of input may have been reserved since the preview. Require the
+    // complete choice to remain available before handing it to the signer.
+    fn selected_inputs(
+        mut ordinary: Vec<key_wallet::Utxo>,
+        mut unfinished: Vec<key_wallet::Utxo>,
+        choice: &evolite_api::CoinChoice,
+    ) -> Result<(Vec<key_wallet::Utxo>, bool), String> {
+        ordinary.retain(|coin| !coin.is_locked);
+        unfinished.retain(|coin| !coin.is_locked);
+        crate::coins::within_apart(ordinary, unfinished, choice.outpoints())
+            .map_err(|e| crate::coins::refusal(&e))
+    }
+
     async fn fund_with_collateral(
         &self,
         wallet: &PlatformWallet,
@@ -1956,7 +2009,6 @@ impl Chain {
                     .map(|(u, _)| u)
                     .filter(|u| {
                         !collateral.guards(u)
-                            && !u.is_locked
                             && crate::convert::coin_is_final(
                                 u,
                                 |txid: &key_wallet::dashcore::Txid| {
@@ -1966,9 +2018,7 @@ impl Chain {
                     })
                     .collect()
                 };
-                let (coins, mixing) =
-                    crate::coins::within_apart(coins, unfinished, choice.outpoints())
-                        .map_err(|e| crate::coins::refusal(&e))?;
+                let (coins, mixing) = Self::selected_inputs(coins, unfinished, choice)?;
                 if mixing {
                     sources.push(
                         key_wallet::wallet::managed_wallet_info::transaction_building::AccountTypePreference::CoinJoin,
@@ -1992,6 +2042,8 @@ impl Chain {
                 Some(strategy) => builder.set_selection_strategy(strategy),
                 None => builder,
             };
+            #[cfg(test)]
+            assert!(!self.forbid_payment, "unexpected payment signing");
             // A set that does not cover the payment reserves nothing: the next one is tried.
             match wallet
                 .core()
@@ -2085,6 +2137,8 @@ impl Chain {
         signed: platform_wallet::SignedCoreTransaction,
         fee_shown: Option<u64>,
     ) -> Result<Paid, String> {
+        #[cfg(test)]
+        assert!(!self.forbid_payment, "unexpected payment relay");
         // R-7 (AC-T-F4): the coins moved since the last look and the fee grew past
         // what it showed — not sent, the coins it reserved back at once.
         if fee_grew(signed.fee(), fee_shown) {

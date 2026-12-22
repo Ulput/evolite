@@ -1,6 +1,7 @@
 //! What is read straight from the store, read only: the history, and the asset locks consumed.
 
 use super::*;
+use key_wallet::managed_account::transaction_record::TransactionRecord;
 
 /// The wallet's history as kept in the store at `store`. platform-wallet writes every record
 /// there but does not load them back into the wallet (it would need the raw transactions), and
@@ -19,14 +20,34 @@ pub fn stored_history(
     wallet: &WalletId,
 ) -> Result<Vec<key_wallet::managed_account::transaction_record::TransactionRecord>, String> {
     let conn = open_read_only(store)?;
-    let mut records = stored_records(&conn, wallet)?;
-    let own = own_scripts(&conn, wallet);
+    let records = stored_records(&conn, wallet)?;
+    Ok(corrected_history(&conn, wallet, records))
+}
+
+/// Keep both views from one read. A rescan needs the original Sent role even
+/// after the store has learned the address of the missing coin.
+pub fn stored_history_views(
+    store: &std::path::Path,
+    wallet: &WalletId,
+) -> Result<(Vec<TransactionRecord>, Vec<TransactionRecord>), String> {
+    let conn = open_read_only(store)?;
+    let records = stored_records(&conn, wallet)?;
+    let display = corrected_history(&conn, wallet, records.clone());
+    Ok((records, display))
+}
+
+fn corrected_history(
+    conn: &rusqlite::Connection,
+    wallet: &WalletId,
+    mut records: Vec<TransactionRecord>,
+) -> Vec<TransactionRecord> {
+    let own = own_scripts(conn, wallet);
     for r in &mut records {
         crate::convert::own_outputs(r, |address| {
             own.get(address.script_pubkey().as_bytes()).copied()
         });
     }
-    Ok(records)
+    records
 }
 
 /// The store's own scripts ([`own_scripts`]) by themselves, for the

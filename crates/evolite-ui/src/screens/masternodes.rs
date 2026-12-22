@@ -3,6 +3,7 @@
 
 pub(crate) mod registration;
 pub mod rewards;
+mod share;
 pub mod updates;
 
 pub mod exit;
@@ -13,7 +14,7 @@ use crate::components::{
 use crate::context::Ctx;
 use crate::theme::{Palette, Weight, mono, sans};
 use egui::{Align2, CornerRadius, Layout, Margin, Rect, Sense, Ui, UiBuilder, vec2};
-use evolite_api::{Masternode, MasternodeKind, MasternodeStatus};
+use evolite_api::{Activity, ActivityKind, Masternode, MasternodeKind, MasternodeStatus};
 
 /// The menu's item: after «Tokens», before the Workshop's line.
 pub const ITEM: (super::Screen, &str, &str) =
@@ -35,6 +36,15 @@ pub fn shown(snap: &evolite_api::Snapshot) -> bool {
 
 /// What is unknown in a row: «—», never 0 or empty.
 const UNKNOWN: &str = "—";
+
+fn history_target() -> egui::Id {
+    egui::Id::new("masternode-from-history")
+}
+
+/// One request, by full ProTxHash. The list may have changed since the card was opened.
+pub(crate) fn open_node(ctx: &egui::Context, pro_tx: &str) {
+    ctx.data_mut(|d| d.insert_temp(history_target(), pro_tx.to_owned()));
+}
 
 pub(crate) struct States<'a> {
     pub(crate) flow: &'a mut exit::Flow,
@@ -77,7 +87,7 @@ fn prepare(
         cx.snap.network,
     ) {
         for node in &wallet.masternodes {
-            if node.kind == MasternodeKind::Evonode {
+            if node.kind == MasternodeKind::Evonode && node.share.is_none() {
                 if let Some(command) = states.rewards.read(node, std::time::Instant::now()) {
                     cx.send(command);
                 }
@@ -98,13 +108,12 @@ pub(crate) fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, states: &mu
         evolite_api::features::Feature::MasternodeUpdate,
         cx.snap.network,
     );
-    let flow = &mut *states.flow;
     let rewards = &mut *states.rewards;
     let updates = &mut *states.updates;
     let registration = &mut *states.registration;
     let voting = &mut *states.voting;
     let mut controls = NodeControls {
-        request: None,
+        exit_demo: (cx.snap.demo && states.flow.demo_exit).then_some(&mut *states.flow),
         rewards,
         actions: &mut actions,
     };
@@ -166,8 +175,28 @@ pub(crate) fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, states: &mu
     if let Some(hint) = hint {
         ui.add(para(hint, 13.0, Weight::Regular, p.muted).line_height(18.0));
     }
+    if wallet.masternodes.len() > 3 {
+        let shared = wallet
+            .masternodes
+            .iter()
+            .filter(|n| n.share.is_some())
+            .count();
+        if shared > 0 {
+            ui.label(txt(
+                &format!(tr!("shared: {}"), shared),
+                13.0,
+                Weight::Regular,
+                p.muted,
+            ));
+        }
+    }
     ui.add_space(12.0);
     // S5: the cards scroll, the header stays in its place.
+    let target = ui.data_mut(|d| {
+        let hash = d.get_temp::<String>(history_target());
+        d.remove::<String>(history_target());
+        hash
+    });
     let out = egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
@@ -181,27 +210,43 @@ pub(crate) fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, states: &mu
             }
             if wallet.masternodes.len() <= 3 {
                 for node in &wallet.masternodes {
-                    ui.push_id(&node.pro_tx, |ui| node_card(ui, a, node, cx, &mut controls));
+                    let card =
+                        ui.push_id(&node.pro_tx, |ui| node_card(ui, a, node, cx, &mut controls));
+                    if target.as_ref() == Some(&node.pro_tx) {
+                        ui.scroll_to_rect(card.response.rect, Some(egui::Align::Min));
+                    }
                     ui.add_space(12.0);
                 }
             } else {
                 card(&p, Margin::same(0)).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    for (i, node) in wallet.masternodes.iter().enumerate() {
+                    let mut nodes: Vec<_> = wallet.masternodes.iter().collect();
+                    if nodes
+                        .iter()
+                        .any(|n| n.status == MasternodeStatus::Dissolved)
+                    {
+                        nodes.sort_by_key(|n| n.status == MasternodeStatus::Active);
+                    }
+                    for (i, node) in nodes.into_iter().enumerate() {
                         if i > 0 {
                             crate::components::divider(ui, &p);
                         }
-                        ui.push_id(&node.pro_tx, |ui| {
+                        let requested = target.as_ref() == Some(&node.pro_tx);
+                        let row = ui.push_id(&node.pro_tx, |ui| {
+                            if requested {
+                                let key = ui.id().with("node-details");
+                                ui.data_mut(|d| d.insert_temp(key, true));
+                            }
                             node_row(ui, a, node, cx, &mut controls, i == 0)
                         });
+                        if requested {
+                            ui.scroll_to_rect(row.response.rect, Some(egui::Align::Min));
+                        }
                     }
                 });
             }
         });
     crate::diagnostics::screen_offset(out.state.offset.y);
-    if let Some((hash, index, service)) = controls.request {
-        flow.begin(hash, index, service);
-    }
     rewards.dialog(ui, a, cx);
     if enabled {
         updates.show(ui, a, cx, actions);
@@ -211,7 +256,7 @@ pub(crate) fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, states: &mu
 
 /// Actions shared by the expanded rows and the standalone cards in one frame.
 struct NodeControls<'a> {
-    request: Option<(String, u16, String)>,
+    exit_demo: Option<&'a mut exit::Flow>,
     rewards: &'a mut rewards::Rewards,
     actions: &'a mut updates::Actions,
 }
@@ -229,19 +274,29 @@ fn node_row(
     let p = a.p;
     let key = ui.id().with("node-details");
     let mut expanded = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or_default();
-    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::click());
+    let summary = node.share.as_ref().and_then(share::summary);
+    let height = if summary.is_some() { 80.0 } else { 60.0 };
+    let (row, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     if response.clicked() {
         expanded = !expanded;
         ui.data_mut(|d| d.insert_temp(key, expanded));
     }
     let service = node.service.as_deref().unwrap_or(&node.pro_tx);
-    let kind = node_kind(node);
+    let kind = if node.share.is_some() {
+        tr!("Shared")
+    } else {
+        node_kind(node)
+    };
     let (status, color, bordered) = status_chip(&p, node.status);
-    let name = format!(
+    let mut name = format!(
         "{service}, {}, {}",
         crate::i18n::spoken(kind),
         crate::i18n::spoken(status)
     );
+    if let Some(value) = &summary {
+        name.push_str(&format!(", {}", crate::i18n::spoken(value)));
+    }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
     if expanded {
         let top = if first { 16 } else { 0 };
@@ -276,6 +331,9 @@ fn node_row(
     child.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.label(txt(kind, 15.0, Weight::SemiBold, p.text));
+        if let Some(value) = &summary {
+            ui.label(txt(value, 12.0, Weight::Regular, p.muted));
+        }
         match &node.service {
             Some(service) => ui.label(
                 egui::RichText::new(service)
@@ -320,7 +378,11 @@ fn node_row(
 }
 
 fn node_kind(node: &Masternode) -> &'static str {
-    kind_label(node.kind)
+    if node.share.is_some() {
+        tr!("Shared masternode")
+    } else {
+        kind_label(node.kind)
+    }
 }
 
 fn kind_label(kind: MasternodeKind) -> &'static str {
@@ -412,8 +474,8 @@ fn pending_row(
 }
 
 /// What a status says under the rows; «Working» says nothing more.
-pub fn status_line(status: MasternodeStatus) -> Option<&'static str> {
-    match status {
+fn status_line(node: &Masternode, history: &[Activity]) -> Option<&'static str> {
+    match node.status {
         MasternodeStatus::Active => None,
         MasternodeStatus::PoseBanned => Some(tr!(
             "The checked list counts the node as not working. A light wallet does not know why, or when it will work again."
@@ -425,9 +487,22 @@ pub fn status_line(status: MasternodeStatus) -> Option<&'static str> {
         MasternodeStatus::Retired => Some(tr!(
             "It is no longer in the checked list: the collateral was spent or the node removed."
         )),
-        MasternodeStatus::Dissolved => Some(tr!(
-            "The node is dissolved: the shares went back to the participants at their refund addresses. Your refund is in “History”."
-        )),
+        MasternodeStatus::Dissolved => {
+            // A reward address alone can identify our share. Only a matching
+            // refund in this wallet's history proves that the return reached us.
+            let refunded = node.share.is_some()
+                && !node.voting_only
+                && history.iter().any(|line| {
+                    matches!(&line.kind, ActivityKind::ShareRefund { pro_tx } if pro_tx == &node.pro_tx)
+                });
+            Some(if refunded {
+                tr!(
+                    "The node is dissolved: the shares went back to the participants at their refund addresses. Your refund is in “History”."
+                )
+            } else {
+                tr!("The shared masternode is dissolved")
+            })
+        }
         MasternodeStatus::Unknown => Some(tr!("The status will appear after the network check.")),
     }
 }
@@ -481,23 +556,9 @@ fn node_details(
 ) {
     let p = a.p;
     if let Some(share) = &node.share {
-        let testnet = cx.network() == evolite_api::Network::Testnet;
-        if testnet {
-            word_chip(ui, &p, "Testnet", p.accent, true);
-        }
-        let quantity = format!(
-            "{} / {}",
-            crate::format::balance(share.mine),
-            crate::format::balance(share.total)
-        );
-        crate::components::kv_row_fit(
-            ui,
-            &p,
-            tr!("Your share"),
-            &quantity,
-            mono(14.0, Weight::Medium),
-        );
-        if testnet
+        share::details(ui, a, node, share, cx);
+        if let Some(flow) = &mut controls.exit_demo
+            && cx.network() == evolite_api::Network::Testnet
             && matches!(
                 node.status,
                 MasternodeStatus::Active | MasternodeStatus::PoseBanned
@@ -512,14 +573,13 @@ fn node_details(
             )
             .clicked()
         {
-            controls.request = Some((
+            flow.begin(
                 node.pro_tx.clone(),
                 share.index,
                 node.service.clone().unwrap_or_else(|| node.pro_tx.clone()),
-            ));
+            );
         }
-    }
-    if !node.voting_only {
+    } else if !node.voting_only {
         id_row(ui, a, tr!("Payout address"), node.payout.as_deref(), true);
         let reward = last_reward(node.last_reward, cx.now);
         crate::components::kv_row_fit(
@@ -532,13 +592,14 @@ fn node_details(
         id_row(ui, a, tr!("Collateral"), node.collateral.as_deref(), true);
     }
     id_row(ui, a, "ProTxHash", Some(&node.pro_tx), true);
-    let lines = status_line(node.status).into_iter().chain(node.voting_only.then_some(tr!(
+    let lines = status_line(node, &cx.wallet().activity).into_iter().chain((node.voting_only && node.share.is_none()).then_some(tr!(
         "Found by a voting key of this phrase: there is no registration in the wallet, so no collateral or payouts are seen."
     )));
     for line in lines {
         ui.add(para(line, 13.0, Weight::Regular, p.muted).line_height(18.0));
     }
     if node.kind == MasternodeKind::Evonode
+        && node.share.is_none()
         && evolite_api::features::on(
             evolite_api::features::Feature::MasternodeWithdraw,
             cx.snap.network,

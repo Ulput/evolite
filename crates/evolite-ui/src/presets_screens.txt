@@ -24,6 +24,7 @@ sync-platform-short	Overview
 sync-stale-30	Overview
 sync-stale-60	Overview
 activity	Activity
+activity-withdrawal	Activity
 activity-card	Activity
 activity-filters	Activity
 activity-filters-empty	Activity
@@ -387,6 +388,9 @@ budget-proposal-unconfirmed	Budget
 budget-proposal-conflict	Budget
 masternodes	Masternodes
 masternode-share	Masternodes
+masternode-share-dissolved	Masternodes
+masternode-share-history	Activity
+masternode-share-exit	Masternodes
 masternodes-statuses	Masternodes
 masternode-rewards	Masternodes
 masternode-actions	Masternodes

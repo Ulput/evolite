@@ -198,6 +198,7 @@ pub fn tax_row(
     Some(Command::SetTaxTransfer {
         key: act.key.clone(),
         transfer: chosen.is_transfer(),
+        default_transfer: matches!(act.kind, evolite_api::ActivityKind::ShareRefund { .. }),
     })
 }
 

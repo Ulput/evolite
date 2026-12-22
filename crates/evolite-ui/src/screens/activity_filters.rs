@@ -81,6 +81,7 @@ pub fn kind_of(a: &Activity) -> u8 {
     }
     match a.kind {
         Received { .. }
+        | ShareRefund { .. }
         | MasternodeReward { .. }
         | Sent { .. }
         | PlatformReceived

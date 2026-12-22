@@ -414,6 +414,8 @@ impl Real {
         let chain = self.chain.clone();
         let store = self.voting.clone();
         let out = self.out.clone();
+        #[cfg(test)]
+        let answer = tests::RECHECK.try_with(|answer| answer.clone()).ok();
         tokio::spawn(async move {
             read_nodes(
                 nodes,
@@ -424,9 +426,16 @@ impl Real {
                 |node, hash, source| {
                     let chain = &chain;
                     let store = &store;
+                    #[cfg(test)]
+                    let answer = &answer;
                     async move {
                         let votes = history_for_display(chain.votes_by_node(&node, &hash).await);
                         reconcile_votes(store, &node, &hash, source, votes, |record| async move {
+                            #[cfg(test)]
+                            if let Some((expected, outcome)) = answer {
+                                assert!(expected == &record);
+                                return (record, outcome.clone());
+                            }
                             let outcome = chain.pending_vote_outcome(&record).await;
                             (record, outcome)
                         })
@@ -561,6 +570,7 @@ mod tests {
     use evolite_chain::voting::{name_vote, offline, signed_vote};
     use std::future::ready;
 
+    tokio::task_local! { pub(super) static RECHECK: (PendingVote, Outcome); }
     const LABEL: &str = "a11ce";
     const NODE: &str = "0707070707070707070707070707070707070707070707070707070707070707";
     const SOURCE: VotingKeySource = VotingKeySource::FromPhrase { index: 0 };
@@ -980,5 +990,344 @@ mod tests {
                 Outcome::NotSent(NotSent::Locked)
             ]
         );
+    }
+    async fn next(events: &Receiver<Event>) -> Event {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok(event) = events.try_recv() {
+                    return event;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    fn node(hash: [u8; 20]) -> Masternode {
+        Masternode {
+            pro_tx: NODE.into(),
+            kind: MasternodeKind::Regular,
+            service: None,
+            status: MasternodeStatus::Active,
+            payout: None,
+            collateral: None,
+            last_reward: LastReward::Unknown,
+            voting_only: false,
+            voting_key: Some(hash),
+            can_vote: SOURCE,
+            share: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn offline_dispatch_voting_jobs_return_to_the_requested_node_and_window() {
+        let mut core = crate::real::tests::core_with_vault("voting-commands", "pw");
+        core.unlock(&Password::new("pw".into())).await.unwrap();
+        crate::real::tests::stop_offline_discovery(&core);
+        let keys = core.unlocked.as_ref().unwrap().keys.as_ref().unwrap();
+        let signer = phrase_voting_key(keys, crate::network::dash(), 0).unwrap();
+        let (out, events) = std::sync::mpsc::channel();
+        core.out = out;
+        let mut other = node([9; 20]);
+        other.pro_tx = "ab".repeat(32);
+        core.masternodes = Some(((Some(100), 1), vec![other, node(signer.hash)]));
+        let owner = Identifier::from([5; 32]).to_string(Encoding::Base58);
+        let (cancel, cancelled) = evolite_api::read_cancellation::channel();
+        let commands = [
+            Command::Vote {
+                ask: 51,
+                contest: LABEL.into(),
+                choice: Choice::Lock,
+                nodes: vec![NODE.into()],
+                last_ok: false,
+                password: Password::new("pw".into()),
+            },
+            Command::ReadVotingContests { ask: 52 },
+            Command::ReadNodeVotes {
+                ask: 53,
+                nodes: Some(vec![NODE.into()]),
+            },
+            Command::ReadContenderLink {
+                ask: 54,
+                owner: owner.clone(),
+                label: LABEL.into(),
+            },
+            Command::ReadMasternodeRewards {
+                ask: 55,
+                pro_tx: NODE.into(),
+                retry_failed_scan: false,
+                cancelled,
+            },
+            Command::ReadProposals {
+                ask: 56,
+                ended: true,
+                after: Some("cursor".into()),
+                refresh: true,
+            },
+            Command::ReadProposalVotes {
+                ask: 57,
+                proposal_id: "poll".into(),
+                closed: false,
+            },
+        ];
+        for (index, command) in commands.into_iter().enumerate() {
+            assert!(matches!(core.handle(command).await, (None, false)));
+            match (index, next(&events).await) {
+                (
+                    0,
+                    Event::VoteOutcome {
+                        ask: 51,
+                        node,
+                        outcome: Outcome::NotSent(NotSent::Readiness(Readiness::Unread)),
+                    },
+                ) => assert_eq!(node, NODE),
+                (
+                    1,
+                    Event::VotingContestsRead {
+                        ask: 52,
+                        contests,
+                        partial: true,
+                    },
+                ) => assert!(contests.is_empty()),
+                (
+                    2,
+                    Event::NodeVotesRead {
+                        ask: 53,
+                        node: Some(node),
+                        votes,
+                        total: 1,
+                        read: 1,
+                    },
+                ) => {
+                    assert_eq!(node, NODE);
+                    assert!(votes.has_key && !votes.read);
+                    assert!(
+                        votes.votes.is_empty()
+                            && votes.results.is_empty()
+                            && votes.unresolved.is_empty()
+                    );
+                }
+                (
+                    3,
+                    Event::ContenderLinkRead {
+                        ask: 54,
+                        owner: got,
+                        link: ContenderLink::Unread,
+                    },
+                ) => assert_eq!(got, owner),
+                (
+                    4,
+                    Event::MasternodeRewards {
+                        ask: 55,
+                        pro_tx,
+                        result: Err(CoreError::NotSynced),
+                    },
+                ) => assert_eq!(pro_tx, NODE),
+                (
+                    5,
+                    Event::Proposals {
+                        ask: 56,
+                        ended: true,
+                        after: Some(after),
+                        retries,
+                        result: Err(CoreError::NotAvailable(_)),
+                    },
+                ) => assert!(after == "cursor" && retries.is_empty()),
+                (
+                    6,
+                    Event::ProposalVotes {
+                        ask: 57,
+                        result: Err(CoreError::NotAvailable(_)),
+                    },
+                ) => {}
+                (n, event) => panic!("unexpected answer to command {n}: {event:?}"),
+            }
+            assert!(events.try_recv().is_err());
+            assert!(core.unlocked.is_some() && !core.chain.store_open());
+            assert!(
+                core.voting
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .unwrap()
+                    .pending_nodes()
+                    .is_empty()
+            );
+            assert_eq!(core.chain.proof_reads.load(Ordering::Relaxed), 0);
+            assert_eq!(core.chain.starts.load(Ordering::Relaxed), 0);
+            assert_eq!(core.journal.count(), 0);
+            assert!(!core.paths.voting.exists());
+            assert!(!core.paths.masternode_rewards.exists());
+        }
+        drop(cancel);
+    }
+
+    #[tokio::test]
+    async fn offline_vote_start_uses_the_matching_signer_and_emits_each_result_once() {
+        let mut core = crate::real::tests::core_with_vault("vote-dispatch", "pw");
+        let password = || Password::new("pw".into());
+        core.unlock(&password()).await.unwrap();
+        let keys = core.unlocked.as_ref().unwrap().keys.as_ref().unwrap();
+        let signer = phrase_voting_key(keys, crate::network::dash(), 0).unwrap();
+        core.masternodes = Some(((Some(100), 1), vec![node(signer.hash)]));
+        core.voting = open_batch(&core).store;
+        let (out, events) = std::sync::mpsc::channel();
+        core.out = out;
+        let other = "ab".repeat(32);
+        core.start_vote(
+            81,
+            LABEL.into(),
+            Choice::Lock,
+            vec![NODE.into(), other.clone()],
+            false,
+            password(),
+        )
+        .await;
+        for (expected, reason) in [
+            (NODE, NotSent::Readiness(Readiness::Unread)),
+            (other.as_str(), NotSent::MissingNode),
+        ] {
+            let Event::VoteOutcome {
+                ask: 81,
+                node,
+                outcome,
+            } = next(&events).await
+            else {
+                panic!("unexpected batch response")
+            };
+            assert_eq!(node, expected);
+            assert_eq!(outcome, Outcome::NotSent(reason));
+        }
+        assert!(events.try_recv().is_err());
+        assert!(
+            core.voting
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .pending_nodes()
+                .is_empty()
+        );
+        assert_eq!(core.chain.proof_reads.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn offline_vote_failed_settlement_rechecks_original_node_after_restart() {
+        let mut core = crate::real::tests::core_with_vault("vote-receipt-failure", "pw");
+        let (out, events) = std::sync::mpsc::channel();
+        core.out = out;
+        let batch = open_batch(&core);
+        let signer = signer();
+        let path = core.paths.voting.clone();
+        let saved = path.with_extension("before-settlement");
+        let attempted = AtomicBool::new(false);
+        let submit = async {
+            assert!(attempted.load(Ordering::SeqCst));
+            std::fs::rename(&path, &saved).unwrap();
+            std::fs::create_dir(&path).unwrap();
+            Outcome::Counted
+        };
+        let outcome = batch
+            .cast(
+                NODE,
+                &signer,
+                &attempted,
+                ready(Ok(history(1))),
+                ready(Ok((9, vec![8, 9], submit))),
+            )
+            .await;
+        assert_eq!(outcome, Outcome::Unclear);
+        let pending = batch
+            .store
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .pending(NODE, LABEL)
+            .unwrap()
+            .clone();
+        assert_eq!(pending.choice, "lock");
+        assert_eq!(stored_choice(&Choice::Abstain), "abstain");
+        assert_eq!(stored_choice(&Choice::For("owner".into())), "for:owner");
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::rename(&saved, &path).unwrap();
+        drop(batch);
+        core.voting = open_batch(&core).store;
+        let mut replacement = node([19; 20]);
+        replacement.pro_tx = "ab".repeat(32);
+        let other = replacement.pro_tx.clone();
+        core.masternodes = Some(((Some(110), 1), vec![replacement]));
+        let mut foreign = pending.clone();
+        foreign.pro_tx = other.clone();
+        assert!(!persist_result(&core.voting, &foreign, &Outcome::Counted));
+        core.recheck_pending_votes();
+        let Event::NodeVotesRead {
+            ask: 0,
+            node: Some(id),
+            votes,
+            total: 1,
+            read: 1,
+        } = next(&events).await
+        else {
+            panic!("expected the original pending node")
+        };
+        assert_eq!(id, NODE);
+        assert!(!votes.read && !votes.has_key);
+        assert!(votes.unresolved.contains(LABEL) && votes.results.is_empty());
+        RECHECK.sync_scope((pending.clone(), Outcome::Rejected { code: 40304 }), || {
+            core.recheck_pending_votes()
+        });
+        let Event::NodeVotesRead {
+            ask: 0,
+            node: Some(id),
+            votes,
+            total: 1,
+            read: 1,
+        } = next(&events).await
+        else {
+            panic!("expected a receipt on the original node")
+        };
+        use sha2::{Digest, Sha256};
+        let receipt: (String, [u8; 32]) = (
+            LABEL.to_owned(),
+            Sha256::digest(&pending.signed_transition).into(),
+        );
+        assert_eq!(id, NODE);
+        assert!(votes.unresolved.is_empty());
+        assert_eq!(
+            votes.results,
+            std::collections::BTreeMap::from([(receipt.clone(), 40304)])
+        );
+        core.voting = open_batch(&core).store;
+        assert!(
+            !persist_result(&core.voting, &pending, &Outcome::Counted),
+            "late conflicting answer"
+        );
+        core.recheck_pending_votes();
+        core.read_node_votes(93, None);
+        for id in [NODE, &other] {
+            let Event::NodeVotesRead {
+                ask: 93,
+                node: Some(got),
+                votes,
+                total: 2,
+                ..
+            } = next(&events).await
+            else {
+                panic!("unexpected vote reply")
+            };
+            assert_eq!(got, id);
+            assert!(votes.unresolved.is_empty());
+            if id == NODE {
+                assert_eq!(
+                    votes.results,
+                    std::collections::BTreeMap::from([(receipt.clone(), 40304)])
+                );
+            } else {
+                assert!(votes.results.is_empty());
+            }
+        }
+        assert!(events.try_recv().is_err());
     }
 }

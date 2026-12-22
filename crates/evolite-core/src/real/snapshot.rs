@@ -5,6 +5,9 @@ use evolite_chain::lock_status;
 use key_wallet::managed_account::transaction_record::TransactionRecord;
 use platform_wallet::{ManagedIdentity, PlatformWallet};
 
+#[cfg(test)]
+mod offline_tests;
+
 /// An identity of this wallet by its id, as a card names it.
 fn identity_ref(identities: &[IdentityChoice], id: &str) -> Option<IdentityRef> {
     identities.iter().find(|c| c.id == id).map(|c| IdentityRef {
@@ -342,6 +345,7 @@ type ShownIdentity = (Identity, Duffs, Vec<Contact>);
 /// What one read of a wallet's own state gives its snapshot: empty while the wallet is not open.
 #[derive(Default)]
 struct WalletRead {
+    masternodes: Vec<evolite_api::Masternode>,
     balance: Option<Duffs>,
     /// The addresses holding the coins (the overview counts those).
     addresses: usize,
@@ -364,8 +368,8 @@ struct WalletRead {
     unfinished_top_up: Option<UnfinishedTopUp>,
     /// Duffs locked for a funding of the Platform address not taken yet (stage 2),
     /// whether it holds a new one back.
-    /// With it: the address «Continue» credits and whether its lock has an InstantLock.
-    unfinished_address_fund: Option<(u64, bool, String, bool)>,
+    /// With it: the address «Continue» credits and the exact credit outpoint.
+    unfinished_address_fund: Option<(u64, bool, String, String)>,
     lost_block: Option<mined::Lost>,
     /// How far the wallet's filters are: back where a rescan was asked, it has finished.
     synced: u32,
@@ -697,6 +701,7 @@ impl Real {
         // Read before the coins are counted, and again after ([`count_checked`]).
         let status_before = self.chain.status();
         let WalletRead {
+            mut masternodes,
             balance,
             addresses,
             coin_values,
@@ -719,7 +724,7 @@ impl Real {
             own_core,
             mixed,
             unlocks,
-        } = self.read_wallet(id).await;
+        } = self.read_wallet(id, snapshot_status).await;
         // The height its coins were read at: the «after» of [`count_checked`] sees it.
         self.chain.note_wallet_synced(Some(synced));
         // default-ok: not read: `platform_address_read` says «—», not 0
@@ -736,8 +741,9 @@ impl Real {
         // after a restore, the one shown), with what Platform keeps: one estimate, whatever the
         // proof (AC-T5).
         let unfinished_address_top_up =
-            unfinished_address_fund.map(|(locked, holds_back, address, _instant)| {
+            unfinished_address_fund.map(|(locked, holds_back, address, lock)| {
                 evolite_api::UnfinishedAddressTopUp {
+                    lock,
                     locked: locked as Duffs,
                     address,
                     on_top: fees.address_fund_on_top(),
@@ -888,7 +894,6 @@ impl Real {
             count_checked(balance.is_some(), &status_before, &self.chain.status()),
             now(),
         );
-        let mut masternodes = self.shown_masternodes(&id, snapshot_status).await;
         self.confirm_pending_registrations(&masternodes).await;
         let pending_registrations = self.registration.pending_view();
         masternodes.retain(|node| {
@@ -991,7 +996,11 @@ impl Real {
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
-    async fn read_wallet(&mut self, id: WalletId) -> WalletRead {
+    async fn read_wallet(
+        &mut self,
+        id: WalletId,
+        snapshot_status: &sync::SyncStatus,
+    ) -> WalletRead {
         let found = turn::timed("wallet_lookup", self.chain.wallet(&id)).await;
         let Some(wallet) = found else {
             return WalletRead::default();
@@ -1040,7 +1049,12 @@ impl Real {
                         self.fund_intents.address(&l.txid),
                         shown,
                     );
-                    (l.amount, !failed.contains(&l.txid), address, l.instant)
+                    (
+                        l.amount,
+                        super::ops::address_fund::holds_back(Some(&l), &failed),
+                        address,
+                        l.out_point.to_string(),
+                    )
                 });
         let unfinished_top_up =
             turn::timed("unfinished_top_up", self.unfinished_top_up(&wallet)).await;
@@ -1088,6 +1102,9 @@ impl Real {
             self.adopt_past_the_gap(id, &wallet, live_count),
         )
         .await;
+        // Read after refreshing stored records, before taking the wallet state guard.
+        // Cards and History must use the same registration data on the first frame too.
+        let masternodes = self.shown_masternodes(&id, snapshot_status).await;
         let state = turn::timed("state_history", wallet.state()).await;
         let _building = turn::begin("history_build");
         let synced = state.core_wallet.synced_height();
@@ -1119,7 +1136,7 @@ impl Real {
             .recall(&mut all, self.chain.status().chainlock_height);
         let unlocks = convert::asset_unlocks(&all);
         let coinjoin = convert::coinjoin_addresses(&state.core_wallet);
-        let mut records = self.activity_lines(&all, &coinjoin);
+        let mut records = self.activity_lines(&all, &coinjoin, &masternodes);
         // A payment from one of this wallet's identities to another, one line.
         let own_identities: HashMap<String, String> = state
             .identity_manager
@@ -1218,6 +1235,7 @@ impl Real {
         let holding: std::collections::HashSet<_> =
             utxos.iter().map(|u| u.address.clone()).collect();
         WalletRead {
+            masternodes,
             // Each coin once, not platform-wallet's sum of the accounts.
             balance: Some(convert::core_balance(&state.core_wallet)),
             addresses: holding.len(),
@@ -1350,12 +1368,12 @@ impl Real {
         &self,
         all: &[TransactionRecord],
         coinjoin: &std::collections::HashSet<key_wallet::dashcore::Address>,
+        nodes: &[evolite_api::Masternode],
     ) -> Vec<(String, Activity)> {
         let now = now();
         let tip = self.chain.status().headers.map_or(0, |h| h.height);
-        // The payout addresses of the wallet's nodes, as they were last read.
-        let payouts =
-            convert::reward_addresses(self.masternodes.iter().flat_map(|(_, nodes)| nodes));
+        let payouts = convert::reward_addresses(nodes.iter().filter(|n| n.share.is_none()));
+        let shares = chain::ShareRewards::from_history(nodes, all);
         all.iter()
             .map(|r| {
                 let txid = r.txid.to_string();
@@ -1369,7 +1387,8 @@ impl Real {
                 let mut line = activity(r, seen, verified);
                 // A3: mixing rounds, the preparation, payments from «Mixed».
                 convert::mark_mixing(&mut line, r, coinjoin);
-                convert::mark_reward(&mut line, r, &payouts, tip);
+                convert::mark_reward_with_shares(&mut line, r, &payouts, &shares, tip);
+                convert::mark_share_refund(&mut line, r, nodes);
                 (txid, line)
             })
             .collect()
@@ -1792,15 +1811,45 @@ impl Real {
         let Some(keys) = self.unlocked.as_ref().and_then(|o| o.keys.as_ref()) else {
             return;
         };
-        let (finds, paid, uncredited) = {
+        let (finds, paid) = {
             let state = wallet.state().await;
             let all = self.merged_records(&state.core_wallet);
             let paid = convert::paid_outside(&all);
-            let addresses: Vec<_> = paid.iter().map(|(a, _)| a.clone()).collect();
+            let mut addresses: Vec<_> = paid.iter().map(|(a, _)| a.clone()).collect();
+            // A sparse address can be in the store but beyond the pool rebuilt at
+            // startup. Display history already calls it ours. Let the live wallet
+            // derive it again, without treating it as a new payment for every restart.
+            for (address, _) in convert::paid_outside(&self.stored_history) {
+                if self
+                    .stored_own
+                    .contains_key(address.script_pubkey().as_bytes())
+                {
+                    addresses.push(address);
+                }
+            }
             (
                 convert::find_past_the_gap(&state.core_wallet, keys, &addresses),
                 paid,
-                convert::uncredited_outputs(&state.core_wallet, &all),
+            )
+        };
+        let adopted = if finds.is_empty() {
+            Vec::new()
+        } else {
+            let mut state = wallet.state_mut().await;
+            let adopted = convert::take_in_past_the_gap(&mut state.core_wallet, finds);
+            if adopted.is_empty() {
+                // A pool moved meanwhile: look again in the next snapshot.
+                self.gap_looked = None;
+            }
+            adopted
+        };
+        // Check the original Sent outputs against the live pools *after* adoption.
+        // A stored script alone cannot establish ownership or credit a coin.
+        let (uncredited, (change_used, change_made)) = {
+            let state = wallet.state().await;
+            (
+                convert::uncredited_outputs(&state.core_wallet, &self.stored_history),
+                convert::change_pool_ends(&state.core_wallet),
             )
         };
         // Outputs of ours already in the pools with no coin yet (taken in before a
@@ -1821,17 +1870,7 @@ impl Real {
         if let Some(from) = owed.iter().map(|(_, h)| *h).filter(|h| *h > 0).min() {
             super::note_past_the_gap(&mut self.past_the_gap_from, id, from.saturating_sub(1));
         }
-        if finds.is_empty() {
-            return;
-        }
-        let (adopted, (change_used, change_made)) = {
-            let mut state = wallet.state_mut().await;
-            let adopted = convert::take_in_past_the_gap(&mut state.core_wallet, finds);
-            (adopted, convert::change_pool_ends(&state.core_wallet))
-        };
         if adopted.is_empty() {
-            // A pool moved meanwhile: looked at again in the next snapshot.
-            self.gap_looked = None;
             return;
         }
         crate::diag::record(crate::diag::Record::PastTheGap {
@@ -1865,8 +1904,7 @@ impl Real {
         });
         let uncredited = {
             let state = wallet.state().await;
-            let all = self.merged_records(&state.core_wallet);
-            convert::uncredited_outputs(&state.core_wallet, &all)
+            convert::uncredited_outputs(&state.core_wallet, &self.stored_history)
         };
         // Those still with no coin are asked once more after the next start, then
         // left. One with its coin whose write failed stays owed: the next pass writes it.
@@ -2052,7 +2090,7 @@ impl Real {
                 for line in history.iter_mut().filter(|a| !a.key.is_empty()) {
                     line.note = notes.get(&line.key).map(str::to_owned);
                     line.rate = notes.rate(&line.key);
-                    line.tax_transfer = notes.transfer(&line.key);
+                    line.tax_transfer = notes.transfer_or(&line.key, line.tax_transfer);
                 }
                 notes.trouble()
             }
@@ -2082,19 +2120,19 @@ impl Real {
         let store = self.paths.chain.store.clone();
         let read = tokio::task::spawn_blocking(move || {
             (
-                chain::stored_history(&store, &id),
+                chain::stored_history_views(&store, &id),
                 chain::consumed_locks(&store, &id),
                 chain::stored_own(&store, &id),
             )
         })
         .await;
         if let Ok((records, consumed, own)) = read {
-            if let Ok(records) = records {
+            if let Ok((records, display)) = records {
                 // The chain counts rounds over them too.
                 if !chain::same_masternode_history(&self.stored_history, &records) {
                     self.masternodes = None;
                 }
-                self.chain.set_stored_history(Arc::new(records.clone()));
+                self.chain.set_stored_history(Arc::new(display));
                 self.stored_history = records;
             }
             if let Ok(own) = own {
@@ -2151,6 +2189,8 @@ impl Real {
         let names = self.names.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let refresh = self.refresher();
         // The Platform journal is the credits' history.
+        #[cfg(test)]
+        let reply = offline_tests::HISTORY.try_with(|r| r.take().unwrap()).ok();
         let working = self.work(PlatformWork::Credits);
         tokio::spawn(async move {
             // Lowered on every way out, a panic in the read too.
@@ -2177,6 +2217,13 @@ impl Real {
                 .collect();
             let started = std::time::Instant::now();
             let read = platform_history::read(&chain, &wallet, id, &marks, &names, &named);
+            #[cfg(test)]
+            let read = async move {
+                match reply {
+                    Some(reply) => reply.await.unwrap(),
+                    None => read.await,
+                }
+            };
             match turn::timed("platform_history_read", read).await {
                 // A lock (or a new lookup) since the start: this answer is for no one.
                 Ok(_) if current.load(Ordering::Relaxed) != run => {}
@@ -2227,6 +2274,8 @@ impl Real {
         self.lock_status_busy.store(true, Ordering::Relaxed);
         let busy = self.lock_status_busy.clone();
         let chain = self.chain.clone();
+        #[cfg(test)]
+        let reply = offline_tests::LOCKS.try_with(|r| r.take().unwrap()).ok();
         let status = self.lock_status.clone();
         let refresh = self.refresher();
         tokio::spawn(async move {
@@ -2239,6 +2288,13 @@ impl Real {
             }
             let _done = Done(busy);
             let read = lock_status::read(&chain, &batch);
+            #[cfg(test)]
+            let read = async move {
+                match reply {
+                    Some(reply) => reply.await.unwrap(),
+                    None => read.await,
+                }
+            };
             match turn::timed("lock_status_read", read).await {
                 Ok(answers) => {
                     for (lock, told) in answers {
@@ -2295,8 +2351,18 @@ pub(super) async fn keep_balances_fresh(
         if let Some(wallet) = chain.wallet(&id).await {
             // The read, not the wait for the next one.
             let working = works.start(PlatformWork::Credits);
-            let result =
-                turn::timed("refresh_balances", chain.refresh_balances(&wallet, all)).await;
+            let read = chain.refresh_balances(&wallet, all);
+            #[cfg(test)]
+            let read = async {
+                match offline_tests::BALANCE.try_with(|reply| reply.take().unwrap()) {
+                    Ok((started, reply)) => {
+                        started.send(()).unwrap();
+                        reply.await.unwrap()
+                    }
+                    Err(_) => read.await,
+                }
+            };
+            let result = turn::timed("refresh_balances", read).await;
             drop(working);
             if live() {
                 note_credits_read(&failed, &result);

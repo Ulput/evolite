@@ -306,14 +306,22 @@ fn rescan_from(released: &[OutPoint], records: &[&TransactionRecord]) -> Option<
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+    use crate::chain::addresses::tests::{close_store, open_on, store_paths};
     use key_wallet::AccountType;
     use key_wallet::account::account_type::StandardAccountType;
+    use key_wallet::dashcore::{
+        BlockHash, CompactTarget, PubkeyHash, TxMerkleNode,
+        address::Payload,
+        block::{Block, Header, Version},
+    };
     use key_wallet::dashcore::{ScriptBuf, Transaction, TxIn, TxOut, Witness};
     use key_wallet::managed_account::transaction_record::TransactionDirection;
     use key_wallet::transaction_checking::BlockInfo;
     use key_wallet::transaction_checking::transaction_router::TransactionType;
+    use key_wallet_manager::WalletInterface;
+    use std::collections::BTreeSet;
 
     fn txid(n: u8) -> Txid {
         Txid::from_byte_array([n; 32])
@@ -486,5 +494,164 @@ mod tests {
                 (OutPoint::new(stuck.txid, 0), child.txid),
             ])
         );
+    }
+
+    const FUNDING_HEIGHT: u32 = 120;
+
+    async fn observe_block(wallet: &PlatformWallet, block: &Block) {
+        let id = wallet.wallet_id();
+        let mut manager = wallet.wallet_manager().write().await;
+        manager
+            .process_block_for_wallets(
+                block,
+                block.block_hash(),
+                FUNDING_HEIGHT,
+                &BTreeSet::from([id]),
+            )
+            .await;
+        manager.update_wallet_synced_height(&id, FUNDING_HEIGHT);
+    }
+
+    /// Two independent coins in one block. The ordinary wallet checker and SQLite
+    /// adapter see the same outputs as they would during a filter scan.
+    pub(in crate::spv::chain) async fn fund_wallet(wallet: &PlatformWallet) -> Block {
+        let address =
+            crate::convert::first_receive_address(&wallet.state().await.core_wallet).unwrap();
+        let mut funding = tx(&[OutPoint::new(txid(17), 0)], 0);
+        funding.output = vec![
+            TxOut {
+                value: 5_000_000,
+                script_pubkey: address.script_pubkey()
+            };
+            2
+        ];
+        let mut block = Block {
+            header: Header {
+                version: Version::default(),
+                prev_blockhash: BlockHash::all_zeros(),
+                merkle_root: TxMerkleNode::all_zeros(),
+                time: 1_790_000_120,
+                bits: CompactTarget::from_consensus(0x1d00ffff),
+                nonce: 0,
+            },
+            txdata: vec![funding],
+        };
+        block.header.merkle_root = block.compute_merkle_root().unwrap();
+        observe_block(wallet, &block).await;
+        block
+    }
+
+    fn spent_on_disk(paths: &ChainPaths, id: &WalletId, coin: OutPoint) -> bool {
+        let db = store_read::open_read_only(&paths.store).unwrap();
+        let key = bincode::serde::encode_to_vec(coin, bincode::config::standard()).unwrap();
+        db.query_row(
+            "SELECT spent FROM core_utxos WHERE wallet_id = ?1 AND outpoint = ?2",
+            rusqlite::params![id.as_slice(), key],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn expiry_rewinds_to_the_stored_funding_and_releases_only_the_foreign_spend() {
+        let paths = store_paths("held-rescan", true);
+        let (chain, wallet, _) = open_on(&paths).await;
+        let id = wallet.wallet_id();
+        let block = fund_wallet(&wallet).await;
+        let funding = block.txdata[0].txid();
+        let released = OutPoint::new(funding, 0);
+        let protected = OutPoint::new(funding, 1);
+        let spend = |coin| {
+            let mut payment = tx(&[coin], 0);
+            payment.output[0] = TxOut {
+                value: 4_999_000,
+                script_pubkey: Address::new(
+                    crate::network::dash(),
+                    Payload::PubkeyHash(PubkeyHash::from_byte_array([53; 20])),
+                )
+                .script_pubkey(),
+            };
+            payment
+        };
+        let observed = spend(released);
+        let own = spend(protected);
+        for payment in [&observed, &own] {
+            let result = wallet
+                .wallet_manager()
+                .write()
+                .await
+                .process_mempool_transaction(payment, None)
+                .await;
+            assert!(result.is_relevant && result.is_outgoing);
+        }
+        chain.keep_held_since(&wallet).await;
+        let mut clocks = read_held_since(&paths.held_since);
+        assert_eq!(clocks.len(), 2);
+        for payment in [&observed, &own] {
+            let entry = clocks.get_mut(&payment.txid()).unwrap();
+            assert!(!entry.own && entry.since > 1);
+            entry.since = 1;
+        }
+        save_held_since(&paths.held_since, &clocks);
+        chain.mark_own(own.txid());
+        drop(wallet);
+        chain.close_store_for_test().await;
+        assert!(spent_on_disk(&paths, &id, released));
+        assert!(spent_on_disk(&paths, &id, protected));
+
+        // Look up the restored wallet without open_wallet: its automatic sweep
+        // would run before we could check that only SQLite knows the parent height.
+        let chain = Chain::default();
+        chain.open_store_only(&paths).await.unwrap();
+        let wallet = chain.wallet(&id).await.unwrap();
+        {
+            let mut manager = wallet.wallet_manager().write().await;
+            manager.update_wallet_synced_height(&id, 200);
+            let info = manager.get_wallet_info(&id).unwrap();
+            assert_eq!(info.synced_height(), 200);
+            assert_eq!(
+                unconfirmed_txids(info).into_iter().collect::<BTreeSet<_>>(),
+                BTreeSet::from([observed.txid(), own.txid()])
+            );
+            assert!(
+                info.accounts()
+                    .all_accounts()
+                    .into_iter()
+                    .all(|a| !a.transactions().contains_key(&funding))
+            );
+        }
+        chain.keep_held_since(&wallet).await;
+        {
+            let state = wallet.state().await;
+            assert_eq!(state.core_wallet.synced_height(), FUNDING_HEIGHT - 1);
+            assert_eq!(unconfirmed_txids(&state.core_wallet), vec![own.txid()]);
+        }
+        // The next pass prunes the abandoned clock and must not rewind again.
+        observe_block(&wallet, &block).await;
+        chain.keep_held_since(&wallet).await;
+        assert_eq!(
+            read_held_since(&paths.held_since),
+            BTreeMap::from([(own.txid(), held(1, true))])
+        );
+        {
+            let state = wallet.state().await;
+            assert_eq!(state.core_wallet.synced_height(), FUNDING_HEIGHT);
+            let coins =
+                crate::convert::payable_coins(&state.core_wallet, |_| false, &chain.collateral());
+            assert_eq!(
+                coins.iter().map(|u| u.outpoint).collect::<Vec<_>>(),
+                vec![released]
+            );
+        }
+        drop(wallet);
+        chain.stop().await;
+        let history = store_read::stored_history(&paths.store, &id).unwrap();
+        assert_eq!(
+            history.iter().map(|r| r.txid).collect::<BTreeSet<_>>(),
+            BTreeSet::from([funding, own.txid()])
+        );
+        assert!(!spent_on_disk(&paths, &id, released));
+        assert!(spent_on_disk(&paths, &id, protected));
+        close_store(&chain, &paths).await;
     }
 }

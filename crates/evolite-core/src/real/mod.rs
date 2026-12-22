@@ -462,7 +462,8 @@ struct Parked {
     /// before «Add a wallet» still holding the identity.
     identity_busy: busy::BusyFlag,
     unclear: sent::Unclear,
-    fund_resume_failed: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    fund_resume_failed:
+        Arc<std::sync::Mutex<std::collections::HashSet<key_wallet::dashcore::OutPoint>>>,
 }
 
 /// What the masternodes were read at: the masternode list's height and the stored
@@ -756,9 +757,10 @@ struct Real {
     /// The own transactions whose lock this unlock saw verified.
     own_locks: std::sync::Mutex<ops::kept_locks::OwnLocks>,
     lock_status_busy: Arc<AtomicBool>,
-    /// The address fundings whose «Continue» failed in this run, by txid: they no longer hold
+    /// The address fundings whose «Continue» failed in this run, by credit output: they no longer hold
     /// a new funding back.
-    fund_resume_failed: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    fund_resume_failed:
+        Arc<std::sync::Mutex<std::collections::HashSet<key_wallet::dashcore::OutPoint>>>,
     /// When the next pass is due; `None`: as soon as the identities are known.
     history_next: Option<std::time::Instant>,
     proposal_pages: Arc<ops::proposals::ProposalPages>,
@@ -778,6 +780,8 @@ struct Real {
     /// The «Workshop» series kept on disk, and where the running ones stand.
     nft_series: Arc<nft_series::NftSeries>,
     series_run: Arc<ops::series::SeriesRun>,
+    #[cfg(test)]
+    series_chain: Option<Arc<ops::series_ops::Chain>>,
     /// The pool's operations with the amounts the scan loses after a restart.
     pool_history: Arc<pool_history::PoolHistory>,
     /// What this network took to create an identity from the pool, against the floor

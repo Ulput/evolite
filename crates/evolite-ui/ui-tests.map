@@ -169,7 +169,7 @@ test proposals          Proposals Overview
 test budget             Budget
 test budget_proposal    Budget
 test voting             Masternodes
-test masternodes        Masternodes Overview
+test masternodes        Activity Masternodes Overview
 test message            Receive
 test missing_keys       Apps Contacts Identity IdentityKeys Overview Settings Workshop
 test mixed              Activity Onboarding Overview Send

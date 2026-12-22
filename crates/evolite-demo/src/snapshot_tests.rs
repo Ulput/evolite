@@ -348,6 +348,7 @@ fn amounts_and_held_totals_fit_in_nonnegative_duffs() {
     );
     let fee = with(|w| {
         w.unfinished_address_top_up = Some(evolite_api::UnfinishedAddressTopUp {
+            lock: format!("{}:0", "ab".repeat(32)),
             locked: 2,
             address: String::new(),
             on_top: -1,

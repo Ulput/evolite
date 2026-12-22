@@ -16,6 +16,48 @@ use evolite_local::name_requests::{Contender, ContestSnapshot, Winner};
 
 use super::Chain;
 
+#[cfg(any(test, feature = "test-support"))]
+struct ContestReplies {
+    states: BTreeMap<String, Result<Contenders, String>>,
+    synced: std::sync::Mutex<Vec<String>>,
+}
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! { static REPLIES: Arc<ContestReplies>; }
+
+#[cfg(any(test, feature = "test-support"))]
+impl Chain {
+    /// Scope replies to the polling future. No task on another wallet sees them.
+    pub async fn with_contests_for_test<T>(
+        states: BTreeMap<String, Result<Option<dpp::prelude::Identifier>, String>>,
+        poll: impl Future<Output = T>,
+    ) -> (T, Vec<String>) {
+        let states = states
+            .into_iter()
+            .map(|(label, state)| {
+                let state = state.map(|winner| Contenders {
+                    winner: winner.map(|id| {
+                        (
+                            ContestedDocumentVotePollWinnerInfo::WonByIdentity(id),
+                            Default::default(),
+                        )
+                    }),
+                    lock_vote_tally: Some(3),
+                    abstain_vote_tally: Some(2),
+                    ..Default::default()
+                });
+                (label, state)
+            })
+            .collect();
+        let replies = Arc::new(ContestReplies {
+            states,
+            synced: Default::default(),
+        });
+        let result = REPLIES.scope(replies.clone(), poll).await;
+        let synced = replies.synced.lock().unwrap().clone();
+        (result, synced)
+    }
+}
+
 /// Platform reports deadlines in milliseconds; the API keeps Unix seconds.
 fn deadline_seconds(ms: TimestampMillis) -> evolite_api::Timestamp {
     (ms / 1000).min(evolite_api::Timestamp::MAX as u64) as evolite_api::Timestamp
@@ -87,15 +129,29 @@ impl Chain {
     ) -> Result<(Vec<evolite_api::voting::Contest>, bool), String> {
         self.ready()?;
         let sdk = self.sdk().await?;
-        let labels = sdk
-            .get_contested_dpns_normalized_usernames(None, None)
-            .await
-            .map_err(|e| e.to_string())?;
-        let deadlines = read_deadlines(
-            sdk.get_current_dpns_contests(None, None, None)
+        let list = async {
+            let labels = sdk
+                .get_contested_dpns_normalized_usernames(None, None)
                 .await
-                .map_err(|e| e.to_string()),
-        )?;
+                .map_err(|e| e.to_string())?;
+            let deadlines = read_deadlines(
+                sdk.get_current_dpns_contests(None, None, None)
+                    .await
+                    .map_err(|e| e.to_string()),
+            )?;
+            Ok::<_, String>((labels, deadlines))
+        };
+        #[cfg(any(test, feature = "test-support"))]
+        let list = async {
+            match REPLIES.try_with(|r| r.states.keys().cloned().collect::<Vec<_>>()) {
+                Ok(labels) => {
+                    let deadlines = labels.iter().map(|name| (name.clone(), 1234)).collect();
+                    Ok((labels, deadlines))
+                }
+                Err(_) => list.await,
+            }
+        };
+        let (labels, deadlines) = list.await?;
         let contract = load_system_data_contract(SystemDataContract::DPNS, sdk.version())
             .map_err(|e| e.to_string())?;
         let domain = contract
@@ -104,7 +160,15 @@ impl Chain {
         let mut contests = Vec::new();
         let mut partial = false;
         for normalized in labels {
-            let state = match sdk.get_contested_dpns_vote_state(&normalized, None).await {
+            let read = sdk.get_contested_dpns_vote_state(&normalized, None);
+            #[cfg(any(test, feature = "test-support"))]
+            let read = async {
+                match REPLIES.try_with(|r| r.states[&normalized].clone()) {
+                    Ok(state) => state,
+                    Err(_) => read.await.map_err(|e| e.to_string()),
+                }
+            };
+            let state = match read.await {
                 Ok(state) => state,
                 Err(_) => {
                     partial = true;
@@ -179,6 +243,12 @@ impl Chain {
         sdk: &dash_sdk::Sdk,
         label: &str,
     ) -> Result<Contenders, String> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Ok(result) =
+            REPLIES.try_with(|r| r.states.get(label).cloned().expect("unexpected contest"))
+        {
+            return result;
+        }
         #[cfg(feature = "credit-demo")]
         if self.demo.is_some() {
             return Ok(Contenders::default());
@@ -199,6 +269,13 @@ impl Chain {
     ) -> Result<(), String> {
         let id = dpp::prelude::Identifier::from_string(identity, Encoding::Base58)
             .map_err(|e| e.to_string())?;
+        #[cfg(any(test, feature = "test-support"))]
+        if REPLIES
+            .try_with(|r| r.synced.lock().unwrap().push(identity.to_owned()))
+            .is_ok()
+        {
+            return Ok(());
+        }
         wallet
             .identity()
             .sync_dpns_names(&id)
@@ -582,5 +659,41 @@ mod tests {
                 "{same}"
             );
         }
+    }
+    #[tokio::test(flavor = "multi_thread")]
+    async fn offline_vote_contest_list_keeps_open_names_and_reports_partial_reads() {
+        let (chain, wallet, _) = crate::chain::offline_wallet("offline-contests").await;
+        let owner = dpp::prelude::Identifier::from([9; 32]);
+        let states = [
+            ("sam".into(), Ok(None)),
+            (evolite_common::dpns::normalized("bob"), Ok(Some(owner))),
+            ("bad".into(), Err("missing".into())),
+        ]
+        .into();
+        let (_, synced) = Chain::with_contests_for_test(states, async {
+            let (contests, partial) = chain.voting_contests().await.unwrap();
+            assert!(partial);
+            assert_eq!(contests.len(), 1);
+            let open = &contests[0];
+            assert_eq!(open.normalized, "sam");
+            assert_eq!(
+                (open.locked, open.abstained, open.ends_at),
+                (3, 2, Some(1234))
+            );
+            assert!(chain.contest("bad").await.is_err());
+            let (won, _) = chain.contest("BOB").await.unwrap();
+            assert_eq!(
+                won.winner,
+                Some(Winner::Identity(owner.to_string(Encoding::Base58)))
+            );
+            assert!(chain.sync_names(&wallet, "invalid!").await.is_err());
+            chain
+                .sync_names(&wallet, &owner.to_string(Encoding::Base58))
+                .await
+                .unwrap();
+        })
+        .await;
+        assert_eq!(synced, [owner.to_string(Encoding::Base58)]);
+        chain.stop().await;
     }
 }

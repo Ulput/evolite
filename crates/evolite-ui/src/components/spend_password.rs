@@ -436,7 +436,11 @@ mod tests {
             Spend::TopUpIdentity { amount: 1 },
             Spend::ResumeTopUp,
             Spend::FundAddress { amount: 1 },
-            Spend::ResumeFundAddress,
+            Spend::ResumeFundAddress {
+                lock: format!("{}:0", "ab".repeat(32)),
+                address: "address".into(),
+                locked: 100_000,
+            },
             Spend::CreateIdentity {
                 name: Some("a".into()),
                 top_up: 1,

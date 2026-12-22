@@ -70,19 +70,34 @@ pub async fn pages(
     max_pages: usize,
     keep: impl FnMut(&Document) -> bool,
 ) -> Result<Page, String> {
-    pages_with(start_after, want, max_pages, keep, |after| {
+    query_pages(query, start_after, want, max_pages, keep, |q| async move {
+        Document::fetch_many_with_metadata(sdk, q, Some(NFT_READ_SETTINGS))
+            .await
+            .map(|(m, _)| m.into_values().flatten().collect())
+            .map_err(|e| format!("{e:?}"))
+    })
+    .await
+}
+
+fn query_pages<F, Fut>(
+    query: DocumentQuery,
+    start_after: Option<Identifier>,
+    want: usize,
+    max_pages: usize,
+    keep: impl FnMut(&Document) -> bool,
+    mut fetch: F,
+) -> impl Future<Output = Result<Page, String>>
+where
+    F: FnMut(DocumentQuery) -> Fut,
+    Fut: Future<Output = Result<Vec<Document>, String>>,
+{
+    pages_with(start_after, want, max_pages, keep, move |after| {
         let mut q = query.clone().with_limit(PAGE);
         if let Some(after) = after {
             q.start = Some(Start::StartAfter(after.to_buffer().to_vec()));
         }
-        async move {
-            Document::fetch_many_with_metadata(sdk, q, Some(NFT_READ_SETTINGS))
-                .await
-                .map(|(m, _)| m.into_values().flatten().collect())
-                .map_err(|e| format!("{e:?}"))
-        }
+        fetch(q)
     })
-    .await
 }
 
 /// [`pages`] over any source of pages: `fetch(after)` gives the documents after `after`, at
@@ -220,12 +235,28 @@ pub async fn count_mine(
     model: Identifier,
     owner: Identifier,
 ) -> Result<u64, String> {
+    count_with(contract, profile, model, owner, |query| async move {
+        DocumentCount::fetch(sdk, query)
+            .await
+            .map_err(|e| format!("{e:?}"))
+    })
+    .await
+}
+
+async fn count_with<F, Fut>(
+    contract: Arc<DataContract>,
+    profile: &Profile,
+    model: Identifier,
+    owner: Identifier,
+    fetch: F,
+) -> Result<u64, String>
+where
+    F: FnOnce(DocumentQuery) -> Fut,
+    Fut: Future<Output = Result<Option<DocumentCount>, String>>,
+{
     let query =
         mine_query(contract, profile, model, owner)?.with_select(SelectProjection::count_star());
-    DocumentCount::fetch(sdk, query)
-        .await
-        .map(|c| c.map_or(0, |c| c.0))
-        .map_err(|e| format!("{e:?}"))
+    Ok(fetch(query).await?.map_or(0, |count| count.0))
 }
 
 /// A sale from DocumentHistory's `purchase`: the instance, its contract, the buyer
@@ -465,6 +496,12 @@ pub fn new_sales(
     }
     (kept, next)
 }
+
+#[cfg(any(test, feature = "test-support"))]
+pub use fixture::WorkshopFixture;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixture;
 
 #[cfg(test)]
 mod tests;

@@ -141,6 +141,7 @@ impl Real {
         &self,
         key: String,
         transfer: bool,
+        default_transfer: bool,
     ) -> Result<(), CoreError> {
         if !["core:", "platform:", "pool:"]
             .iter()
@@ -156,7 +157,9 @@ impl Real {
             let notes = notes
                 .as_mut()
                 .ok_or(CoreError::NotAvailable(tr!("The wallet is locked").into()))?;
-            notes.set_transfer(&key, transfer).map_err(note_error)
+            notes
+                .set_transfer_with_default(&key, transfer, default_transfer)
+                .map_err(note_error)
         })
         .await
         .map_err(|_| CoreError::Failed("notes".into()))?

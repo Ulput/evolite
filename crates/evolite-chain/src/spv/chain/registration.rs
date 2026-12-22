@@ -18,6 +18,28 @@ use std::{
     sync::Arc,
 };
 
+// Unlike the high-level status override, this substitutes only the list source.
+// Each query still has to pass the real sync and height checks.
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static LIST_SOURCE: (Option<String>, std::cell::RefCell<Vec<String>>);
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Chain {
+    pub async fn with_registration_source_for_test<T>(
+        present: Option<String>,
+        run: impl Future<Output = T>,
+    ) -> (T, Vec<String>) {
+        LIST_SOURCE
+            .scope((present, Default::default()), async {
+                let result = run.await;
+                (result, LIST_SOURCE.with(|(_, calls)| calls.take()))
+            })
+            .await
+    }
+}
+
 pub(super) async fn write_pool_snapshot(
     store: Arc<crate::store::Store<SqlitePersister>>,
     wallet_id: [u8; 32],
@@ -260,6 +282,13 @@ impl Chain {
         {
             return Err(CollateralLookupError::NotSynced);
         }
+        #[cfg(any(test, feature = "test-support"))]
+        if let Ok(found) = LIST_SOURCE.try_with(|(present, calls)| {
+            calls.borrow_mut().push(id.to_owned());
+            present.as_deref() == Some(id)
+        }) {
+            return Ok(found.then_some((evolite_api::MasternodeKind::Regular, None)));
+        }
         let list = self
             .manager()
             .await
@@ -431,6 +460,49 @@ mod historical;
 mod tests {
     use super::*;
     use key_wallet::dashcore::{OutPoint, TxOut, Txid};
+
+    #[tokio::test]
+    async fn offline_registration_incomplete_list_is_not_evidence_of_absence() {
+        let chain = Chain::default();
+        let id = "ab".repeat(32);
+        for list in [
+            None,
+            Some((88, false)),
+            Some((87, true)),
+            Some((89, true)),
+            Some((88, true)),
+        ] {
+            chain.set_status(|s| {
+                s.headers = Some(crate::sync::Stage {
+                    height: 88,
+                    target: 88,
+                    done: true,
+                });
+                s.wallet_synced = Some(88);
+                s.wallet_at_tip = Some(88);
+                s.masternodes = list.map(|(height, done)| crate::sync::Stage {
+                    height,
+                    target: 88,
+                    done,
+                });
+            });
+            let (result, calls) = Chain::with_registration_source_for_test(
+                Some(id.clone()),
+                chain.registration_listed(&id),
+            )
+            .await;
+            if list == Some((88, true)) {
+                assert_eq!(calls, [id.clone()]);
+                assert!(matches!(
+                    result,
+                    Ok(Some((evolite_api::MasternodeKind::Regular, None)))
+                ));
+            } else {
+                assert!(calls.is_empty());
+                assert!(matches!(result, Err(CollateralLookupError::NotSynced)));
+            }
+        }
+    }
 
     fn registration_vector() -> key_wallet::dashcore::Transaction {
         let hex = include_str!("vectors/pro_reg_tx_v3_one_payout.hex").trim();

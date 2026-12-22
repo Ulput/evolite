@@ -198,6 +198,104 @@ mod tests {
         }
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn offline_vote_name_poll_settles_only_the_winner_and_keeps_failed_requests_open() {
+        let mut core = crate::real::tests::core_with_vault("contest-poll", "pw");
+        core.unlock(&Password::new("pw".into())).await.unwrap();
+        let id = core.unlocked.as_ref().unwrap().id;
+        core.chain.open_store_only(&core.paths.chain).await.unwrap();
+        core.attach_wallet().await.unwrap();
+        crate::real::tests::stop_offline_discovery(&core);
+        core.chain.set_status(|s| {
+            s.masternodes = Some(sync::Stage {
+                height: 5,
+                target: 5,
+                done: true,
+            })
+        });
+        let winner = Identifier::from([4; 32]);
+        let owner = winner.to_string(Encoding::Base58);
+        let other = Identifier::from([5; 32]).to_string(Encoding::Base58);
+        for (identity, label) in [(&owner, "sam"), (&other, "sam"), (&owner, "bad")] {
+            core.name_requests
+                .put(NameRequest::new(
+                    identity,
+                    label,
+                    &Default::default(),
+                    0,
+                    now(),
+                    10,
+                    20,
+                ))
+                .unwrap();
+        }
+        let (out, events) = std::sync::mpsc::channel();
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let poll = NamePoll {
+            requests: core.name_requests.clone(),
+            out,
+            journal: core.journal.clone(),
+            unclear: core.unclear.clone(),
+            mainnet: false,
+            wake: wake.clone(),
+        };
+        let live = AtomicBool::new(true);
+        let states = [
+            ("sam".into(), Ok(Some(winner))),
+            ("bad".into(), Err("unavailable".into())),
+        ]
+        .into();
+        let initial = core.chain.proof_reads.load(Ordering::Relaxed);
+        let (_, synced) = Chain::with_contests_for_test(states, async {
+            let task = keep_name_requests_fresh(
+                core.chain.clone(),
+                id,
+                || live.load(Ordering::Relaxed),
+                poll,
+                || {},
+            );
+            tokio::pin!(task);
+            // The first pass asks all three requests. A wake retries only the failed label.
+            for expected in [initial + 3, initial + 4] {
+                tokio::select! {
+                    biased;
+                    _ = &mut task => panic!("poll returned early"),
+                    result = tokio::time::timeout(Duration::from_secs(5), async {
+                        while core.chain.proof_reads.load(Ordering::Relaxed) < expected {
+                            tokio::task::yield_now().await;
+                        }
+                    }) => result.unwrap(),
+                }
+                assert_eq!(core.chain.proof_reads.load(Ordering::Relaxed), expected);
+                assert_eq!(core.journal.count(), 2);
+                wake.notify_one();
+            }
+            live.store(false, Ordering::Relaxed);
+            task.await;
+        })
+        .await;
+        assert_eq!(synced, [owner.clone()]);
+        let mut results = HashMap::new();
+        for event in events.try_iter() {
+            let Event::NameContestEnded {
+                identity,
+                label,
+                result,
+            } = event
+            else {
+                panic!("unexpected event")
+            };
+            assert_eq!(label, "sam");
+            assert!(results.insert(identity, result).is_none());
+        }
+        assert!(matches!(results.get(&owner), Some(NameState::Won { .. })));
+        assert!(matches!(results.get(&other), Some(NameState::Lost { .. })));
+        let reopened = name_requests::NameRequests::new(core.paths.name_requests.clone());
+        assert_eq!(to_read(&reopened.load()), [(owner, "bad".to_string())]);
+        assert_eq!(journal::Journal::new(core.paths.journal.clone()).count(), 2);
+        core.chain.stop().await;
+    }
+
     /// A give-up still «in transit» is settled by the names poll, and the screen is redrawn only
     /// when that closed a line. Mutant: the call or its `refresh()` taken out of the poll → red.
     #[test]

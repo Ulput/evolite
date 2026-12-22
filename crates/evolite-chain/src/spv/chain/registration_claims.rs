@@ -721,4 +721,94 @@ mod tests {
         assert_eq!(claim.outpoint.vout, 0);
         let _ = std::fs::remove_dir_all(path.parent().expect("dir"));
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn offline_registration_loader_does_not_restart_while_held_and_releases_at_empty_list() {
+        let path = temp_path("loader");
+        let dir = path.parent().unwrap();
+        let chain = Arc::new(Chain::default());
+        chain
+            .open_store_only(&crate::chain::ChainPaths {
+                spv: dir.join("spv"),
+                store: dir.join("wallet.db"),
+                core_node: dir.join("node"),
+                held_since: dir.join("held"),
+            })
+            .await
+            .unwrap();
+        chain.set_status(|s| {
+            s.headers = Some(crate::sync::Stage {
+                height: 77,
+                target: 77,
+                done: true,
+            });
+            s.masternodes = Some(crate::sync::Stage {
+                height: 76,
+                target: 77,
+                done: true,
+            });
+        });
+        // SDK shutdown needs a multi-thread runtime. Run the checks on its sole
+        // worker so the empty-list loader cannot finish before the duplicate call.
+        tokio::spawn(check_loader_restarts(chain.clone()))
+            .await
+            .unwrap();
+        chain.stop().await;
+    }
+
+    async fn check_loader_restarts(chain: Arc<Chain>) {
+        let claims = &chain.registration_claims;
+        chain.start_registration_claims().await;
+        assert!(!claims.loader_started.load(Ordering::SeqCst));
+        chain.set_status(|s| s.masternodes.as_mut().unwrap().height = 77);
+        for _ in 0..2 {
+            chain.start_registration_claims().await;
+            assert!(claims.loader_started.load(Ordering::SeqCst));
+            // A duplicate must return before even taking the manager lock.
+            let guard = chain.manager.lock().await;
+            tokio::select! {biased;
+                _=chain.start_registration_claims()=>{},
+                _=tokio::task::yield_now()=>panic!("duplicate waited for manager"),
+            }
+            drop(guard);
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while claims.loader_started.load(Ordering::SeqCst) {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+        assert_eq!(claims.session_requests(), 0);
+    }
+
+    #[tokio::test]
+    async fn offline_registration_foreign_claim_cannot_replace_a_pruned_registration() {
+        let path = temp_path("foreign-claim");
+        let claims = Arc::new(RegistrationClaims::default());
+        claims.set_path(path.clone());
+        let registration = registration_vector();
+        let original = hash_of(&registration);
+        let foreign = [37; 32];
+        let fetch = Arc::new(move |_| std::future::ready(Ok(registration.clone())));
+        assert_eq!(
+            fetch_claims(claims.clone(), vec![original], fetch.clone())
+                .await
+                .verified,
+            1
+        );
+        claims.retain(&BTreeSet::from([foreign]));
+        assert_eq!(
+            fetch_claims(claims.clone(), vec![foreign], fetch)
+                .await
+                .failed,
+            1
+        );
+        let reopened = RegistrationClaims::default();
+        reopened.set_path(path);
+        for hash in [original, foreign] {
+            assert!(claims.claim(hash).is_none());
+            assert!(reopened.claim(hash).is_none());
+        }
+    }
 }

@@ -83,7 +83,7 @@ impl Chain {
     /// chain (see [`FundLock`]).
     pub async fn open_fund_locks(&self, wallet: &PlatformWallet) -> Vec<FundLock> {
         #[cfg(feature = "test-support")]
-        if let Some(locks) = offline::with(self, |r| r.pending.clone().into_iter().collect()) {
+        if let Some(locks) = offline::with(self, |r| r.pending.clone()) {
             return locks;
         }
         wallet
@@ -186,13 +186,30 @@ impl Chain {
         to: PlatformAddress,
         out_point: key_wallet::dashcore::OutPoint,
     ) -> Result<Option<u64>, String> {
-        let before = self.proved_balance(to).await;
+        self.fund_address_with_balance(wallet, keys, to, out_point, self.proved_balance(to))
+            .await
+    }
+
+    /// Keep both proof checks around the same asynchronous balance read, including
+    /// when a store-only test supplies the answer instead of Platform.
+    pub(super) async fn fund_address_with_balance(
+        &self,
+        wallet: &PlatformWallet,
+        keys: &key_wallet::Wallet,
+        to: PlatformAddress,
+        out_point: key_wallet::dashcore::OutPoint,
+        balance: impl std::future::Future<Output = Option<u64>>,
+    ) -> Result<Option<u64>, String> {
         let funding = platform_wallet::AssetLockFunding::FromExistingAssetLock {
             out_point,
             consume_invitation_voucher: false,
         };
+        super::identities::check_recovery_proof(wallet, &funding).await?;
+        let before = balance.await;
         let address_signer = super::addresses::address_signer(wallet, keys).await?;
         let lock_signer = crate::identity::AssetLockSigner(keys.clone());
+        // The balance read can wait for Platform. A proof may have arrived meanwhile.
+        super::identities::check_recovery_proof(wallet, &funding).await?;
         let changes = async {
             #[cfg(feature = "test-support")]
             if let Some(result) =
@@ -386,7 +403,7 @@ mod offline {
     pub(super) struct Funding {
         chain: std::sync::Weak<Chain>,
         pub before: Option<u64>,
-        pub pending: Option<FundLock>,
+        pub pending: Vec<FundLock>,
         replies: std::collections::VecDeque<Result<u64, String>>,
         calls: Vec<(OutPoint, PlatformAddress)>,
         locked: Option<u64>,
@@ -411,12 +428,17 @@ mod offline {
             fixtures.push(Funding {
                 chain,
                 before,
-                pending: None,
+                pending: Vec::new(),
                 replies: replies.into(),
                 calls: vec![],
                 locked: None,
             });
         }
+        /// Seed already-open outputs or reorder them between review and dispatch.
+        pub fn fund_pending_for_test(&self, pending: Vec<FundLock>) {
+            with(self, |r| r.pending = pending).expect("install funding replies first");
+        }
+
         pub fn fund_calls_for_test(
             &self,
         ) -> Option<(Option<u64>, Vec<(OutPoint, PlatformAddress)>)> {
@@ -431,7 +453,7 @@ mod offline {
                 "a resume cannot make a new lock"
             );
             let out_point = OutPoint::new(Txid::from_byte_array([53; 32]), 0);
-            self.pending = Some(FundLock {
+            self.pending.push(FundLock {
                 out_point,
                 amount,
                 txid: out_point.txid.to_string(),
@@ -447,10 +469,14 @@ mod offline {
             point: OutPoint,
             to: PlatformAddress,
         ) -> Result<PlatformAddressChangeSet, String> {
-            assert_eq!(self.pending.as_ref().map(|l| l.out_point), Some(point));
+            let selected = self
+                .pending
+                .iter()
+                .position(|l| l.out_point == point)
+                .expect("only a pending output may be funded");
             self.calls.push((point, to));
             let balance = self.replies.pop_front().expect("unexpected funding")?;
-            self.pending = None;
+            self.pending.remove(selected);
             let PlatformAddress::P2pkh(bytes) = to else {
                 panic!("expected wallet address")
             };

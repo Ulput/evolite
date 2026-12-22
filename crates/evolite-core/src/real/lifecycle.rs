@@ -134,6 +134,8 @@ impl Real {
             resend_run: Default::default(),
             nft_series,
             series_run: Default::default(),
+            #[cfg(test)]
+            series_chain: None,
             pool_history,
             pool_fees,
             address_book: address_book::AddressBook::new(paths.address_book.clone()),

@@ -73,8 +73,9 @@ pub struct Note {
     pub rate: Option<Rate>,
     /// The operation moved the person's own money — «Transfer in» or
     /// «Transfer out» in place of «Income» or «Expense». An older evolite skips the field.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub transfer: bool,
+    /// Absent means the default for this operation. An explicit false overrides a refund.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<bool>,
     pub updated: Timestamp,
     /// The note was deleted at `updated` — a mark with no text, no rate
     /// and no flag, so that an older copy does not bring it back. An older evolite reads it as
@@ -89,7 +90,7 @@ impl Note {
         Self {
             text: String::new(),
             rate: None,
-            transfer: false,
+            transfer: None,
             updated: now(),
             deleted: true,
         }
@@ -404,7 +405,7 @@ impl Notes {
             let note = all.entry(key.clone()).or_insert_with(|| Note {
                 text: String::new(),
                 rate: None,
-                transfer: false,
+                transfer: None,
                 updated: now(),
                 deleted: false,
             });
@@ -464,7 +465,7 @@ impl Notes {
                     return Err(NoteError::TooMany);
                 }
                 let rate = all.get(key).and_then(|n| n.rate.clone());
-                let transfer = all.get(key).is_some_and(|n| n.transfer);
+                let transfer = all.get(key).and_then(|n| n.transfer);
                 all.insert(
                     key.to_owned(),
                     Note {
@@ -480,7 +481,7 @@ impl Notes {
             // them alone (deleting a note keeps the category).
             None => match all.get_mut(key) {
                 None => return Ok(()),
-                Some(note) if note.rate.is_some() || note.transfer => {
+                Some(note) if note.rate.is_some() || note.transfer.is_some() => {
                     if note.text.is_empty() {
                         return Ok(());
                     }
@@ -504,20 +505,38 @@ impl Notes {
 
     /// Whether the operation `key` is marked a move of the person's own money.
     pub fn transfer(&self, key: &str) -> bool {
-        self.all.get(key).is_some_and(|n| n.transfer)
+        self.transfer_or(key, false)
+    }
+
+    pub fn transfer_or(&self, key: &str, default: bool) -> bool {
+        self.all
+            .get(key)
+            .and_then(|n| n.transfer)
+            .unwrap_or(default)
     }
 
     /// Marks the operation `key` a move of the person's own money, or not,
     /// written to the file before it is kept in memory: a failed write changes nothing. An
     /// entry left with no text, no rate and no flag goes.
     pub fn set_transfer(&mut self, key: &str, transfer: bool) -> Result<(), NoteError> {
+        self.set_transfer_with_default(key, transfer, false)
+    }
+
+    /// Keep a choice only when it differs from the transaction's default.
+    pub fn set_transfer_with_default(
+        &mut self,
+        key: &str,
+        transfer: bool,
+        default: bool,
+    ) -> Result<(), NoteError> {
+        let transfer = (transfer != default).then_some(transfer);
         if key.is_empty() {
             return Err(NoteError::Write("no key"));
         }
         let mut all = self.all.clone();
         match all.get_mut(key) {
             Some(note) if note.transfer == transfer => return Ok(()),
-            Some(note) if !transfer && note.text.is_empty() && note.rate.is_none() => {
+            Some(note) if transfer.is_none() && note.text.is_empty() && note.rate.is_none() => {
                 *note = Note::deleted_now();
             }
             Some(note) => {
@@ -525,7 +544,7 @@ impl Notes {
                 note.deleted = false;
                 note.updated = now();
             }
-            None if !transfer => return Ok(()),
+            None if transfer.is_none() => return Ok(()),
             None => {
                 if all.len() >= MAX_NOTES {
                     return Err(NoteError::TooMany);
@@ -535,7 +554,7 @@ impl Notes {
                     Note {
                         text: String::new(),
                         rate: None,
-                        transfer: true,
+                        transfer,
                         updated: now(),
                         deleted: false,
                     },
@@ -650,7 +669,10 @@ impl Notes {
                         note.rate = all.get(&line.key).and_then(|n| n.rate.clone());
                     }
                     // The line's tax category stays.
-                    note.transfer |= all.get(&line.key).is_some_and(|n| n.transfer);
+                    note.transfer = all
+                        .get(&line.key)
+                        .and_then(|n| n.transfer)
+                        .or(note.transfer);
                     all.insert(line.key.clone(), note);
                 }
                 changed = true;
@@ -893,7 +915,7 @@ mod tests {
                     text: "x".into(),
                     updated: 0,
                     rate: None,
-                    transfer: false,
+                    transfer: None,
                     deleted: false,
                 },
             );
@@ -1030,7 +1052,7 @@ mod tests {
                 text: "rent".into(),
                 updated: 1_700_000_000,
                 rate: None,
-                transfer: false,
+                transfer: None,
                 deleted: false,
             },
         )]);
@@ -1236,6 +1258,26 @@ mod tests {
         assert!(!notes.all.keys().any(|k| k.starts_with("pending:")));
         std::fs::remove_dir_all(dir).unwrap();
     }
+    /// Explicit income on a refund must survive removing its note and reopening the file.
+    #[test]
+    fn a_refund_defaults_to_transfer_and_keeps_an_explicit_income_choice() {
+        let dir = dir("refund-tax");
+        let path = dir.join("notes.enc");
+        let key = "core:refund";
+        let mut notes = Notes::open(path.clone(), &seed(1), WALLET);
+        assert!(notes.transfer_or(key, true));
+        notes.set_transfer_with_default(key, false, true).unwrap();
+        notes.set(key, Some("refund".into())).unwrap();
+        notes.set(key, None).unwrap();
+        let mut back = Notes::open(path.clone(), &seed(1), WALLET);
+        assert!(!back.transfer_or(key, true));
+        assert_eq!(inner(&path)[key]["transfer"], false);
+        back.set_transfer_with_default(key, true, true).unwrap();
+        assert!(Notes::open(path.clone(), &seed(1), WALLET).transfer_or(key, true));
+        assert!(inner(&path)[key].get("transfer").is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// The tax category's flag alone is an entry, read back after a restart.
     #[test]
     fn a_transfer_alone_is_kept_and_read_back() {

@@ -396,6 +396,10 @@ pub enum ActivityKind {
         pro_tx: Option<String>,
         matures_in: Option<u32>,
     },
+    /// A confirmed ProDisTx returned our share to our own refund address.
+    ShareRefund {
+        pro_tx: String,
+    },
 }
 
 /// Whether the DASH of an asset lock became credits on Platform, as far as the wallet knows.
@@ -1103,6 +1107,8 @@ pub struct UnfinishedTopUp {
 /// DASH are locked on Core for it (stage 2, R-8).
 #[derive(Clone, PartialEq, Debug)]
 pub struct UnfinishedAddressTopUp {
+    /// The full credit outpoint (txid and output index) shown for this funding.
+    pub lock: String,
     /// Duffs locked on Core for it.
     pub locked: Duffs,
     /// The Platform address (`tdash1…`) «Continue» credits: the one the funding was signed for,
@@ -3834,6 +3840,8 @@ pub enum Command {
     SetTaxTransfer {
         key: String,
         transfer: bool,
+        /// A share refund is a transfer unless the person explicitly chooses Income.
+        default_transfer: bool,
     },
     /// «Try again» on a file set aside: it goes back under its name and is read
     /// again; one that still does not read is set aside again. Answered with
@@ -4016,7 +4024,12 @@ pub enum Spend {
     FundAddress { amount: Duffs },
     /// Finish [`Wallet::unfinished_address_top_up`] with the lock already made, without locking
     /// more. `Done { what: DoneWhat::FundAddress }`.
-    ResumeFundAddress,
+    ResumeFundAddress {
+        /// The exact credit output, destination and amount reviewed together.
+        lock: String,
+        address: String,
+        locked: Duffs,
+    },
     /// Lock DASH on Core, create the identity in the phrase's next slot and register `name`;
     /// `None`: an identity without a name (R-7). Once made, the new identity is the
     /// chosen one. `Done { what: DoneWhat::Identity }`.
@@ -4264,7 +4277,7 @@ impl Spend {
             | Spend::TopUpIdentity { .. }
             | Spend::ResumeTopUp
             | Spend::FundAddress { .. }
-            | Spend::ResumeFundAddress
+            | Spend::ResumeFundAddress { .. }
             | Spend::AddName { .. }
             | Spend::SetNameLink { .. }
             | Spend::CreateProposal { .. }
@@ -4310,7 +4323,7 @@ impl Spend {
             Spend::TopUpIdentity { .. } | Spend::TopUpFromMixed { .. } | Spend::ResumeTopUp => {
                 DoneWhat::TopUp
             }
-            Spend::FundAddress { .. } | Spend::ResumeFundAddress => DoneWhat::FundAddress,
+            Spend::FundAddress { .. } | Spend::ResumeFundAddress { .. } => DoneWhat::FundAddress,
             Spend::CreateIdentity { .. }
             | Spend::CreateIdentityFromPool { .. }
             | Spend::CreateIdentityFromMixed { .. }

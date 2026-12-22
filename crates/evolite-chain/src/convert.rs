@@ -745,7 +745,11 @@ pub fn reward_addresses<'a>(
 ) -> std::collections::HashMap<String, Option<String>> {
     let mut found = std::collections::HashMap::new();
     for node in nodes.into_iter().filter(|n| !n.voting_only) {
-        if let Some(address) = &node.payout {
+        let payout = match &node.share {
+            Some(share) => &share.reward_address,
+            None => &node.payout,
+        };
+        if let Some(address) = payout {
             found
                 .entry(address.clone())
                 .and_modify(|shared| *shared = None)
@@ -764,16 +768,46 @@ pub fn mark_reward(
     payouts: &std::collections::HashMap<String, Option<String>>,
     tip: u32,
 ) {
+    mark_reward_with_shares(
+        act,
+        record,
+        payouts,
+        &crate::chain::ShareRewards::default(),
+        tip,
+    );
+}
+
+/// Use the registration and confirmed address changes for each historical share
+/// payout. The fixed payout map here contains only non-shared nodes.
+pub fn mark_reward_with_shares(
+    act: &mut Activity,
+    record: &TransactionRecord,
+    payouts: &std::collections::HashMap<String, Option<String>>,
+    shares: &crate::chain::ShareRewards,
+    tip: u32,
+) {
+    let Some(height) = act.block else { return };
     if !record.transaction.is_coin_base() {
         return;
     }
     let paid = record
         .output_details
         .iter()
-        .filter(|o| o.role == OutputRole::Received)
-        .filter_map(|o| Some(o.address.as_ref()?.to_string()))
-        .find_map(|address| payouts.get(&address).map(|node| (address, node.clone())));
-    let (Some((address, pro_tx)), Some(height)) = (paid, act.block) else {
+        .filter(|o| matches!(o.role, OutputRole::Received | OutputRole::Change))
+        .filter_map(|o| o.address.as_ref())
+        .find_map(|address| {
+            let shown = address.to_string();
+            let mut found = payouts.get(&shown).cloned();
+            for id in shares.recipients(&address.script_pubkey(), height) {
+                found = Some(if found.is_none() {
+                    Some(id.to_owned())
+                } else {
+                    None
+                });
+            }
+            found.map(|node| (shown, node))
+        });
+    let Some((address, pro_tx)) = paid else {
         return;
     };
     act.kind = ActivityKind::MasternodeReward {
@@ -781,6 +815,44 @@ pub fn mark_reward(
         matures_in: matures_in(height, tip),
     };
     act.address = Some(address);
+    (act.layers, act.flow) = crate::layers::of(&act.kind, act.chain);
+}
+
+/// A refund is identified by the dissolution AND a payment to this wallet's
+/// registered refund address. An ordinary payment to a reused address stays ordinary.
+pub fn mark_share_refund(act: &mut Activity, record: &TransactionRecord, nodes: &[Masternode]) {
+    use key_wallet::dashcore::transaction::TransactionPayload;
+    let Some(TransactionPayload::ProviderDissolvePayloadType(dissolve)) =
+        &record.transaction.special_transaction_payload
+    else {
+        return;
+    };
+    if act.block.is_none() || act.amount <= 0 {
+        return;
+    }
+    let pro_tx = dissolve.pro_tx_hash.to_string();
+    let Some(refund) = nodes
+        .iter()
+        .find(|n| n.pro_tx == pro_tx && n.status == MasternodeStatus::Dissolved)
+        .and_then(|n| n.share.as_ref())
+        .and_then(|s| s.refund_address.as_ref())
+    else {
+        return;
+    };
+    let received = record.output_details.iter().any(|out| {
+        matches!(out.role, OutputRole::Received | OutputRole::Change)
+            && out.value > 0
+            && out
+                .address
+                .as_ref()
+                .is_some_and(|address| address.to_string() == *refund)
+    });
+    if !received {
+        return;
+    }
+    act.kind = ActivityKind::ShareRefund { pro_tx };
+    act.address = Some(refund.clone());
+    act.tax_transfer = true;
     (act.layers, act.flow) = crate::layers::of(&act.kind, act.chain);
 }
 
@@ -7647,6 +7719,103 @@ mod reward_tests {
             voting_only: false,
             share: None,
         }
+    }
+
+    fn shared_node(hash: &dashcore::Txid) -> Masternode {
+        let mut node = node(&hash.to_string(), &address(3));
+        node.payout = None;
+        node.share = Some(MasternodeShare {
+            mine: 25_000_000_000,
+            total: 100_000_000_000,
+            index: 0,
+            of: 2,
+            early_until: None,
+            penalty: 0,
+            reward_address: Some(address(1).to_string()),
+            refund_address: Some(address(2).to_string()),
+            others: vec![address(3).to_string()],
+        });
+        node
+    }
+
+    #[test]
+    fn a_share_reward_uses_our_reward_only_and_keeps_maturity_and_ambiguity() {
+        let hash = dashcore::Txid::from_byte_array([9; 32]);
+        let mut nodes = vec![shared_node(&hash)];
+        let line = |nodes: &[Masternode], destination, coinbase| {
+            let record = paid(&address(destination), 1_000, coinbase);
+            let mut act = activity(&record, 0, false);
+            mark_reward(&mut act, &record, &reward_addresses(nodes), 1_010);
+            act.kind
+        };
+        assert_eq!(
+            line(&nodes, 1, true),
+            ActivityKind::MasternodeReward {
+                pro_tx: Some(hash.to_string()),
+                matures_in: Some(90)
+            }
+        );
+        for (destination, coinbase) in [(1, false), (2, true), (3, true)] {
+            assert!(matches!(
+                line(&nodes, destination, coinbase),
+                ActivityKind::Received { .. }
+            ));
+        }
+        nodes.push(node("another", &address(1)));
+        assert!(matches!(
+            line(&nodes, 1, true),
+            ActivityKind::MasternodeReward { pro_tx: None, .. }
+        ));
+    }
+
+    #[test]
+    fn a_refund_needs_our_output_and_the_confirmed_dissolution_of_this_node() {
+        use dashcore::blockdata::transaction::special_transaction::provider_dissolve::ProviderDissolvePayload;
+        use dashcore::transaction::TransactionPayload;
+        let hash = dashcore::Txid::from_byte_array([9; 32]);
+        let mut node = shared_node(&hash);
+        node.status = MasternodeStatus::Dissolved;
+        let line = |node: &Masternode, record: &TransactionRecord| {
+            let mut act = activity(record, 0, false);
+            mark_share_refund(&mut act, record, std::slice::from_ref(node));
+            act
+        };
+        let mut record = paid(&address(2), 1_000, false);
+        assert!(!line(&node, &record).tax_transfer, "ordinary payment");
+        record.transaction.special_transaction_payload = Some(
+            TransactionPayload::ProviderDissolvePayloadType(ProviderDissolvePayload {
+                version: 1,
+                pro_tx_hash: hash,
+                actor_index: 1,
+                signatures: Vec::new(),
+            }),
+        );
+        record.txid = record.transaction.txid();
+        let refund = line(&node, &record);
+        assert_eq!(
+            refund.kind,
+            ActivityKind::ShareRefund {
+                pro_tx: hash.to_string()
+            }
+        );
+        assert_eq!(refund.address, Some(address(2).to_string()));
+        assert_eq!(
+            (refund.amount, refund.flow, refund.layers),
+            (175_000_000, Flow::In, layer::CORE)
+        );
+        assert!(refund.tax_transfer);
+        assert_eq!(refund.key, format!("core:{}", record.txid));
+        let mut other = node.clone();
+        other.pro_tx = "foreign".into();
+        assert!(!line(&other, &record).tax_transfer);
+        other = node.clone();
+        other.share.as_mut().unwrap().refund_address = Some(address(1).to_string());
+        assert!(!line(&other, &record).tax_transfer);
+        record.output_details[0].role = OutputRole::Sent;
+        assert!(!line(&node, &record).tax_transfer);
+        record.output_details[0].role = OutputRole::Received;
+        node.status = MasternodeStatus::Active;
+        assert!(!line(&node, &record).tax_transfer);
     }
 
     /// A reward waits 100 blocks from its own: 100 left in its block, 1 at the 99th after it,

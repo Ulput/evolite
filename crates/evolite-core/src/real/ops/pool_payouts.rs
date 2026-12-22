@@ -23,6 +23,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::real::*;
 
+#[cfg(test)]
+tokio::task_local! { static PAYOUT: std::cell::Cell<Option<WithdrawalDoc>>; }
+
 /// The pass: at most this long, as the other reads of Platform in the background.
 const PAYOUTS_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
@@ -242,13 +245,22 @@ impl Real {
         };
         let (chain, payouts, dirty) =
             (self.chain.clone(), self.payouts.clone(), self.dirty.clone());
+        #[cfg(test)]
+        let payout = PAYOUT.try_with(|doc| doc.take().unwrap()).ok();
         self.answer_later("task:pool_payouts", async move {
             let read = {
                 let chain = chain.clone();
                 let due = due.clone();
                 async move {
                     let mut out = Vec::new();
+                    #[cfg(test)]
+                    let mut payout = payout;
                     for c in &due {
+                        #[cfg(test)]
+                        if let Some(doc) = payout.take() {
+                            out.push((c.txid.clone(), Ok(Some(doc))));
+                            continue;
+                        }
                         let found = chain.payout_document(c.index, &c.address).await;
                         out.push((c.txid.clone(), found));
                     }
@@ -963,5 +975,56 @@ mod tests {
         assert!(saved.is_empty(), "a failed read keeps no document");
         drop(core);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn offline_dispatch_payout_tick_persists_one_result_and_skips_repeats() {
+        let dir = temp_dir("payout-success");
+        let (out, rx) = std::sync::mpsc::channel();
+        let mut core = Real::new(dir.clone(), "0000beef".into(), out, Arc::new(|| {}));
+        core.unlocked = Some(unlocked());
+        lists_in(&core.chain);
+        let path = core.paths.pool_payouts.clone();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let nf = [9; 32];
+        let script = vec![0x76, 0xa9, 0x14, 5];
+        let doc = WithdrawalDoc {
+            id: pool_withdrawal_id(&nf, &script),
+            owner: withdrawals_contract::OWNER_ID,
+            amount: 2_000_000,
+            created_ms: Some(1_700_000_000_000),
+            script,
+        };
+        let expected = StoredDoc::of(&doc);
+        let mut history = [payout(1, "unlock", "yA")];
+        let unlocks = [("unlock".to_owned(), 4)].into();
+        let spent = [(1, vec![nf])].into();
+        core.payouts_seen(&mut history, &unlocks, &[nf], &spent, &[]);
+        PAYOUT.sync_scope(std::cell::Cell::new(Some(doc)), || core.payouts_tick());
+        core.payouts_tick();
+        assert!(matches!(
+            next_event(&rx).await,
+            Event::Progress {
+                what: "pool-payouts",
+                fraction: 1.0
+            }
+        ));
+        for _ in 0..2 {
+            let mut rows = [payout(1, "unlock", "yA")];
+            core.payouts_seen(&mut rows, &unlocks, &[nf], &spent, &[]);
+            assert_eq!(
+                rows[0].kind,
+                ActivityKind::Received {
+                    from: Some(tr!("withdrawal from the pool").into())
+                }
+            );
+            core.payouts_tick();
+            assert!(!core.payouts.lock().unwrap().running);
+        }
+        let kept: BTreeMap<String, StoredDoc> =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(kept, BTreeMap::from([("unlock".into(), expected)]));
+        assert_eq!(core.chain.proof_reads.load(Ordering::Relaxed), 0);
+        assert!(rx.try_recv().is_err());
     }
 }

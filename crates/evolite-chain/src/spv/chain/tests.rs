@@ -1210,10 +1210,15 @@ async fn resume_after_restart() {
     };
     // The second run, on the same files.
     println!("found after a restart: {unfinished:?}");
-    let index = unfinished.identity_index;
     let started = Instant::now();
     let id = chain
-        .resume_identity(&wallet, &keys, index, Some(&label), 165_000)
+        .resume_identity(
+            &wallet,
+            &keys,
+            ResumeCreation::Lock(unfinished),
+            Some(&label),
+            165_000,
+        )
         .await
         .expect("resumed");
     println!(
@@ -1225,7 +1230,10 @@ async fn resume_after_restart() {
         "nothing unfinished now"
     );
     assert!(
-        chain.nameless(&wallet, index).await.is_none(),
+        chain
+            .nameless(&wallet, unfinished.identity_index)
+            .await
+            .is_none(),
         "the name is there"
     );
     assert_eq!(chain.resolve_name(&label).await, Ok(Some(id)));
@@ -1500,7 +1508,14 @@ async fn resume_top_up_after_restart() {
     println!("found after a restart: {unfinished:?}");
     let (_, before) = first().await;
     let started = Instant::now();
-    let balance = chain.resume_top_up(&wallet, &keys).await.expect("resumed");
+    let owner = chain
+        .identity_in_slot(&wallet, unfinished.identity_index)
+        .await
+        .unwrap();
+    let balance = chain
+        .resume_top_up(&wallet, &keys, unfinished, &owner)
+        .await
+        .expect("resumed");
     println!(
         "credits {before} -> {balance} in {}s",
         started.elapsed().as_secs()
@@ -1620,8 +1635,13 @@ async fn top_up_taken_behind() {
     );
     let started = Instant::now();
     let mut settled = false;
+    let owner = chain
+        .identity_in_slot(&wallet, stopped.identity_index)
+        .await
+        .unwrap();
+    let mut checked = stopped;
     while started.elapsed() < Duration::from_secs(15 * 60) {
-        let answer = chain.resume_top_up(&wallet, &keys).await;
+        let answer = chain.resume_top_up(&wallet, &keys, checked, &owner).await;
         let now = chain.unfinished_top_up(&wallet).await;
         println!(
             "after {}s: {answer:?}; unfinished {now:?}",
@@ -1645,6 +1665,10 @@ async fn top_up_taken_behind() {
                     now.is_some_and(|u| u.awaiting_chain_lock),
                     "shown as awaiting its ChainLock, not to be continued"
                 );
+                checked = now.unwrap();
+                assert_eq!(checked.out_point, made);
+                assert_eq!(checked.identity_index, stopped.identity_index);
+                assert_eq!(checked.amount, stopped.amount);
             }
         }
         tokio::time::sleep(Duration::from_secs(60)).await;

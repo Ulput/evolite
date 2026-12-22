@@ -835,9 +835,8 @@ impl Demo {
         if made { 4 } else { 1 }
     }
 
-    /// An identity registration whose lock this demo made and whose identity is not in the
-    /// store yet.
-    pub(super) async fn unfinished(&self, wallet: &PlatformWallet) -> Option<Unfinished> {
+    /// Registrations this demo locked whose identities are not in the store yet.
+    pub(super) async fn unfinished_creations(&self, wallet: &PlatformWallet) -> Vec<Unfinished> {
         let have: Vec<u32> = wallet
             .state()
             .await
@@ -850,8 +849,7 @@ impl Demo {
             .read(|pending| pending.creations.clone())
             .into_iter()
             .filter(|c| !have.contains(&c.index))
-            .min_by_key(|c| c.index)
-            .and_then(|c| {
+            .filter_map(|c| {
                 Some(Unfinished {
                     out_point: out_point_of(&c.txid)?,
                     identity_index: c.index,
@@ -859,6 +857,7 @@ impl Demo {
                     awaiting_chain_lock: false,
                 })
             })
+            .collect()
     }
 
     /// The top-ups this demo made and has not completed yet: a record can stay after its

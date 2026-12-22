@@ -203,6 +203,36 @@ fn a_stopped_one_is_continued() {
     });
 }
 
+#[test]
+fn pinned_recovery_closes_the_review_if_an_equal_lock_replaces_it() {
+    let (_turn, mut kit) = demo_app("fund-address-unfinished", "en");
+    settled_preset(&mut kit, "fund-address-unfinished", egui::vec2(1024., 768.));
+    kit.query_all_by_role_and_label(Role::Button, "Continue the top-up")
+        .next()
+        .unwrap()
+        .click();
+    wait_for_frame(&mut kit, "review of the original lock", |k| {
+        enabled(k, "Sign and continue")
+    });
+    let before = platform_address(&kit);
+    show_wallet_edited(
+        &mut kit,
+        3,
+        "an updated snapshot cannot redirect the confirmation",
+        |w| {
+            let funding = w.unfinished_address_top_up.as_mut().unwrap();
+            funding.lock = format!("{}:1", "ab".repeat(32));
+        },
+        |k| {
+            k.query_all_by_role_and_label(Role::Button, "Sign and continue")
+                .next()
+                .is_none()
+        },
+    );
+    assert!(enabled(&kit, "Continue the top-up"));
+    assert_eq!(platform_address(&kit), before);
+}
+
 /// Once a stopped one's «Continue» failed, it no longer holds a new top-up back: the
 /// tile's action is active again, and the stopped one is still offered.
 #[test]

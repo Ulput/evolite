@@ -765,6 +765,12 @@ fn the_nft_reads_leave_a_silent_node_after_five_seconds() {
     let pages = code(include_str!("mod.rs"));
     assert!(pages.contains("fetch_many_with_metadata(sdk, q, Some(NFT_READ_SETTINGS))"));
     let lists = code(include_str!("chain.rs"));
+    assert!(
+        lists.contains(
+            "ReadSdk::Live(sdk) => super::pages(sdk, query, after, want, max_pages, keep)"
+        ),
+        "the live Workshop pager must use the bounded SDK path"
+    );
     let lists = &lists[lists
         .find("pub async fn standard_nfts")
         .expect("the Collection's read")..];
@@ -777,4 +783,774 @@ fn the_nft_reads_leave_a_silent_node_after_five_seconds() {
         "the Collection's contract at the SDK's settings"
     );
     assert!(lists.contains("pages(&sdk"), "its lists by the pager");
+}
+
+// These exercise Chain's requests and post-processing together, with no SPV client.
+mod offline {
+    use super::*;
+    use crate::chain::{Chain, ChainPaths, NOT_READY};
+    use crate::workshop_read::fixture::{Step, seed};
+    use dpp::data_contract::accessors::v0::DataContractV0Setters;
+    use evolite_api::workshop::Count;
+    use std::sync::atomic::Ordering;
+
+    fn key(n: u32) -> String {
+        id(n).to_string(Encoding::Base58)
+    }
+
+    fn set_ready(chain: &Chain) {
+        chain.set_status(|s| {
+            s.masternodes = Some(crate::sync::Stage {
+                height: 1,
+                target: 1,
+                done: true,
+            })
+        });
+    }
+
+    struct Reads {
+        chain: Chain,
+        f: Arc<WorkshopFixture>,
+        dir: std::path::PathBuf,
+    }
+
+    impl Reads {
+        async fn open(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "evolite-workshop-{name}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            std::fs::create_dir(&dir).unwrap();
+            let chain = Chain::default();
+            let f = Arc::new(WorkshopFixture::default());
+            chain.set_workshop_fixture_for_test(Some(f.clone()));
+            chain
+                .open_store_only(&ChainPaths {
+                    spv: dir.join("spv/testnet"),
+                    store: dir.join("wallets/testnet/platform-wallet.db"),
+                    core_node: dir.join("core-node.txt"),
+                    held_since: dir.join("held-since.json"),
+                })
+                .await
+                .unwrap();
+            set_ready(&chain);
+            assert_eq!(chain.proof_reads.load(Ordering::Relaxed), 0);
+            Self { chain, f, dir }
+        }
+
+        fn history(&self) -> Arc<DataContract> {
+            seed(
+                &self.chain,
+                Identifier::from_string(DOCUMENT_HISTORY, Encoding::Base58).unwrap(),
+                id(90),
+                true,
+            )
+            .unwrap()
+        }
+
+        fn contract(&self) -> Arc<DataContract> {
+            seed(&self.chain, id(2), id(1), true).unwrap()
+        }
+
+        async fn close(self, calls: usize) {
+            self.chain.close_store_for_test().await;
+            self.chain.set_workshop_fixture_for_test(None);
+            assert_eq!(self.chain.starts.load(Ordering::Relaxed), 0);
+            drop(self.chain);
+            std::fs::remove_dir_all(self.dir).unwrap();
+            self.f.assert_done(calls);
+        }
+    }
+
+    fn query(c: &Arc<DataContract>, kind: &str) -> DocumentQuery {
+        DocumentQuery::new(c.clone(), kind).unwrap()
+    }
+
+    fn by(field: &str, n: u32) -> WhereClause {
+        WhereClause {
+            field: field.into(),
+            operator: WhereOperator::Equal,
+            value: Value::Identifier(id(n).to_buffer()),
+        }
+    }
+
+    fn mine(c: &Arc<DataContract>) -> DocumentQuery {
+        query(c, "nft")
+            .with_where(by("imageId", 3))
+            .with_where(by("$ownerId", 1))
+    }
+
+    fn history(h: &Arc<DataContract>, kind: &str, field: &str, since: u64) -> DocumentQuery {
+        let q = query(h, kind)
+            .with_where(by(field, 1))
+            .with_order_by(OrderClause {
+                field: "$createdAt".into(),
+                ascending: true,
+            })
+            .with_limit(100);
+        if since == 0 {
+            q
+        } else {
+            q.with_where(WhereClause {
+                field: "$createdAt".into(),
+                operator: WhereOperator::GreaterThanOrEquals,
+                value: Value::U64(since),
+            })
+        }
+    }
+
+    fn model(n: u32, owner: u32) -> Document {
+        let Document::V0(mut doc) = model_doc(n, 1, &[b"art"]);
+        doc.owner_id = id(owner);
+        Document::V0(doc)
+    }
+
+    fn copy(n: u32, image: u32, maker: u32) -> Document {
+        let Document::V0(mut doc) = instance(n, 5_000);
+        doc.owner_id = id(1);
+        doc.creator_id = Some(id(maker));
+        doc.properties
+            .insert("imageId".into(), Value::Identifier(id(image).to_buffer()));
+        Document::V0(doc)
+    }
+
+    fn purchase(n: u32, contract: u32, at: u64) -> Document {
+        let Document::V0(mut doc) = transfer(8, contract, "nft", n, 8, at);
+        doc.properties.remove("toIdentityId");
+        doc.properties
+            .insert("sellerId".into(), Value::Identifier(id(1).to_buffer()));
+        doc.properties.insert("price".into(), Value::U64(37_000));
+        Document::V0(doc)
+    }
+
+    #[tokio::test]
+    async fn workshop_path_refuses_before_reading_and_never_uses_another_chains_answers() {
+        let a = Chain::default();
+        let b = Chain::default();
+        let f = Arc::new(WorkshopFixture::default());
+        f.expect(Step::Nonce(id(1), Err("nonce proof".into())));
+        a.set_workshop_fixture_for_test(Some(f.clone()));
+        b.set_workshop_fixture_for_test(Some(Arc::default()));
+        assert_eq!(
+            a.find_own_contracts(&key(1), 1).await.unwrap_err(),
+            NOT_READY
+        );
+        assert_eq!(a.proof_reads.load(Ordering::Relaxed), 0);
+        set_ready(&a);
+        set_ready(&b);
+        assert_eq!(
+            b.find_own_contracts(&key(1), 1).await.unwrap_err(),
+            "unexpected Workshop read #1: identity nonce"
+        );
+        assert_eq!(
+            a.find_own_contracts(&key(1), 1).await.unwrap_err(),
+            "nonce proof"
+        );
+        assert_eq!(a.proof_reads.load(Ordering::Relaxed), 1);
+        f.assert_done(1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_discovers_only_own_collections_and_their_issuers_models() {
+        let r = Reads::open("own").await;
+        let at = |n| DataContract::generate_data_contract_id_v0(id(1), n);
+        let mut schema = profile::tests::schema();
+        schema["image"]["creationRestrictionMode"] = serde_json::json!(0);
+        schema["nft"]["creationRestrictionMode"] = serde_json::json!(0);
+        let mut own = profile::tests::contract(&schema, true).unwrap();
+        own.set_owner_id(id(1));
+        own.set_id(at(7));
+        let mut wrong = own.clone();
+        wrong.set_id(at(8));
+        wrong.set_owner_id(id(9));
+        let own = Arc::new(own);
+        r.f.expect(Step::Nonce(id(1), Ok(9)));
+        r.f.expect(Step::Contracts(
+            vec![at(7), at(8), at(9)],
+            Ok(vec![own.clone(), Arc::new(wrong)]),
+        ));
+        assert_eq!(
+            r.chain.find_own_contracts(&key(1), 7).await.unwrap(),
+            (1, 9)
+        );
+        assert_eq!(
+            r.chain.proof_reads.load(Ordering::Relaxed),
+            1,
+            "one gate for the scan"
+        );
+        assert!(r.chain.contracts().unwrap().get(&at(8)).is_none());
+        let contract = at(7).to_string(Encoding::Base58);
+        assert_eq!(
+            r.chain.workshop_collection_ids(&key(1)),
+            [contract.clone()].into()
+        );
+        seed(&r.chain, id(12), id(9), true).unwrap();
+        r.f.page(query(&own, "image"), None, vec![model(3, 1), model(4, 9)]);
+        let collections = r.chain.workshop_collections(&key(1)).await.unwrap();
+        assert_eq!(collections.len(), 1);
+        let c = &collections[0];
+        assert_eq!(c.contract, contract);
+        assert!(c.open && c.limits.is_empty());
+        assert_eq!(c.models.len(), 1);
+        assert_eq!(c.models[0].id, key(3));
+        assert_eq!(c.models[0].name, "Winter tram");
+        assert_eq!(
+            r.chain
+                .workshop_picture(&c.models[0].art)
+                .unwrap()
+                .0
+                .as_ref(),
+            b"art"
+        );
+        r.f.expect(Step::Nonce(id(1), Ok(10)));
+        r.f.expect(Step::Contracts(vec![at(10)], Err("body proof".into())));
+        assert_eq!(
+            r.chain.find_own_contracts(&key(1), 10).await.unwrap_err(),
+            "body proof"
+        );
+        r.close(5).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_counts_prices_and_distinguishes_absent_and_failed_proofs() {
+        let r = Reads::open("counts").await;
+        let c = r.contract();
+        let (contract, model, owner) = (key(2), key(3), key(1));
+        let read = || {
+            r.chain
+                .workshop_counts(&contract, &model, &owner, Some((4, 37)))
+        };
+        let Document::V0(mut bad) = instance(5, 0);
+        bad.properties
+            .insert("$price".into(), Value::Text("9000".into()));
+        r.f.page(
+            mine(&c),
+            None,
+            vec![
+                instance(1, 9000),
+                instance(2, 2000),
+                instance(3, 9000),
+                instance(4, 0),
+                Document::V0(bad),
+            ],
+        );
+        r.f.count(mine(&c), Ok(Some(12)));
+        r.f.expect(Step::Serial(id(2), id(3), Ok(None)));
+        let counts = read().await.unwrap();
+        assert_eq!(counts.mine, Some(Count::Proved(12)));
+        assert_eq!(
+            counts.for_sale,
+            Some(Count::Counted {
+                count: 3,
+                documents: 5,
+                complete: true
+            })
+        );
+        assert_eq!(counts.prices, [(2, 1), (9, 2)]);
+        assert_eq!(
+            (counts.sold, counts.sold_for, counts.issued),
+            (Some(4), Some(37), Some(0))
+        );
+        r.f.page(mine(&c), None, vec![]);
+        r.f.count(mine(&c), Ok(None));
+        r.f.expect(Step::Serial(id(2), id(3), Err("serial proof".into())));
+        let empty = read().await.unwrap();
+        assert_eq!((empty.mine, empty.issued), (Some(Count::Proved(0)), None));
+        assert!(empty.prices.is_empty());
+        r.f.page(mine(&c), None, vec![]);
+        r.f.count(mine(&c), Err("count proof".into()));
+        assert_eq!(read().await.unwrap_err(), "count proof");
+        r.close(8).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_pages_after_the_last_read_id_and_caps_incomplete_counts() {
+        let r = Reads::open("pages").await;
+        let mut schema = profile::tests::schema();
+        schema["nft"]["indices"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("countable");
+        let mut c = profile::tests::contract(&schema, true).unwrap();
+        c.set_id(id(2));
+        let c = Arc::new(c);
+        r.chain
+            .contracts()
+            .unwrap()
+            .put(c.clone(), evolite_common::wall_secs() as i64)
+            .unwrap();
+        let full = |i| {
+            (i + 1..=i + 100)
+                .map(|n| instance(n, 0))
+                .collect::<Vec<_>>()
+        };
+        for i in (0..500).step_by(100) {
+            r.f.page(mine(&c), (i > 0).then(|| id(i)), full(i));
+        }
+        r.f.expect(Step::Serial(id(2), id(3), Ok(Some(700))));
+        let counts = r
+            .chain
+            .workshop_counts(&key(2), &key(3), &key(1), None)
+            .await
+            .unwrap();
+        assert_eq!(
+            counts.mine,
+            Some(Count::Counted {
+                count: 500,
+                documents: 500,
+                complete: false
+            })
+        );
+        assert_eq!(
+            counts.for_sale,
+            Some(Count::Counted {
+                count: 0,
+                documents: 500,
+                complete: false
+            })
+        );
+        assert_eq!(counts.issued, Some(700));
+        r.f.page(mine(&c), Some(id(10)), full(10));
+        let Document::V0(mut broken) = instance(112, 2000);
+        broken.properties.remove("serial");
+        r.f.page(
+            mine(&c),
+            Some(id(110)),
+            vec![
+                instance(114, 4000),
+                instance(113, 0),
+                Document::V0(broken),
+                instance(111, 1000),
+            ],
+        );
+        let page = r
+            .chain
+            .workshop_instances(&key(2), &key(3), &key(1), true, Some(&key(10)))
+            .await
+            .unwrap();
+        assert_eq!(page.next, None);
+        assert_eq!(
+            page.instances
+                .iter()
+                .map(|i| (i.serial, i.price))
+                .collect::<Vec<_>>(),
+            [(111, Some(1)), (114, Some(4))]
+        );
+        r.f.page(mine(&c), None, full(0));
+        let page = r
+            .chain
+            .workshop_instances(&key(2), &key(3), &key(1), false, None)
+            .await
+            .unwrap();
+        assert_eq!((page.instances.len(), page.next), (100, Some(key(100))));
+        r.close(9).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_given_checks_sender_type_recipient_and_reuses_instance_models() {
+        let r = Reads::open("given").await;
+        let (c, h) = (r.contract(), r.history());
+        let docs = vec![
+            transfer(1, 2, "nft", 10, 4, 12_345),
+            transfer(1, 2, "nft", 11, 5, 15_000),
+            transfer(1, 2, "nft", 12, 1, 16_000),
+            transfer(1, 2, "image", 13, 5, 17_000),
+            transfer(9, 2, "nft", 14, 5, 18_000),
+            transfer(1, 6, "nft", 15, 5, 19_000),
+        ];
+        let q = history(&h, "transfer", "$ownerId", 0);
+        r.f.page(q.clone(), None, docs.clone());
+        let ids = query(&c, "nft")
+            .with_where(WhereClause {
+                field: "$id".into(),
+                operator: WhereOperator::In,
+                value: Value::Array(
+                    [10, 11]
+                        .map(|n| Value::Identifier(id(n).to_buffer()))
+                        .into(),
+                ),
+            })
+            .with_limit(100);
+        r.f.documents(ids, Ok(vec![copy(10, 3, 1), copy(11, 7, 1)]));
+        r.f.expect(Step::Name(id(4), Ok(Some("lark".into()))));
+        let known = [(key(11), key(3))].into();
+        let given = r
+            .chain
+            .workshop_given(&key(1), &key(2), &key(3), &known)
+            .await
+            .unwrap();
+        assert_eq!(
+            given,
+            GivenRead {
+                count: 1,
+                read: 6,
+                complete: true,
+                last: Some((12, "@lark".into())),
+                no_history: false
+            }
+        );
+        r.f.page(q, None, docs);
+        r.f.expect(Step::Name(id(4), Err("name proof".into())));
+        let again = r
+            .chain
+            .workshop_given(&key(1), &key(2), &key(3), &known)
+            .await
+            .unwrap();
+        assert_eq!(
+            again,
+            GivenRead {
+                last: Some((12, key(4))),
+                ..given
+            }
+        );
+        r.close(5).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_sales_wait_at_an_unreadable_contract_but_skip_an_unfit_one() {
+        let r = Reads::open("sales").await;
+        let (c, h) = (r.contract(), r.history());
+        let start = SalesCursor {
+            at_ms: 2000,
+            ids: [key(1010)].into(),
+        };
+        let Document::V0(mut bad) = purchase(16, 2, 8000);
+        bad.properties.remove("price");
+        r.f.documents(
+            history(&h, "purchase", "sellerId", 2000),
+            Ok(vec![
+                purchase(15, 2, 7000),
+                purchase(14, 9, 6000),
+                purchase(13, 2, 3000),
+                purchase(12, 2, 2000),
+                purchase(10, 2, 2000),
+                purchase(11, 2, 1000),
+                Document::V0(bad),
+            ]),
+        );
+        r.f.expect(Step::Contracts(vec![id(9)], Err("contract proof".into())));
+        r.f.documents(
+            query(&c, "nft").with_document_id(&id(12)),
+            Ok(vec![copy(12, 3, 1)]),
+        );
+        r.f.documents(
+            query(&c, "image").with_document_id(&id(3)),
+            Ok(vec![model(3, 1)]),
+        );
+        r.f.expect(Step::Name(id(8), Ok(Some("owl".into()))));
+        r.f.documents(query(&c, "nft").with_document_id(&id(13)), Ok(vec![]));
+        r.f.expect(Step::Name(id(8), Ok(None)));
+        let (sales, next) = r.chain.workshop_sales(&key(1), &start).await.unwrap();
+        // The sales read, the failed contract proof and two name lookups.
+        assert_eq!(r.chain.proof_reads.load(Ordering::Relaxed), 4);
+        assert_eq!(
+            next,
+            SalesCursor {
+                at_ms: 3000,
+                ids: [key(1013)].into()
+            }
+        );
+        assert_eq!(sales.len(), 2);
+        assert_eq!(
+            sales[0],
+            evolite_api::workshop::Sale {
+                purchase: key(1012),
+                contract: key(2),
+                instance: key(12),
+                model_id: Some(key(3)),
+                model: Some("Winter tram".into()),
+                serial: Some(12),
+                buyer: key(8),
+                buyer_name: Some("owl".into()),
+                price: 37,
+                at: 2,
+            }
+        );
+        assert_eq!(sales[1].purchase, key(1013));
+        assert_eq!(
+            (
+                &sales[1].model_id,
+                &sales[1].model,
+                sales[1].serial,
+                &sales[1].buyer_name
+            ),
+            (&None, &None, None, &None)
+        );
+        let mut other = profile::tests::contract(&profile::tests::schema(), false).unwrap();
+        other.set_id(id(9));
+        r.f.documents(
+            history(&h, "purchase", "sellerId", 3000),
+            Ok(vec![
+                purchase(13, 2, 3000),
+                purchase(14, 9, 6000),
+                purchase(15, 2, 7000),
+            ]),
+        );
+        r.f.expect(Step::Contracts(vec![id(9)], Ok(vec![Arc::new(other)])));
+        r.f.documents(
+            query(&c, "nft").with_document_id(&id(15)),
+            Err("instance proof".into()),
+        );
+        r.f.expect(Step::Name(id(8), Err("name proof".into())));
+        let (later, end) = r.chain.workshop_sales(&key(1), &next).await.unwrap();
+        // The retry reads the contract again, then resolves just one buyer.
+        assert_eq!(r.chain.proof_reads.load(Ordering::Relaxed), 7);
+        assert_eq!(later.len(), 1);
+        assert_eq!(later[0].purchase, key(1015));
+        assert!(
+            later[0].model.is_none() && later[0].serial.is_none() && later[0].buyer_name.is_none()
+        );
+        assert_eq!(
+            end,
+            SalesCursor {
+                at_ms: 7000,
+                ids: [key(1015)].into()
+            }
+        );
+        r.close(11).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_received_uses_both_history_indexes_before_resolving_a_gift() {
+        let r = Reads::open("received").await;
+        let (c, h) = (r.contract(), r.history());
+        let start = search::Found {
+            gifts_from_start: true,
+            received_ms: 100,
+            bought_ms: 200,
+            ..Default::default()
+        };
+        let received = history(&h, "transfer", "toIdentityId", 100);
+        let bought = history(&h, "purchase", "$ownerId", 200);
+        let gifts = vec![
+            transfer(1, 2, "nft", 11, 1, 500),
+            transfer(4, 2, "nft", 12, 8, 600),
+            transfer(4, 2, "nft", 13, 1, 7100),
+        ];
+        r.f.page(received.clone(), None, gifts.clone());
+        r.f.documents(bought.clone(), Err("purchase proof".into()));
+        assert_eq!(
+            r.chain.find_received(&key(1), &start).await.unwrap_err(),
+            "purchase proof"
+        );
+        r.f.page(received, None, gifts);
+        let Document::V0(mut sale) = purchase(20, 6, 8100);
+        sale.owner_id = id(1);
+        r.f.page(bought, None, vec![Document::V0(sale)]);
+        r.f.documents(
+            query(&c, "nft").with_document_id(&id(13)),
+            Ok(vec![copy(13, 3, 1)]),
+        );
+        r.f.documents(
+            query(&c, "image").with_document_id(&id(3)),
+            Ok(vec![model(3, 1)]),
+        );
+        r.f.expect(Step::Name(id(4), Ok(Some("sparrow".into()))));
+        let (found, got) = r.chain.find_received(&key(1), &start).await.unwrap();
+        assert_eq!((found.received_ms, found.bought_ms), (7100, 8100));
+        assert_eq!(found.received, [key(2)].into());
+        assert_eq!(found.bought, [key(6)].into());
+        assert_eq!(
+            got,
+            [evolite_api::workshop::ReceivedNft {
+                transfer: key(1013),
+                contract: key(2),
+                model: Some("Winter tram".into()),
+                serial: Some(13),
+                from: "@sparrow".into(),
+                at: 7,
+            }]
+        );
+        r.close(7).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_missing_contract_waits_for_readiness_before_consuming_the_body() {
+        let r = Reads::open("missing-contract").await;
+        r.chain.set_status(|s| s.masternodes = None);
+        let cache = r.chain.contracts().unwrap();
+        let mut c = profile::tests::contract(&profile::tests::schema(), true).unwrap();
+        c.set_id(id(2));
+        c.set_owner_id(id(1));
+        let c = Arc::new(c);
+        let q = query(&c, "image").with_document_id(&id(3));
+        r.f.expect(Step::Contracts(vec![id(2)], Ok(vec![c.clone()])));
+        r.f.documents(q.clone(), Ok(vec![model(3, 1)]));
+        assert!(cache.get(&id(2)).is_none());
+        assert_eq!(r.chain.workshop_model_name(&key(2), &key(3)).await, None);
+        assert!(cache.get(&id(2)).is_none());
+        r.f.assert_progress(0, 2);
+        assert_eq!(r.chain.proof_reads.load(Ordering::Relaxed), 0);
+
+        set_ready(&r.chain);
+        assert_eq!(
+            r.chain
+                .workshop_model_name(&key(2), &key(3))
+                .await
+                .as_deref(),
+            Some("Winter tram")
+        );
+        assert_eq!(cache.get(&id(2)).unwrap().contract, c);
+        r.f.assert_done(2);
+        assert_eq!(r.chain.proof_reads.load(Ordering::Relaxed), 1);
+
+        r.f.documents(q, Ok(vec![model(3, 1)]));
+        assert_eq!(
+            r.chain
+                .workshop_model_name(&key(2), &key(3))
+                .await
+                .as_deref(),
+            Some("Winter tram")
+        );
+        assert_eq!(r.chain.proof_reads.load(Ordering::Relaxed), 1);
+        drop(cache);
+        r.close(3).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_stale_contract_keeps_the_version_reply_until_ready() {
+        let r = Reads::open("stale-contract").await;
+        let c = r.contract();
+        let cache = r.chain.contracts().unwrap();
+        cache.stale(&id(2));
+        r.chain.set_status(|s| s.masternodes = None);
+        r.f.expect(Step::Versions(
+            vec![id(2)],
+            Ok([(id(2), c.version())].into()),
+        ));
+
+        // An unavailable version check still permits the saved body for a read.
+        let kept =
+            r.f.cached(&r.chain, id(2), std::time::Duration::from_secs(600))
+                .await
+                .unwrap();
+        assert_eq!(kept.contract, c);
+        assert!(!kept.version_checked);
+        assert_eq!(cache.get(&id(2)).unwrap().checked_at, 0);
+        assert_eq!(r.chain.proof_reads.load(Ordering::Relaxed), 0);
+        r.f.assert_progress(0, 1);
+
+        set_ready(&r.chain);
+        r.f.documents(
+            query(&c, "image").with_document_id(&id(3)),
+            Ok(vec![model(3, 1)]),
+        );
+        assert_eq!(
+            r.chain
+                .workshop_model_name(&key(2), &key(3))
+                .await
+                .as_deref(),
+            Some("Winter tram")
+        );
+        assert!(cache.get(&id(2)).unwrap().checked_at > 0);
+        assert_eq!(r.chain.proof_reads.load(Ordering::Relaxed), 1);
+        drop(cache);
+        r.close(2).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_model_names_distinguish_missing_failed_and_fresh_reads() {
+        let r = Reads::open("names").await;
+        let c = r.contract();
+        let q = query(&c, "image").with_document_id(&id(3));
+        for (answer, expected) in [
+            (Ok(vec![model(3, 1)]), Some("Winter tram".to_owned())),
+            (Ok(vec![]), None),
+            (Err("model proof".into()), None),
+        ] {
+            r.f.documents(q.clone(), answer);
+            assert_eq!(
+                r.chain.workshop_model_name(&key(2), &key(3)).await,
+                expected
+            );
+        }
+        assert_eq!(
+            r.chain.proof_reads.load(Ordering::Relaxed),
+            0,
+            "fresh contracts need no proofs"
+        );
+        assert_eq!(r.chain.workshop_model_name("!", &key(3)).await, None);
+        r.close(3).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_standard_nfts_limits_trust_to_issuer_and_keeps_models() {
+        use evolite_api::NftOrigin;
+        let r = Reads::open("standard").await;
+        r.history();
+        let mut schema = profile::tests::schema();
+        for kind in ["image", "nft"] {
+            schema[kind]["creationRestrictionMode"] = serde_json::json!(0);
+        }
+        let mut c = profile::tests::contract(&schema, true).unwrap();
+        c.set_owner_id(id(1));
+        c.set_id(id(2));
+        let c = Arc::new(c);
+        r.chain
+            .contracts()
+            .unwrap()
+            .put(c.clone(), evolite_common::wall_secs() as i64)
+            .unwrap();
+        let owned = query(&c, "nft").with_where(by("$ownerId", 1));
+        let chosen = [key(2)];
+        let collections = ["!".to_owned(), DOCUMENT_HISTORY.into(), key(2)];
+        r.f.page(
+            owned.clone(),
+            None,
+            vec![
+                copy(10, 3, 1),
+                copy(11, 3, 8),
+                copy(12, 4, 1),
+                copy(13, 5, 1),
+                instance(14, 0),
+            ],
+        );
+        r.f.page(query(&c, "image"), None, vec![model(3, 1), model(4, 9)]);
+        let list = r
+            .chain
+            .standard_nfts(&key(1), "me", &collections, &chosen)
+            .await
+            .unwrap();
+        assert_eq!(
+            list.len(),
+            3,
+            "missing or malformed model links are skipped"
+        );
+        assert_eq!(list[0].origin, NftOrigin::Release);
+        assert!(list[0].chosen && list[0].art_verified);
+        assert_eq!((list[0].price, list[0].edition), (Some(5), (Some(10), 100)));
+        assert_eq!(list[0].owner_id, key(1));
+        assert_eq!(
+            r.chain.workshop_picture(&list[0].art).unwrap().0.as_ref(),
+            b"art"
+        );
+        for (nft, writer) in list[1..].iter().zip([8, 9]) {
+            assert_eq!(nft.origin, NftOrigin::Received { at: None });
+            assert_eq!(nft.issuer, key(writer));
+            assert!(!nft.chosen);
+        }
+        r.f.page(owned.clone(), None, vec![copy(10, 3, 1)]);
+        let again = r
+            .chain
+            .standard_nfts(&key(1), "me", &chosen, &[])
+            .await
+            .unwrap();
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].name, "Winter tram");
+        assert!(!again[0].chosen);
+        r.f.documents(owned.with_limit(100), Err("page proof".into()));
+        assert_eq!(
+            r.chain
+                .standard_nfts(&key(1), "me", &chosen, &[])
+                .await
+                .unwrap_err(),
+            "page proof"
+        );
+        assert_eq!(r.chain.proof_reads.load(Ordering::Relaxed), 3);
+        r.close(4).await;
+    }
 }

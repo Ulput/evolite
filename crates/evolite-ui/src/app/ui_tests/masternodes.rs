@@ -315,6 +315,31 @@ fn a_shared_only_list_does_not_point_to_an_absent_actions_menu() {
     let (_turn, kit) = at("masternode-share", "en", egui::vec2(1280.0, 900.0));
     assert_eq!(kit.state().screen, Screen::Masternodes);
     assert!(has_words(&kit, "Your share"));
+    assert!(has_words(&kit, "Shared masternode"));
+    assert!(has_words(&kit, "Your share: 250 of 1 000 DASH · 25 %"));
+    assert!(has_words(&kit, "Participants: 3"));
+    assert!(has_words(&kit, "Voting right: no voting key"));
+    assert!(has_words(&kit, "Reward address: yReward8"));
+    assert!(has_words(&kit, "Share refund address: yPq8"));
+    assert!(has_words(&kit, "Other participants"));
+    assert!(has_words(&kit, "yPeer1"));
+    assert!(has_words(&kit, "yPeer2"));
+    assert!(has_words(&kit, "Early period: until block "));
+    assert!(has_words(&kit, "Penalty for leaving now: 5.0000 DASH"));
+    for absent in [
+        "Collateral:",
+        "Payout address:",
+        "Last payment to this address",
+        "Prepare exit",
+        "v24",
+    ] {
+        assert!(!has_words(&kit, absent), "{absent}");
+    }
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Your share")
+            .next()
+            .is_none()
+    );
     assert!(
         kit.query_all_by(|n| n.role() == Role::Button && n.label().as_deref() == Some("Actions"))
             .next()
@@ -332,8 +357,318 @@ fn a_shared_only_list_does_not_point_to_an_absent_actions_menu() {
 }
 
 #[test]
+fn active_share_has_two_distinct_rewards_and_no_refund() {
+    let (_turn, kit) = at("masternode-share", "en", egui::vec2(1280., 900.));
+    let wallet = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .wallet
+        .as_ref()
+        .unwrap();
+    let node = &wallet.masternodes[0];
+    let share = node.share.as_ref().unwrap();
+    assert_eq!(node.status, evolite_api::MasternodeStatus::Active);
+    let [newer, older] = wallet.activity.as_slice() else {
+        panic!("expected exactly two rewards");
+    };
+    for line in [newer, older] {
+        assert!(matches!(
+            &line.kind,
+            evolite_api::ActivityKind::MasternodeReward { pro_tx: Some(id), matures_in: None }
+                if id == &node.pro_tx
+        ));
+        assert_eq!(line.address, share.reward_address);
+        assert_eq!(line.key, format!("core:{}", line.txid.as_deref().unwrap()));
+        assert!(line.amount > 0);
+    }
+    assert_ne!(newer.id, older.id);
+    assert_ne!(newer.key, older.key);
+    assert!(newer.block.unwrap() > older.block.unwrap());
+    assert!(newer.at > older.at);
+}
+
+#[test]
+fn shared_card_hides_the_percentage_and_penalty_and_expires_at_the_end_block() {
+    let (_turn, mut kit) = at("masternode-share", "en", egui::vec2(1280., 900.));
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(4);
+    assert!(has_words(&kit, "Your share: •••• DASH"));
+    assert!(has_words(&kit, "Penalty for leaving now: •••• DASH"));
+    assert!(!has_words(&kit, "25 %"));
+    assert!(!has_words(&kit, "5.0000 DASH"));
+    show_edited(
+        &mut kit,
+        3,
+        "the end block",
+        |app| {
+            let snap = app.snapshot.as_mut().unwrap();
+            let node = &mut snap.wallet.as_mut().unwrap().masternodes[0];
+            node.share.as_mut().unwrap().early_until = Some(snap.sync.headers_height);
+        },
+        |_| true,
+    );
+    assert!(!has_words(&kit, "Early period"));
+    assert!(!has_words(&kit, "Penalty for leaving now"));
+    assert!(has_words(&kit, "Other participants"));
+}
+
+#[test]
+fn dissolved_share_keeps_the_refund_and_the_node_identifier() {
+    let (_turn, kit) = at("masternode-share-dissolved", "en", egui::vec2(1280., 900.));
+    for present in [
+        "Dissolved",
+        "Your share:",
+        "Share refund address: yPq8",
+        "ProTxHash: ",
+        "Your refund is in",
+    ] {
+        assert!(has_words(&kit, present), "{present}");
+    }
+    for absent in [
+        "Reward address:",
+        "Participants:",
+        "Other participants",
+        "Early period",
+        "Penalty for leaving now",
+        "Collateral:",
+    ] {
+        assert!(!has_words(&kit, absent), "{absent}");
+    }
+}
+
+#[test]
+fn dissolved_node_only_promises_a_refund_for_its_full_hash_in_this_wallet() {
+    use evolite_api::ActivityKind;
+
+    let (_turn, mut kit) = at("masternode-share-dissolved", "en", egui::vec2(1280., 900.));
+    let wallet = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .wallet
+        .as_ref()
+        .unwrap();
+    let original = wallet.masternodes[0].clone();
+    let history = wallet.activity.clone();
+    let hash = &original.pro_tx;
+    let mut other = hash.clone();
+    other.replace_range(30..32, "ab");
+    assert_ne!(hash, &other);
+    assert_eq!(
+        crate::text::short_pro_tx(hash),
+        crate::text::short_pro_tx(&other)
+    );
+
+    let check = |kit: &Kit| {
+        assert!(has_words(kit, "Dissolved"));
+        assert!(has_words(kit, hash));
+        assert!(has_words(kit, "The shared masternode is dissolved"));
+        assert!(!has_words(kit, "Your refund is in"));
+    };
+    show_wallet_edited(
+        &mut kit,
+        3,
+        "own rewards, foreign refund",
+        |wallet| {
+            let share = wallet.masternodes[0].share.as_mut().unwrap();
+            share.refund_address = Some("yForeignRefund".into());
+            wallet
+                .activity
+                .retain(|line| matches!(&line.kind, ActivityKind::MasternodeReward { .. }));
+            assert!(
+                wallet
+                    .activity
+                    .iter()
+                    .any(|line| line.address == share.reward_address)
+            );
+        },
+        |_| true,
+    );
+    assert!(has_words(&kit, "Share refund address: yForeignRefund"));
+    check(&kit);
+
+    show_wallet_edited(
+        &mut kit,
+        3,
+        "another node's refund",
+        |wallet| {
+            wallet.masternodes[0].clone_from(&original);
+            wallet.activity.clone_from(&history);
+            let refund = wallet
+                .activity
+                .iter_mut()
+                .find_map(|line| match &mut line.kind {
+                    ActivityKind::ShareRefund { pro_tx } => Some(pro_tx),
+                    _ => None,
+                })
+                .expect("demo refund");
+            refund.clone_from(&other);
+        },
+        |_| true,
+    );
+    check(&kit);
+
+    show_wallet_edited(
+        &mut kit,
+        3,
+        "missing history",
+        |wallet| {
+            wallet.activity.clear();
+        },
+        |_| true,
+    );
+    check(&kit);
+
+    show_wallet_edited(
+        &mut kit,
+        3,
+        "voting key only",
+        |wallet| {
+            let node = &mut wallet.masternodes[0];
+            node.voting_only = true;
+            node.share = None;
+            wallet.activity.clear();
+        },
+        |_| true,
+    );
+    assert!(has_words(&kit, "Found by a voting key"));
+    check(&kit);
+}
+
+#[test]
+fn compact_shared_rows_put_dissolved_first_and_hide_the_percentage() {
+    let (_turn, mut kit) = at("masternode-share", "en", egui::vec2(1024., 768.));
+    let edit = |app: &mut App| {
+        let nodes = &mut app
+            .snapshot
+            .as_mut()
+            .unwrap()
+            .wallet
+            .as_mut()
+            .unwrap()
+            .masternodes;
+        if nodes.len() == 1 {
+            for n in 8..=10 {
+                let mut node = nodes[0].clone();
+                node.service = Some(format!("203.0.113.{n}:19999"));
+                node.pro_tx = format!("{n:02x}").repeat(32);
+                if n == 10 {
+                    node.status = evolite_api::MasternodeStatus::Dissolved;
+                }
+                nodes.push(node);
+            }
+        }
+    };
+    show_edited(&mut kit, 4, "compact shares", edit, |_| true);
+    assert!(has_words(&kit, "shared: 4"));
+    let row = |n, status: &str| format!("203.0.113.{n}:19999, Shared, {status}, your share 25 %");
+    let first = kit
+        .get_by_role_and_label(Role::Button, &row(10, "Dissolved"))
+        .rect();
+    let active = kit
+        .get_by_role_and_label(Role::Button, &row(7, "Working"))
+        .rect();
+    assert!(first.bottom() <= active.top());
+    kit.state_mut().settings.flip_hide_amounts();
+    show_edited(&mut kit, 4, "hidden shares", edit, |_| true);
+    assert!(has_words(&kit, "203.0.113.10:19999, Shared, Dissolved"));
+    assert!(!has_words(&kit, "25 %"));
+    crate::screens::masternodes::open_node(&kit.ctx, &"09".repeat(32));
+    show_edited(&mut kit, 4, "the requested share", edit, |_| true);
+    assert_eq!(count(&kit, "ProTxHash: "), 1);
+    assert!(has_words(&kit, &"09".repeat(32)));
+    assert!(has_words(&kit, "Your share: •••• DASH"));
+}
+
+#[test]
+fn shared_card_scrolls_to_the_hash_in_russian_and_arabic_at_800_by_440() {
+    for lang in ["ru", "ar"] {
+        for theme in ["dark", "light"] {
+            let (_turn, mut kit) = demo_app_with_args(
+                "masternode-share",
+                lang,
+                &["--network", "testnet", "--theme", theme],
+            );
+            kit.set_size(egui::vec2(800., 440.));
+            let hash = "07".repeat(32);
+            wait_for(&mut kit, "the shared node", |kit| has_words(kit, &hash));
+            kit.run_steps(5);
+            let rect = |kit: &Kit| {
+                kit.query_all_by(|n| node_says(n).is_some_and(|s| s.contains(&hash)))
+                    .next()
+                    .unwrap()
+                    .rect()
+            };
+            assert!(rect(&kit).bottom() > 440.);
+            for id in ["yPeer1", "yPeer2", "yPq8", "yReward8"] {
+                let row = kit
+                    .query_all_by(|n| node_says(n).is_some_and(|s| s.contains(id)))
+                    .next()
+                    .unwrap()
+                    .rect();
+                assert!(
+                    row.left() >= 0. && row.right() <= 800.,
+                    "{lang} {theme} {row:?}"
+                );
+            }
+            kit.hover_at(egui::pos2(430., 300.));
+            kit.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0., -1000.),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+            });
+            kit.run_steps(30);
+            assert!(rect(&kit).bottom() <= 440., "{lang} {theme}");
+        }
+    }
+}
+
+#[test]
+fn share_history_opens_the_refunded_node_and_masks_both_amounts() {
+    // Keep the literal preset visible to the UI test map's coverage check.
+    let (_turn, mut kit) = demo_app("masternode-share-history", "en");
+    kit.set_size(egui::vec2(1280., 960.));
+    let short = crate::text::short_pro_tx(&"07".repeat(32));
+    let title = format!("Share refund {short}");
+    wait_for(&mut kit, "share refund in History", |kit| {
+        has_words(kit, &title)
+    });
+    kit.run_steps(4);
+    assert_eq!(kit.state().screen, Screen::Activity);
+    assert!(has_words(&kit, &title));
+    assert!(has_words(&kit, &format!("Masternode reward {short}")));
+    assert!(has_words(&kit, "250.0000 DASH"));
+    assert!(has_words(&kit, "0.4431 DASH"));
+    assert!(has_words(&kit, "0.4275 DASH"));
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(4);
+    assert!(!has_words(&kit, "250.0000 DASH"));
+    assert!(!has_words(&kit, "0.4431 DASH"));
+    assert!(!has_words(&kit, "0.4275 DASH"));
+    kit.query_all_by(|n| n.role() == Role::Button && n.label().is_some_and(|s| s.contains(&title)))
+        .next()
+        .expect("refund row")
+        .click();
+    kit.run_steps(5);
+    assert!(has_words(&kit, "The shared masternode is dissolved"));
+    assert!(has_words(&kit, "yPq8RkT2"));
+    assert!(has_words(&kit, "In the CSV: Transfer-in"));
+    assert!(!has_words(&kit, "250.0000 DASH"));
+    kit.get_by_role_and_label(Role::Button, "Open").click();
+    kit.run_steps(5);
+    assert_eq!(kit.state().screen, Screen::Masternodes);
+    assert!(has_words(&kit, "Dissolved"));
+    assert!(has_words(&kit, &"07".repeat(32)));
+    assert!(has_words(&kit, "Your refund is in"));
+}
+
+#[test]
 fn shared_exit_reviews_the_refund_before_asking_for_a_password() {
-    let (_turn, mut kit) = at("masternode-share", "en", egui::vec2(1280.0, 900.0));
+    let (_turn, mut kit) = at("masternode-share-exit", "en", egui::vec2(1280.0, 900.0));
     kit.get_by_role_and_label(Role::Button, "Your share")
         .click();
     kit.run_steps(3);

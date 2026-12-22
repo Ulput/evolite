@@ -573,6 +573,15 @@ mod tests {
     }
 
     #[cfg(feature = "dev-tools")]
+    fn preset_failure(
+        name: &'static str,
+        snapshot: &evolite_api::Snapshot,
+    ) -> Option<(&'static str, Vec<evolite_api::snapshot::Problem>)> {
+        let problems = evolite_api::snapshot::problems(snapshot);
+        (!problems.is_empty()).then_some((name, problems))
+    }
+
+    #[cfg(feature = "dev-tools")]
     #[test]
     fn each_preset_produces_a_valid_snapshot() {
         let mut seen = std::collections::HashSet::new();
@@ -580,12 +589,35 @@ mod tests {
         for preset in crate::presets::PRESETS {
             assert!(seen.insert(preset.name), "duplicate preset {}", preset.name);
             let snapshot = preset.data.unwrap_or_default().snapshot(1_790_000_000);
-            let problems = evolite_api::snapshot::problems(&snapshot);
-            if !problems.is_empty() {
-                failures.push((preset.name, problems));
+            if let Some(failure) = preset_failure(preset.name, &snapshot) {
+                failures.push(failure);
             }
         }
         assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn preset_sweep_reports_an_unlisted_identity_by_preset_name() {
+        use evolite_api::snapshot::Problem;
+        let preset = crate::presets::named("activity-withdrawal").unwrap();
+        let mut snapshot = preset.data.unwrap().snapshot(1_790_000_000);
+        assert_eq!(preset_failure(preset.name, &snapshot), None);
+        // Keep both credit balances intact so no other invariant can catch the error.
+        let wallet = snapshot.wallet.as_mut().unwrap();
+        let selected = &wallet.identity.as_ref().unwrap().id;
+        let index = wallet
+            .identities
+            .iter()
+            .position(|row| row.id == *selected)
+            .unwrap();
+        let id = std::mem::replace(&mut wallet.identities[index].id, "unrelated".into());
+        assert_eq!(
+            preset_failure(preset.name, &snapshot),
+            Some(("activity-withdrawal", vec![Problem::IdentityNotListed]))
+        );
+        snapshot.wallet.as_mut().unwrap().identities[index].id = id;
+        assert_eq!(preset_failure(preset.name, &snapshot), None);
     }
 
     #[cfg(feature = "dev-tools")]
@@ -619,6 +651,68 @@ mod tests {
 
     #[cfg(feature = "dev-tools")]
     #[test]
+    fn overview_with_many_coins_counts_both_identities() {
+        let scenario = launch("--screen overview-coins-many")
+            .dev
+            .scenario()
+            .unwrap();
+        let snapshot = scenario.snapshot(1_790_000_000);
+        assert!(evolite_api::snapshot::problems(&snapshot).is_empty());
+        let balances = snapshot.wallet.unwrap().balances;
+        assert_eq!(balances.credits, 120_000_000);
+        assert_eq!(balances.all_credits, 135_000_000);
+        assert_eq!(balances.total(), 14_375_354_420);
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn unknown_preset_opens_welcome_without_a_scenario() {
+        let demo = launch("--screen no-such-preset");
+        let real = launch("--data-dir test-copy --open no-such-preset");
+        assert!(matches!(demo.core, CoreChoice::Mock));
+        assert!(matches!(real.core, CoreChoice::Real(_)));
+        for view in [demo, real] {
+            assert_eq!(view.screen, Screen::Welcome);
+            assert!(view.dev.open.is_none());
+            assert!(view.dev.scenario().is_none());
+            assert!(view.dev.onboarding.is_none());
+            assert!(view.dev.example_link.is_none());
+        }
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn every_open_preset_keeps_the_selected_wallet_even_with_demo() {
+        for preset in crate::presets::PRESETS {
+            let name = preset.name;
+            let demo = launch(&format!("--screen {name}"));
+            assert_eq!(
+                demo.dev.scenario().is_some(),
+                preset.data.is_some(),
+                "{name}"
+            );
+            for args in [
+                format!("--open {name}"),
+                format!("--demo --open {name}"),
+                format!("--open {name} --demo"),
+            ] {
+                let view = launch(&format!("--data-dir test-copy {args}"));
+                assert!(
+                    matches!(&view.core, CoreChoice::Real(dir) if dir == std::path::Path::new("test-copy")),
+                    "{args}"
+                );
+                assert_eq!(view.screen, preset.screen, "{args}");
+                assert_eq!(view.dev.open, Some(preset.open), "{args}");
+                assert!(
+                    view.dev.real_shot && view.dev.scenario().is_none(),
+                    "{args}"
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
     fn published_rows_list_every_named_view_once() {
         let table = crate::presets::markdown();
         let rows: Vec<_> = table.lines().skip(4).collect();
@@ -626,17 +720,35 @@ mod tests {
         for (row, preset) in rows.iter().zip(crate::presets::PRESETS) {
             assert!(row.starts_with(&format!("| `{}` |", preset.name)));
             assert!(row.contains(preset.about));
+            assert_eq!(
+                *row,
+                format!(
+                    "| `{}` | `{:?}` | {} |",
+                    preset.name, preset.screen, preset.about
+                )
+            );
         }
+    }
+
+    #[cfg(feature = "dev-tools")]
+    fn mutates_startup_snapshot(source: &str) -> bool {
+        let code: String = source.chars().filter(|c| !c.is_whitespace()).collect();
+        code.contains("self.snapshot.as_mut()")
     }
 
     #[cfg(feature = "dev-tools")]
     #[test]
     fn startup_views_only_read_snapshots() {
-        let code: String = include_str!("app/dev.rs")
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        assert!(!code.contains("self.snapshot.as_mut()"));
+        assert!(!mutates_startup_snapshot(include_str!("app/dev.rs")));
+        assert!(!mutates_startup_snapshot(
+            "let view = self.snapshot.as_ref();"
+        ));
+        assert!(mutates_startup_snapshot(
+            "let edit = self.snapshot.as_mut();"
+        ));
+        assert!(mutates_startup_snapshot(
+            "self\n    .snapshot\n    .as_mut()"
+        ));
     }
 
     fn launch(args: &str) -> Launch {

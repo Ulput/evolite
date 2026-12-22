@@ -162,7 +162,7 @@ fn spend(op: &Spend) -> &'static str {
         Spend::TopUpIdentity { .. } => "top_up_identity",
         Spend::ResumeTopUp => "resume_top_up",
         Spend::FundAddress { .. } => "fund_address",
-        Spend::ResumeFundAddress => "resume_fund_address",
+        Spend::ResumeFundAddress { .. } => "resume_fund_address",
         Spend::CreateIdentity { .. } => "create_identity",
         Spend::CreateIdentityFromPool { .. } => "create_identity_from_pool",
         Spend::ShieldRefund => "shield_refund",
@@ -1052,6 +1052,7 @@ mod tests {
         let tax = command(&Command::SetTaxTransfer {
             key: "core:cd34QZ".into(),
             transfer: true,
+            default_transfer: false,
         });
         assert_eq!(
             tax,
