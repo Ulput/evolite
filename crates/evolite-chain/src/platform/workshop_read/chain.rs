@@ -21,9 +21,8 @@ use sha2::{Digest, Sha256};
 
 use super::profile::{self, Limit, Profile};
 use super::{
-    DOCUMENT_HISTORY, GiftDoc, GivenRead, MAX_PAGES, PAGE, SalesCursor, count_mine, gift_of,
-    instances_by_id, is_for_sale, mine_query, new_sales, pages, sale_of, sales_query, serial_of,
-    transfers_query,
+    DOCUMENT_HISTORY, GiftDoc, GivenRead, MAX_PAGES, PAGE, SalesCursor, gift_of, instances_by_id,
+    is_for_sale, mine_query, new_sales, sale_of, sales_query, serial_of, transfers_query,
 };
 use crate::chain::Chain;
 
@@ -143,13 +142,174 @@ pub(super) fn issuer_of(owner: Identifier, writers: [Option<Identifier>; 2]) -> 
     (other.map(b58).unwrap_or_default(), false)
 }
 
+#[cfg(any(test, feature = "test-support"))]
+use super::fixture::{Step, WorkshopFixture};
+
+/// Select the transport before obtaining an SDK. An installed fixture has no
+/// live client to fall back to, including for optional lookups.
+#[derive(Clone)]
+enum ReadSdk {
+    Live(Arc<dash_sdk::Sdk>),
+    #[cfg(any(test, feature = "test-support"))]
+    Fixture(Arc<WorkshopFixture>),
+}
+
+impl ReadSdk {
+    async fn documents(
+        &self,
+        query: DocumentQuery,
+    ) -> Result<dash_sdk::query_types::Documents, String> {
+        match self {
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Fixture(f) => f.fetch_documents(query),
+            Self::Live(sdk) => Document::fetch_many(sdk, query)
+                .await
+                .map_err(|e| format!("{e:?}")),
+        }
+    }
+
+    async fn nonce(&self, owner: Identifier) -> Result<u64, String> {
+        match self {
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Fixture(f) => f.take("identity nonce", |s| match s {
+                Step::Nonce(id, result) if id == owner => Some(result),
+                _ => None,
+            }),
+            Self::Live(sdk) => sdk
+                .get_identity_nonce(owner, false, None)
+                .await
+                .map_err(|e| format!("{e:?}")),
+        }
+    }
+
+    async fn contracts(&self, ids: Vec<Identifier>) -> Result<Vec<Arc<DataContract>>, String> {
+        match self {
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Fixture(f) => f.contract_bodies(&ids),
+            Self::Live(sdk) => {
+                let found: dash_sdk::query_types::DataContracts =
+                    DataContract::fetch_many(sdk, ids)
+                        .await
+                        .map_err(|e| format!("{e:?}"))?;
+                Ok(found.into_values().flatten().map(Arc::new).collect())
+            }
+        }
+    }
+
+    async fn count_mine(
+        &self,
+        contract: Arc<DataContract>,
+        profile: &Profile,
+        model: Identifier,
+        owner: Identifier,
+    ) -> Result<u64, String> {
+        match self {
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Fixture(f) => {
+                super::count_with(contract, profile, model, owner, |query| {
+                    let answer = f.take("count", |s| match s {
+                        Step::Count(q, result) if *q == query => Some(result),
+                        _ => None,
+                    });
+                    std::future::ready(
+                        answer.map(|count| count.map(drive_proof_verifier::DocumentCount)),
+                    )
+                })
+                .await
+            }
+            Self::Live(sdk) => super::count_mine(sdk, contract, profile, model, owner).await,
+        }
+    }
+}
+
+async fn pages(
+    sdk: &ReadSdk,
+    query: DocumentQuery,
+    after: Option<Identifier>,
+    want: usize,
+    max_pages: usize,
+    keep: impl FnMut(&Document) -> bool,
+) -> Result<super::Page, String> {
+    match sdk {
+        #[cfg(any(test, feature = "test-support"))]
+        ReadSdk::Fixture(f) => {
+            super::query_pages(query, after, want, max_pages, keep, |q| {
+                std::future::ready(
+                    f.fetch_documents(q)
+                        .map(|docs| docs.into_values().flatten().collect()),
+                )
+            })
+            .await
+        }
+        ReadSdk::Live(sdk) => super::pages(sdk, query, after, want, max_pages, keep).await,
+    }
+}
+
 impl Chain {
+    #[cfg(any(test, feature = "test-support"))]
+    fn workshop_fixture(&self) -> Option<Arc<WorkshopFixture>> {
+        self.workshop_fixture
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    async fn workshop_sdk(&self) -> Result<ReadSdk, String> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(f) = self.workshop_fixture() {
+            return Ok(ReadSdk::Fixture(f));
+        }
+        self.sdk().await.map(ReadSdk::Live)
+    }
+
+    async fn workshop_cached(
+        &self,
+        id: Identifier,
+        within: Duration,
+    ) -> Result<crate::contracts::Cached, String> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(f) = self.workshop_fixture() {
+            return f.cached(self, id, within).await;
+        }
+        self.fresh_cached(id, within).await
+    }
+
+    async fn workshop_name(&self, id: Identifier) -> Result<Option<String>, String> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(f) = self.workshop_fixture() {
+            self.ready()?;
+            return f.take("name", |s| match s {
+                Step::Name(expected, result) if expected == id => Some(result),
+                _ => None,
+            });
+        }
+        self.name_of(id).await
+    }
+
+    async fn workshop_serial(
+        &self,
+        contract: Identifier,
+        model: Identifier,
+    ) -> Result<Option<u32>, String> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(f) = self.workshop_fixture() {
+            self.ready()?;
+            return f.take("max serial", |s| match s {
+                Step::Serial(c, m, result) if (c, m) == (contract, model) => Some(result),
+                _ => None,
+            });
+        }
+        self.nft_max_serial(contract, model).await
+    }
+
     /// A collection's contract and profile, fresh within [`CONTRACT_WITHIN`].
     async fn collection_contract(
         &self,
         contract: &str,
     ) -> Result<(Arc<DataContract>, Profile), String> {
-        let kept = self.fresh_cached(id_of(contract)?, CONTRACT_WITHIN).await?;
+        let kept = self
+            .workshop_cached(id_of(contract)?, CONTRACT_WITHIN)
+            .await?;
         let profile = profile::profile(&kept.contract)
             .map_err(|why| format!("not an NFT collection: {why:?}"))?;
         Ok((kept.contract, profile))
@@ -161,7 +321,7 @@ impl Chain {
         contract: Arc<DataContract>,
         profile: &Profile,
     ) -> Result<Vec<Model>, String> {
-        let sdk = self.sdk().await?;
+        let sdk = self.workshop_sdk().await?;
         let query =
             DocumentQuery::new(contract.clone(), &profile.model).map_err(|e| format!("{e:?}"))?;
         let page = pages(&sdk, query, None, usize::MAX, MAX_PAGES, |_| true).await?;
@@ -185,24 +345,15 @@ impl Chain {
     /// kept in `contracts.db`; the Workshop's list then shows those of the NFT standard. How
     /// many of the standard were new, and the nonce read to ([`super::scan_own`]).
     pub async fn find_own_contracts(&self, owner: &str, from: u64) -> Result<(usize, u64), String> {
-        use dash_sdk::platform::FetchMany;
         self.ready()?;
-        let sdk = self.sdk().await?;
+        let sdk = self.workshop_sdk().await?;
         let owner = id_of(owner)?;
-        let nonce = sdk
-            .get_identity_nonce(owner, false, None)
-            .await
-            .map_err(|e| format!("{e:?}"))?;
+        let nonce = sdk.nonce(owner).await?;
         let cache = self.contracts().ok_or("the contracts cache is not open")?;
         super::scan_own(&cache, owner, from, nonce, |ids| {
             let sdk = sdk.clone();
             async move {
-                let found: dash_sdk::query_types::DataContracts =
-                    DataContract::fetch_many(&sdk, ids)
-                        .await
-                        .map_err(|e| format!("{e:?}"))?;
-                let found: Vec<Arc<DataContract>> =
-                    found.into_values().flatten().map(Arc::new).collect();
+                let found = sdk.contracts(ids).await?;
                 // Into the provider too: a document of one is checked without another read.
                 for contract in &found {
                     self.register(contract);
@@ -270,7 +421,7 @@ impl Chain {
         sold: Option<(u32, evolite_api::Duffs)>,
     ) -> Result<ModelCounts, String> {
         self.ready()?;
-        let sdk = self.sdk().await?;
+        let sdk = self.workshop_sdk().await?;
         let (c, profile) = self.collection_contract(contract).await?;
         let query = mine_query(c.clone(), &profile, id_of(model)?, id_of(owner)?)?;
         let page = pages(&sdk, query, None, usize::MAX, MAX_PAGES, |_| true).await?;
@@ -283,14 +434,17 @@ impl Chain {
                 complete,
             }
         } else {
-            Count::Proved(count_mine(&sdk, c, &profile, id_of(model)?, id_of(owner)?).await?)
+            Count::Proved(
+                sdk.count_mine(c, &profile, id_of(model)?, id_of(owner)?)
+                    .await?,
+            )
         };
         // In duffs, as the Collection's prices.
         let prices = super::prices_of(&page.docs);
         let for_sale: u64 = prices.iter().map(|(_, n)| *n as u64).sum();
         // Issued is the highest number the network holds; a failed read is «—».
         let issued = self
-            .nft_max_serial(id_of(contract)?, id_of(model)?)
+            .workshop_serial(id_of(contract)?, id_of(model)?)
             .await
             .ok()
             // default-ok: proved none issued is 0; a failed read stays none
@@ -323,7 +477,7 @@ impl Chain {
         after: Option<&str>,
     ) -> Result<Instances, String> {
         self.ready()?;
-        let sdk = self.sdk().await?;
+        let sdk = self.workshop_sdk().await?;
         let (c, profile) = self.collection_contract(contract).await?;
         let query = mine_query(c, &profile, id_of(model)?, id_of(owner)?)?;
         let after = after.map(id_of).transpose()?;
@@ -361,7 +515,7 @@ impl Chain {
         known: &BTreeMap<String, String>,
     ) -> Result<GivenRead, String> {
         self.ready()?;
-        let sdk = self.sdk().await?;
+        let sdk = self.workshop_sdk().await?;
         let (collection, profile) = self.collection_contract(contract).await?;
         if profile.limits.contains(&Limit::NoSender) {
             return Ok(GivenRead {
@@ -373,7 +527,7 @@ impl Chain {
             });
         }
         let history = self
-            .fresh_cached(id_of(DOCUMENT_HISTORY)?, CONTRACT_WITHIN)
+            .workshop_cached(id_of(DOCUMENT_HISTORY)?, CONTRACT_WITHIN)
             .await?
             .contract;
         let (owner_id, contract_id, model_id) = (id_of(owner)?, id_of(contract)?, id_of(model)?);
@@ -403,9 +557,7 @@ impl Chain {
         };
         for ids in unread.chunks(PAGE as usize) {
             let query = instances_by_id(collection.clone(), &profile, ids)?;
-            let found = Document::fetch_many(&sdk, query)
-                .await
-                .map_err(|e| format!("{e:?}"))?;
+            let found = sdk.documents(query).await?;
             let mut kept = self
                 .instance_models
                 .lock()
@@ -434,7 +586,7 @@ impl Chain {
         let mine: Vec<&GiftDoc> = gifts.iter().filter(|g| of_model(g)).collect();
         let last = match mine.iter().max_by_key(|g| g.at_ms) {
             Some(g) => {
-                let to = match self.name_of(g.to).await.ok().flatten() {
+                let to = match self.workshop_name(g.to).await.ok().flatten() {
                     Some(name) => format!("@{name}"),
                     // The screen shortens an id.
                     None => b58(g.to),
@@ -458,9 +610,9 @@ impl Chain {
         cursor: &SalesCursor,
     ) -> Result<(Vec<Sale>, SalesCursor), String> {
         self.ready()?;
-        let sdk = self.sdk().await?;
+        let sdk = self.workshop_sdk().await?;
         let history = self
-            .fresh_cached(id_of(DOCUMENT_HISTORY)?, CONTRACT_WITHIN)
+            .workshop_cached(id_of(DOCUMENT_HISTORY)?, CONTRACT_WITHIN)
             .await?
             .contract;
         let seller = id_of(seller)?;
@@ -469,9 +621,9 @@ impl Chain {
         for _ in 0..MAX_PAGES {
             let since = (cursor.at_ms > 0).then_some(cursor.at_ms);
             let query = sales_query(history.clone(), seller, since)?;
-            let docs: Vec<_> = Document::fetch_many(&sdk, query)
-                .await
-                .map_err(|e| format!("{e:?}"))?
+            let docs: Vec<_> = sdk
+                .documents(query)
+                .await?
                 .into_values()
                 .flatten()
                 .filter_map(|d| sale_of(&d))
@@ -498,7 +650,7 @@ impl Chain {
         for s in found {
             let (model_id, model, serial) = self.sold_instance(&s.contract, &s.instance).await;
             let buyer_name = match id_of(&s.buyer) {
-                Ok(b) => self.name_of(b).await.ok().flatten(),
+                Ok(b) => self.workshop_name(b).await.ok().flatten(),
                 Err(_) => None,
             };
             out.push(Sale {
@@ -521,7 +673,7 @@ impl Chain {
     /// it and its verdict); `None` when it cannot be read now.
     async fn fits_profile(&self, contract: &str) -> Option<bool> {
         let kept = self
-            .fresh_cached(id_of(contract).ok()?, CONTRACT_WITHIN)
+            .workshop_cached(id_of(contract).ok()?, CONTRACT_WITHIN)
             .await
             .ok()?;
         Some(profile::profile(&kept.contract).is_ok())
@@ -531,19 +683,18 @@ impl Chain {
     /// proof; `None` when it cannot be read now (its series' line then names no model).
     pub async fn workshop_model_name(&self, contract: &str, model: &str) -> Option<String> {
         let read = async {
-            let sdk = self.sdk().await?;
+            let sdk = self.workshop_sdk().await?;
             let (c, profile) = self.collection_contract(contract).await?;
-            let doc = Document::fetch_many(
-                &sdk,
-                DocumentQuery::new(c, &profile.model)
-                    .map_err(|e| format!("{e:?}"))?
-                    .with_document_id(&id_of(model)?),
-            )
-            .await
-            .map_err(|e| format!("{e:?}"))?
-            .into_values()
-            .flatten()
-            .next();
+            let doc = sdk
+                .documents(
+                    DocumentQuery::new(c, &profile.model)
+                        .map_err(|e| format!("{e:?}"))?
+                        .with_document_id(&id_of(model)?),
+                )
+                .await?
+                .into_values()
+                .flatten()
+                .next();
             Ok::<_, String>(doc.map(|d| model_of(&d).name))
         };
         read.await.ok().flatten()
@@ -557,19 +708,18 @@ impl Chain {
         instance: &str,
     ) -> (Option<String>, Option<String>, Option<u32>) {
         let read = async {
-            let sdk = self.sdk().await?;
+            let sdk = self.workshop_sdk().await?;
             let (c, profile) = self.collection_contract(contract).await?;
-            let doc = Document::fetch_many(
-                &sdk,
-                DocumentQuery::new(c.clone(), &profile.instance)
-                    .map_err(|e| format!("{e:?}"))?
-                    .with_document_id(&id_of(instance)?),
-            )
-            .await
-            .map_err(|e| format!("{e:?}"))?
-            .into_values()
-            .flatten()
-            .next();
+            let doc = sdk
+                .documents(
+                    DocumentQuery::new(c.clone(), &profile.instance)
+                        .map_err(|e| format!("{e:?}"))?
+                        .with_document_id(&id_of(instance)?),
+                )
+                .await?
+                .into_values()
+                .flatten()
+                .next();
             let Some(doc) = doc else {
                 return Ok::<_, String>((None, None, None));
             };
@@ -579,21 +729,20 @@ impl Chain {
                 .get(&profile.model_field)
                 .and_then(|v| v.to_identifier().ok());
             let model = match model_id {
-                Some(m) => Document::fetch_many(
-                    &sdk,
-                    DocumentQuery::new(c, &profile.model)
-                        .map_err(|e| format!("{e:?}"))?
-                        .with_document_id(&m),
-                )
-                .await
-                .map_err(|e| format!("{e:?}"))?
-                .into_values()
-                .flatten()
-                .next()
-                .map(|d| {
-                    self.keep_workshop_picture(&d);
-                    model_of(&d).name
-                }),
+                Some(m) => sdk
+                    .documents(
+                        DocumentQuery::new(c, &profile.model)
+                            .map_err(|e| format!("{e:?}"))?
+                            .with_document_id(&m),
+                    )
+                    .await?
+                    .into_values()
+                    .flatten()
+                    .next()
+                    .map(|d| {
+                        self.keep_workshop_picture(&d);
+                        model_of(&d).name
+                    }),
                 None => None,
             };
             Ok((model_id.map(b58), model, serial))
@@ -622,9 +771,9 @@ impl Chain {
         use super::search::{Kind, query, received_of};
         self.ready()?;
         let _turn = self.nft_reads.acquire().await.map_err(|e| e.to_string())?;
-        let sdk = self.sdk().await?;
+        let sdk = self.workshop_sdk().await?;
         let history = self
-            .fresh_cached(id_of(DOCUMENT_HISTORY)?, CONTRACT_WITHIN)
+            .workshop_cached(id_of(DOCUMENT_HISTORY)?, CONTRACT_WITHIN)
             .await?
             .contract;
         let identity = id_of(identity)?;
@@ -664,7 +813,7 @@ impl Chain {
         for g in gifts {
             let (_, model, serial) = self.sold_instance(&g.contract, &g.instance).await;
             let name = match id_of(&g.from) {
-                Ok(f) => self.name_of(f).await.ok().flatten(),
+                Ok(f) => self.workshop_name(f).await.ok().flatten(),
                 Err(_) => None,
             };
             out.push(evolite_api::workshop::ReceivedNft {
@@ -683,7 +832,7 @@ impl Chain {
     /// its body read with its proof (or kept fresh): the one test, [`profile::profile`].
     pub async fn is_standard_collection(&self, id: &str) -> Result<bool, String> {
         self.ready()?;
-        let kept = self.fresh_cached(id_of(id)?, CONTRACT_WITHIN).await?;
+        let kept = self.workshop_cached(id_of(id)?, CONTRACT_WITHIN).await?;
         Ok(profile::profile(&kept.contract).is_ok())
     }
 
@@ -704,12 +853,16 @@ impl Chain {
         self.ready()?;
         // No more than NFT_READS identities' lists read at once.
         let _turn = self.nft_reads.acquire().await.map_err(|e| e.to_string())?;
-        let sdk = self.sdk().await?;
+        let sdk = self.workshop_sdk().await?;
         let holder = id_of(owner)?;
         let mut out = Vec::new();
         for collection in collections {
             let Ok(id) = id_of(collection) else { continue };
-            let kept = self.fresh_for_nfts(id, CONTRACT_WITHIN, false).await?;
+            let kept = match &sdk {
+                #[cfg(any(test, feature = "test-support"))]
+                ReadSdk::Fixture(f) => f.cached(self, id, CONTRACT_WITHIN).await?,
+                ReadSdk::Live(_) => self.fresh_for_nfts(id, CONTRACT_WITHIN, false).await?,
+            };
             let Ok(profile) = profile::profile(&kept.contract) else {
                 continue;
             };

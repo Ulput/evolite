@@ -543,3 +543,530 @@ mod given_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod offline {
+    use super::*;
+    use dpp::data_contract::DataContract;
+    use dpp::document::{Document, DocumentV0};
+    use dpp::platform_value::Value;
+    use evolite_api::workshop::{Count, Given, Instance, Instances, OwnSearch};
+    use evolite_chain::workshop_read::{
+        self, DOCUMENT_HISTORY, WorkshopFixture,
+        fixture::{DocumentQuery, Step, seed},
+    };
+
+    fn id(n: u8) -> Identifier {
+        Identifier::from([n; 32])
+    }
+
+    fn key(n: u8) -> String {
+        id(n).to_string(Encoding::Base58)
+    }
+
+    struct Reader {
+        core: Real,
+        rx: Receiver<Event>,
+        wake: Arc<tokio::sync::Notify>,
+        f: Arc<WorkshopFixture>,
+    }
+
+    impl Reader {
+        fn new(dir: &tempfile::TempDir) -> Self {
+            let (out, rx) = std::sync::mpsc::channel();
+            let wake = Arc::new(tokio::sync::Notify::new());
+            let sent = wake.clone();
+            let mut core = Real::new(
+                dir.path().to_owned(),
+                "0000beef".into(),
+                out,
+                Arc::new(move || sent.notify_one()),
+            );
+            core.tokens = crate::real::ops::tokens::TokenState::with(
+                true,
+                &core.paths.tokens,
+                &core.paths.root,
+            );
+            let f = Arc::new(WorkshopFixture::default());
+            core.chain.set_workshop_fixture_for_test(Some(f.clone()));
+            Self { core, rx, wake, f }
+        }
+
+        fn show(&self) {
+            assert!(!self.core.tokens.search.due());
+            let tokens = self.core.shown_tokens(Some(&key(1)), vec![]);
+            assert_eq!(
+                tokens.search.state,
+                evolite_api::tokens::SearchState::NotYet
+            );
+            assert!(tokens.rows.is_empty());
+            assert!(!self.core.paths.tokens.exists());
+            assert_eq!(self.core.chain.proof_reads.load(Ordering::Relaxed), 0);
+        }
+
+        async fn open(dir: &tempfile::TempDir) -> Self {
+            let r = Self::new(dir);
+            r.core
+                .chain
+                .open_store_only(&r.core.paths.chain)
+                .await
+                .unwrap();
+            r.show();
+            r.core.chain.set_status(|s| {
+                s.masternodes = Some(sync::Stage {
+                    height: 1,
+                    target: 1,
+                    done: true,
+                });
+            });
+            r
+        }
+
+        fn collection(&self, n: u8, history: bool) -> Arc<DataContract> {
+            seed(&self.core.chain, id(n), id(1), history).unwrap()
+        }
+
+        fn history(&self) -> Arc<DataContract> {
+            seed(
+                &self.core.chain,
+                Identifier::from_string(DOCUMENT_HISTORY, Encoding::Base58).unwrap(),
+                id(90),
+                true,
+            )
+            .unwrap()
+        }
+
+        async fn ask(&mut self, ask: WorkshopAsk) -> Result<WorkshopRead, CoreError> {
+            let (immediate, changed) = self.core.read_workshop(ask.clone());
+            assert!(immediate.is_none() && !changed);
+            let wait = if self.core.chain.platform_ready() {
+                10
+            } else {
+                610
+            };
+            tokio::time::timeout(Duration::from_secs(wait), self.wake.notified())
+                .await
+                .expect("Workshop answer");
+            let Event::Workshop {
+                ask: answered,
+                result,
+            } = self.rx.try_recv().unwrap()
+            else {
+                panic!("expected Workshop answer");
+            };
+            assert_eq!(answered, ask);
+            assert!(self.rx.try_recv().is_err(), "only one answer");
+            result
+        }
+
+        async fn close(self, calls: usize) {
+            self.f.assert_done(calls);
+            assert_eq!(self.core.chain.starts.load(Ordering::Relaxed), 0);
+            assert!(!self.core.paths.tokens.exists());
+            self.core.chain.set_workshop_fixture_for_test(None);
+            self.core.chain.close_store_for_test().await;
+        }
+    }
+
+    fn mine(c: &Arc<DataContract>) -> DocumentQuery {
+        workshop_read::mine_query(c.clone(), &workshop_read::profile(c).unwrap(), id(3), id(1))
+            .unwrap()
+    }
+
+    fn model() -> Document {
+        Document::V0(DocumentV0 {
+            id: id(3),
+            owner_id: id(1),
+            properties: [
+                ("name".into(), Value::Text("Swifts".into())),
+                ("supply".into(), Value::U32(50)),
+                ("image".into(), Value::Bytes(vec![1, 2, 3])),
+            ]
+            .into(),
+            ..Default::default()
+        })
+    }
+
+    fn copy(n: u8) -> Document {
+        Document::V0(DocumentV0 {
+            id: id(n),
+            owner_id: id(1),
+            properties: [
+                ("imageId".into(), Value::Identifier(id(3).to_buffer())),
+                ("serial".into(), Value::U32(u32::from(n))),
+                ("$price".into(), Value::U64(12_000)),
+            ]
+            .into(),
+            ..Default::default()
+        })
+    }
+
+    fn counts() -> WorkshopAsk {
+        WorkshopAsk::Counts {
+            contract: key(2),
+            model: key(3),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn workshop_path_missing_identity_is_immediate_and_unsynced_waits_without_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Reader::new(&dir);
+        let (Some(Event::Workshop { ask, result }), false) = r.core.read_workshop(counts()) else {
+            panic!("expected an immediate refusal");
+        };
+        assert_eq!(ask, counts());
+        assert_eq!(result, Err(CoreError::Failed("no identity".into())));
+        assert!(r.rx.try_recv().is_err());
+        r.show();
+        let before = tokio::time::Instant::now();
+        assert_eq!(r.ask(counts()).await, Err(CoreError::NotSynced));
+        assert!(before.elapsed() >= Duration::from_secs(600));
+        assert_eq!(r.core.chain.proof_reads.load(Ordering::Relaxed), 0);
+        r.f.assert_done(0);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_collections_retry_and_instances_keep_the_ask_and_page_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Reader::open(&dir).await;
+        {
+            let mut scan = r.core.own_scan.lock().unwrap();
+            assert!(scan.start(&key(1), wall_secs() as f64));
+            scan.finish(&key(1), false, wall_secs() as f64);
+        }
+        assert_eq!(r.core.own_search(), OwnSearch::Failed);
+        assert_eq!(
+            r.ask(WorkshopAsk::Collections).await,
+            Ok(WorkshopRead::Collections(vec![]))
+        );
+        assert!(
+            r.core
+                .own_scan
+                .lock()
+                .unwrap()
+                .start(&key(1), wall_secs() as f64),
+            "retry is due"
+        );
+        let c = r.collection(2, true);
+        r.f.page(
+            DocumentQuery::new(c.clone(), "image").unwrap(),
+            None,
+            vec![model()],
+        );
+        let WorkshopRead::Collections(list) = r.ask(WorkshopAsk::Collections).await.unwrap() else {
+            panic!("collections")
+        };
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].contract, key(2));
+        assert_eq!(list[0].description, "Prints");
+        assert_eq!(list[0].models.len(), 1);
+        assert_eq!(list[0].models[0].name, "Swifts");
+        assert_eq!(list[0].models[0].id, key(3));
+        let ask = WorkshopAsk::Instances {
+            contract: key(2),
+            model: key(3),
+            for_sale: true,
+            after: Some(key(4)),
+        };
+        let Document::V0(mut bad) = copy(5);
+        bad.properties
+            .insert("serial".into(), Value::Text("bad".into()));
+        let Document::V0(mut free) = copy(6);
+        free.properties.remove("$price");
+        r.f.page(
+            mine(&c),
+            Some(id(4)),
+            vec![Document::V0(bad), Document::V0(free), copy(7)],
+        );
+        let mut expected = Instances {
+            contract: key(2),
+            model: key(3),
+            for_sale: true,
+            next: None,
+            instances: vec![Instance {
+                id: key(7),
+                serial: 7,
+                price: Some(12),
+            }],
+        };
+        assert_eq!(
+            r.ask(ask.clone()).await,
+            Ok(WorkshopRead::Instances(expected.clone()))
+        );
+        r.f.page(mine(&c), Some(id(4)), vec![]);
+        expected.instances.clear();
+        assert_eq!(r.ask(ask).await, Ok(WorkshopRead::Instances(expected)));
+        assert!(r.core.journal.entries().is_empty());
+        r.close(3).await;
+    }
+
+    fn sale_doc() -> Document {
+        Document::V0(DocumentV0 {
+            id: id(10),
+            owner_id: id(8),
+            created_at: Some(12_345),
+            properties: [
+                (
+                    "dataContractId".into(),
+                    Value::Identifier(id(2).to_buffer()),
+                ),
+                ("documentId".into(), Value::Identifier(id(7).to_buffer())),
+                ("sellerId".into(), Value::Identifier(id(1).to_buffer())),
+                ("price".into(), Value::U64(17_000)),
+            ]
+            .into(),
+            ..Default::default()
+        })
+    }
+
+    fn sale_page(r: &Reader, c: &Arc<DataContract>, h: &Arc<DataContract>) {
+        r.f.documents(
+            workshop_read::sales_query(h.clone(), id(1), None).unwrap(),
+            Ok(vec![sale_doc()]),
+        );
+        r.f.documents(
+            DocumentQuery::new(c.clone(), "nft")
+                .unwrap()
+                .with_document_id(&id(7)),
+            Ok(vec![copy(7)]),
+        );
+        r.f.documents(
+            DocumentQuery::new(c.clone(), "image")
+                .unwrap()
+                .with_document_id(&id(3)),
+            Ok(vec![model()]),
+        );
+        r.f.expect(Step::Name(id(8), Ok(Some("lark".into()))));
+    }
+
+    fn sale_line(core: &Real) -> u64 {
+        let entries = core.journal.entries();
+        assert_eq!(entries.len(), 1);
+        let entry = &entries[0];
+        assert_eq!(entry.source, journal::Source::Network);
+        assert_eq!(entry.key, Some(format!("nftsold:{}", key(10))));
+        assert_eq!(entry.identity, Some(key(1)));
+        assert_eq!((entry.at, entry.spent), (12, -17));
+        assert_eq!(
+            journal::activity(entry).kind,
+            ActivityKind::NftSold {
+                model: Some("Swifts".into()),
+                serial: Some(7),
+                buyer: "@lark".into()
+            }
+        );
+        entry.line.unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_sales_commit_before_counts_and_replay_once_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Reader::open(&dir).await;
+        let (c, h) = (r.collection(2, true), r.history());
+        r.f.documents(
+            workshop_read::sales_query(h.clone(), id(1), None).unwrap(),
+            Err("invalid purchase proof".into()),
+        );
+        assert_eq!(
+            r.ask(WorkshopAsk::Sales).await,
+            Err(CoreError::Failed("invalid purchase proof".into()))
+        );
+        assert!(r.core.journal.entries().is_empty());
+        assert_eq!(r.core.workshop.cursor(&key(1)), SalesCursor::default());
+        assert_eq!(r.core.workshop.sold(&key(1), &key(2), &key(3)), None);
+        sale_page(&r, &c, &h);
+        let expected = WorkshopRead::Sales(vec![Sale {
+            purchase: key(10),
+            contract: key(2),
+            instance: key(7),
+            model_id: Some(key(3)),
+            model: Some("Swifts".into()),
+            serial: Some(7),
+            buyer: key(8),
+            buyer_name: Some("lark".into()),
+            price: 17,
+            at: 12,
+        }]);
+        assert_eq!(r.ask(WorkshopAsk::Sales).await.unwrap(), expected);
+        let line = sale_line(&r.core);
+        assert_eq!(
+            r.core.workshop.cursor(&key(1)),
+            SalesCursor {
+                at_ms: 12_345,
+                ids: [key(10)].into()
+            }
+        );
+        r.f.documents(
+            workshop_read::sales_query(h, id(1), Some(12_345)).unwrap(),
+            Ok(vec![sale_doc()]),
+        );
+        assert_eq!(
+            r.ask(WorkshopAsk::Sales).await,
+            Ok(WorkshopRead::Sales(vec![]))
+        );
+        r.f.page(mine(&c), None, vec![copy(7)]);
+        r.f.count(mine(&c), Ok(Some(1)));
+        r.f.expect(Step::Serial(id(2), id(3), Ok(Some(19))));
+        let WorkshopRead::Counts(n) = r.ask(counts()).await.unwrap() else {
+            panic!("counts")
+        };
+        assert_eq!((n.contract, n.model), (key(2), key(3)));
+        assert_eq!(n.mine, Some(Count::Proved(1)));
+        assert_eq!(n.prices, [(12, 1)]);
+        assert_eq!(
+            (n.sold, n.sold_for, n.issued),
+            (Some(1), Some(17), Some(19))
+        );
+        assert_eq!(r.core.workshop.sold(&key(8), &key(2), &key(3)), None);
+        r.close(9).await;
+
+        let mut reopened = Reader::open(&dir).await;
+        assert_eq!(sale_line(&reopened.core), line, "already on disk");
+        assert_eq!(
+            reopened.core.workshop.cursor(&key(1)),
+            SalesCursor::default()
+        );
+        sale_page(
+            &reopened,
+            &reopened.collection(2, true),
+            &reopened.history(),
+        );
+        assert_eq!(reopened.ask(WorkshopAsk::Sales).await.unwrap(), expected);
+        assert_eq!(sale_line(&reopened.core), line);
+        assert_eq!(
+            reopened.core.workshop.sold(&key(1), &key(2), &key(3)),
+            Some((1, 17))
+        );
+        reopened.close(4).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_failed_journal_write_keeps_the_sale_due_for_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Reader::open(&dir).await;
+        let (c, h) = (r.collection(2, true), r.history());
+        // Load the empty journal, then block the final rename on both Windows and Unix.
+        assert!(r.core.journal.entries().is_empty());
+        let path = r.core.paths.journal.clone();
+        std::fs::create_dir(&path).unwrap();
+        sale_page(&r, &c, &h);
+        assert!(matches!(
+            r.ask(WorkshopAsk::Sales).await,
+            Err(CoreError::Failed(_))
+        ));
+        assert_eq!(r.core.workshop.cursor(&key(1)), SalesCursor::default());
+        assert_eq!(r.core.workshop.sold(&key(1), &key(2), &key(3)), None);
+        let line = sale_line(&r.core);
+        std::fs::remove_dir(&path).unwrap();
+        sale_page(&r, &c, &h);
+        assert!(
+            matches!(r.ask(WorkshopAsk::Sales).await, Ok(WorkshopRead::Sales(s)) if s.len() == 1 && s[0].purchase == key(10))
+        );
+        assert_eq!(
+            r.core.workshop.sold(&key(1), &key(2), &key(3)),
+            Some((1, 17))
+        );
+        assert_eq!(sale_line(&r.core), line);
+        assert_eq!(
+            journal::Journal::new(path).entries(),
+            r.core.journal.entries()
+        );
+        r.close(8).await;
+    }
+
+    fn gift_series(core: &Real, contract: u8) {
+        let item = |n, state| nft_series::Item {
+            serial: u32::from(n),
+            doc: Some(key(n)),
+            state,
+            why: None,
+            sent_at: None,
+            no_since: None,
+        };
+        core.nft_series
+            .start(nft_series::Series {
+                id: 0,
+                identity: key(1),
+                contract: key(contract),
+                model: key(3),
+                kind: nft_series::Kind::Gift {
+                    to: "@local".into(),
+                },
+                items: vec![
+                    item(7, nft_series::State::Done),
+                    item(8, nft_series::State::Refused),
+                ],
+                created_at: 20,
+                spent: 0,
+                closed: false,
+                model_name: None,
+                cost_unknown: false,
+            })
+            .unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn workshop_path_given_uses_done_series_for_deleted_copies_and_no_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Reader::open(&dir).await;
+        let (c, h) = (r.collection(2, true), r.history());
+        let ask = |n| WorkshopAsk::Given {
+            contract: key(n),
+            model: key(3),
+        };
+        gift_series(&r.core, 2);
+        let gift = |n| {
+            Document::V0(DocumentV0 {
+                id: id(n + 10),
+                owner_id: id(1),
+                created_at: Some(30_000 + u64::from(n) * 1000),
+                properties: [
+                    (
+                        "dataContractId".into(),
+                        Value::Identifier(id(2).to_buffer()),
+                    ),
+                    ("documentId".into(), Value::Identifier(id(n).to_buffer())),
+                    ("documentTypeName".into(), Value::Text("nft".into())),
+                    ("toIdentityId".into(), Value::Identifier(id(9).to_buffer())),
+                ]
+                .into(),
+                ..Default::default()
+            })
+        };
+        r.f.page(
+            workshop_read::transfers_query(h, id(1)).unwrap(),
+            None,
+            vec![gift(7), gift(8)],
+        );
+        let profile = workshop_read::profile(&c).unwrap();
+        r.f.documents(
+            workshop_read::instances_by_id(c, &profile, &[id(7), id(8)]).unwrap(),
+            Ok(vec![]),
+        );
+        r.f.expect(Step::Name(id(9), Ok(Some("jay".into()))));
+        assert_eq!(
+            r.ask(ask(2)).await,
+            Ok(WorkshopRead::Given(Given {
+                contract: key(2),
+                model: key(3),
+                count: Count::Proved(1),
+                last: Some((37, "@jay".into())),
+                this_computer_only: false,
+            }))
+        );
+        r.collection(4, false);
+        gift_series(&r.core, 4);
+        assert_eq!(
+            r.ask(ask(4)).await,
+            Ok(WorkshopRead::Given(Given {
+                contract: key(4),
+                model: key(3),
+                count: Count::Proved(1),
+                last: Some((20, "@local".into())),
+                this_computer_only: true,
+            }))
+        );
+        r.close(3).await;
+    }
+}

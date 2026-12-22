@@ -236,6 +236,8 @@ pub struct Chain {
     pub(crate) mismatch_next_balance: AtomicBool,
     /// The network's contracts kept on this computer (C5), opened with the store.
     contracts: Mutex<Option<Arc<crate::platform::contracts::ContractCache>>>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) workshop_fixture: Mutex<Option<Arc<crate::workshop_read::WorkshopFixture>>>,
     /// W7 «Given»: which model a Workshop copy is of — read once, kept (it never changes).
     pub(crate) instance_models: Mutex<std::collections::HashMap<Identifier, Identifier>>,
     /// The Workshop's model pictures read this run, to draw ([`Self::workshop_picture`]).
@@ -345,6 +347,8 @@ impl Default for Chain {
             #[cfg(test)]
             mismatch_next_balance: AtomicBool::new(false),
             contracts: Mutex::new(None),
+            #[cfg(any(test, feature = "test-support"))]
+            workshop_fixture: Mutex::new(None),
             instance_models: Mutex::new(std::collections::HashMap::new()),
             workshop_pictures: Mutex::new(Vec::new()),
             nft_models: Default::default(),
@@ -1412,6 +1416,17 @@ impl Chain {
     #[cfg(any(test, feature = "test-support"))]
     pub fn mark_running_for_test(&self) -> Arc<AtomicBool> {
         self.mark_offline_running()
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_workshop_fixture_for_test(
+        &self,
+        fixture: Option<Arc<crate::workshop_read::WorkshopFixture>>,
+    ) {
+        *self
+            .workshop_fixture
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = fixture;
     }
 
     /// Makes [`Chain::registration_listed`] answer as the checked list would (tests only).
