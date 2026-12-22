@@ -763,6 +763,25 @@ pub(super) fn confirmed_registration<'a>(
     Ok((&record.transaction, block.height()))
 }
 
+/// SPV can still report Synced while the list catches up to a new header.
+/// The list authorizing an exit must cover the tip used to price its penalty.
+fn shared_exit_tip(sync: &crate::sync::SyncStatus) -> Result<u32, evolite_api::SharedError> {
+    use evolite_api::SharedError;
+    let tip = sync
+        .headers
+        .filter(|s| s.done)
+        .ok_or(SharedError::HeadersNotSynced)?
+        .height;
+    if sync.phase != crate::sync::Phase::Synced
+        || !sync
+            .masternodes
+            .is_some_and(|s| s.done && s.height == tip && s.height >= s.target)
+    {
+        return Err(SharedError::MasternodeListNotSynced);
+    }
+    Ok(tip)
+}
+
 impl Chain {
     /// Rebuild the proposed transaction from a registration seen in a block and from the
     /// current verified masternode list. An address paid by the node does not prove ownership.
@@ -783,16 +802,7 @@ impl Chain {
             .parse()
             .map_err(|_| SharedError::InvalidRegistrationId)?;
         let sync = self.status();
-        let tip = sync
-            .headers
-            .filter(|s| s.done)
-            .ok_or(SharedError::HeadersNotSynced)?
-            .height;
-        if sync.phase != crate::spv::sync::Phase::Synced
-            || !sync.masternodes.is_some_and(|s| s.done)
-        {
-            return Err(SharedError::MasternodeListNotSynced);
-        }
+        let tip = shared_exit_tip(&sync)?;
         let list = self
             .masternode_list_summaries()
             .await
@@ -863,14 +873,19 @@ impl Chain {
                 parent.child(index)
             }
         };
-        crate::shared_exit::Exit::build(
+        let exit = crate::shared_exit::Exit::build(
             registration,
             height,
             tip.checked_add(1).ok_or(SharedError::InvalidHeight)?,
             actor,
             fee,
             path,
-        )
+        )?;
+        // Reading the list and the wallet can yield. Do not review or sign across tips.
+        if shared_exit_tip(&self.status())? != tip {
+            return Err(SharedError::MasternodeListNotSynced);
+        }
+        Ok(exit)
     }
 
     pub async fn review_shared_exit(

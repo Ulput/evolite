@@ -2730,6 +2730,108 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn shared_exit_requires_a_current_list_even_when_the_approved_terms_still_match() {
+        let f = build_fixture("flow-exit-list", Case::Base).await;
+        let pro_tx = f.tx.txid().to_string();
+        let block = BlockInfo::new(2, BlockHash::from_byte_array([2; 32]), 1_700_000_000);
+        f.chain.set_stored_history(Arc::new(vec![record_for(
+            &f.tx,
+            TransactionContext::InChainLockedBlock(block),
+        )]));
+        let sync = |tip, height, target, done| {
+            f.chain.set_status(|s| {
+                s.headers = Some(crate::sync::Stage {
+                    height: tip,
+                    target: tip,
+                    done: true,
+                });
+                s.masternodes = Some(crate::sync::Stage {
+                    height,
+                    target,
+                    done,
+                });
+            });
+        };
+        let review = || f.chain.review_shared_exit(&f.wallet, &pro_tx, 1, 100_000);
+        let terms = f.payload.shared_collateral.as_ref().unwrap();
+        let node = crate::shared_dissolve::RegisteredShares {
+            collateral: OutPoint::new(f.tx.txid(), f.payload.collateral_outpoint.vout),
+            registered_height: 2,
+            early_period_blocks: terms.early_period_blocks,
+            early_penalty: terms.early_penalty as u64,
+            shares: &terms.shares,
+        };
+        let check_file = |file: evolite_api::SharedExitFile, spend_height| {
+            let tx: Transaction = deserialize(&file.0).unwrap();
+            assert_eq!(
+                crate::shared_dissolve::check_prodis(&tx, &node, spend_height, true),
+                Ok(())
+            );
+        };
+
+        sync(50, 50, 50, true);
+        let approved = review().await.unwrap();
+        assert_eq!(approved.early_until, Some(52));
+        assert_eq!(approved.penalty, 5 * COIN);
+        let retry = || f.chain.prepare_shared_exit(&f.wallet, &f.keys, &approved);
+        check_file(retry().await.unwrap(), 51);
+
+        // Same registration, owner and penalty. A restored list can report done
+        // even while its own target or the checked header tip is ahead.
+        for (height, target, done) in [
+            (49, 50, false),
+            (49, 50, true),
+            (50, 50, false),
+            (49, 49, true),
+            (50, 51, true),
+            (51, 51, true),
+        ] {
+            sync(50, height, target, done);
+            assert_eq!(
+                retry().await.unwrap_err(),
+                SharedError::MasternodeListNotSynced
+            );
+            assert_eq!(
+                review().await.unwrap_err(),
+                SharedError::MasternodeListNotSynced
+            );
+        }
+
+        // Catching up at the same tip still permits the approved local export.
+        sync(50, 50, 50, true);
+        check_file(retry().await.unwrap(), 51);
+
+        // Pause after the list read. Even a fully caught-up new tip invalidates
+        // the earlier snapshot used by the in-flight preparation.
+        let guard = f.wallet.wallet_manager().write().await;
+        let (result, ()) = tokio::join!(
+            biased;
+            retry(),
+            async {
+                sync(51, 51, 51, true);
+                drop(guard);
+            }
+        );
+        assert_eq!(result.unwrap_err(), SharedError::MasternodeListNotSynced);
+
+        // At the new tip a fresh preparation must still compare the approved penalty.
+        assert_eq!(
+            retry().await.unwrap_err(),
+            SharedError::DissolutionTermsChanged
+        );
+        let fresh = review().await.unwrap();
+        assert_eq!(fresh.penalty, 0);
+        check_file(
+            f.chain
+                .prepare_shared_exit(&f.wallet, &f.keys, &fresh)
+                .await
+                .unwrap(),
+            52,
+        );
+        f.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn standby_dissolution_pair_is_built_from_chainlocked_registration() {
         let fixture = build_fixture("flow-standby", Case::Base).await;
         let pro_tx = fixture.tx.txid().to_string();
