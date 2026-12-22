@@ -643,3 +643,49 @@ fn the_steps_stand_over_the_form_while_creating_and_hide() {
     );
     assert!(has_text(&kit, "What happens"));
 }
+
+/// The designer's presets of an interrupted operation: `identity-empty-unfinished` is Identity
+/// with no identity and a creation stopped after its Core lock; `shield-unfinished` is «Private
+/// pool» with a move from Core that Platform has not taken yet.
+#[test]
+fn the_presets_of_an_interrupted_creation_and_pool_move_show_them() {
+    let wallet = |kit: &Kit| kit.state().snapshot.as_ref().and_then(|s| s.wallet.clone());
+    let (turn, mut kit) = demo_app("identity-empty-unfinished", "en");
+    wait_for(&mut kit, "the creation stopped", |kit| {
+        wallet(kit).is_some_and(|w| w.unfinished_identity.is_some())
+    });
+    kit.run_steps(3);
+    let w = wallet(&kit).expect("a wallet");
+    assert_eq!(kit.state().screen, Screen::Identity);
+    assert!(
+        w.identity.is_none() && w.identities.is_empty(),
+        "no identity"
+    );
+    assert_eq!(w.identity_search, evolite_api::IdentitySearch::Done);
+    assert!(has_words(&kit, "Continue creating"));
+    let stopped = w.unfinished_identity.expect("the creation");
+    assert_eq!(stopped.locked, Some(31_000_000));
+    assert_eq!((stopped.identity, stopped.name), (None, None));
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = demo_app("create-identity-unfinished", "en");
+    wait_for(&mut kit, "the creation form", |kit| {
+        has_words(kit, "Making the identity stopped")
+    });
+    assert_eq!(kit.state().screen, Screen::CreateIdentity);
+    drop(kit);
+    drop(turn);
+
+    let (_turn, mut kit) = demo_app("shield-unfinished", "en");
+    wait_for(&mut kit, "the move stopped", |kit| {
+        wallet(kit).is_some_and(|w| w.pool.unfinished_shield.is_some())
+    });
+    kit.run_steps(3);
+    assert_eq!(kit.state().screen, Screen::Shielded);
+    assert!(has_words(&kit, "A stopped shielding"));
+    assert_eq!(
+        wallet(&kit).expect("a wallet").pool.unfinished_shield,
+        Some(30_000_000)
+    );
+}

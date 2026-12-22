@@ -1082,6 +1082,7 @@ impl App {
                 // the identity destination; `--open shield` is the empty dialog over the real core.
                 // `--screen shield-mixed` (UC-8): from fully mixed coins, 0.05 typed.
                 shielding: dev.opens(Open::ShieldCore)
+                    || dev.opens(Open::ShieldUnfinished)
                     || dev.opens(Open::Shield)
                     || dev.opens(Open::ShieldMixed),
                 from_mixed: dev.opens(Open::ShieldMixed),
@@ -1107,7 +1108,11 @@ impl App {
                     }
                     plan
                 },
-                from: if dev.opens(Open::ShieldCore) { 2 } else { 0 },
+                from: if dev.opens(Open::ShieldCore) || dev.opens(Open::ShieldUnfinished) {
+                    2
+                } else {
+                    0
+                },
                 // An example amount only in `--screen shield-core`: the dialog opens empty.
                 amount: if dev.opens(Open::ShieldCore) && !real_shot {
                     crate::format::input_text(50_000_000)

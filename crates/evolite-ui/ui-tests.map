@@ -176,7 +176,7 @@ test mono_addresses     *
 test name_suggest       Contacts Send Settings
 test name_waiting       CreateIdentity Identity Send
 test network_switch     Overview Settings Unlock Welcome
-test new_identity       CreateIdentity Identity Overview Settings
+test new_identity       CreateIdentity Identity Overview Settings Shielded
 test no_identity        Apps Collection Contacts CreateIdentity Identity Tokens Workshop
 test notes              Activity Send
 test onboarding         Onboarding Settings Unlock Welcome

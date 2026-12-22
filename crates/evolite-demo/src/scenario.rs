@@ -57,6 +57,7 @@ pub enum State {
     NoSignIn,
     SecondIdentity,
     InterruptedIdentity,
+    InterruptedShield,
     StaleRate,
     UncheckedMixedBalance,
     UnsignableCoins,
@@ -293,6 +294,11 @@ impl Scenario {
                 State::SecondIdentity => {
                     if let Some(id) = snapshot.wallet.as_mut().and_then(|w| w.identity.as_mut()) {
                         id.slot = 1;
+                    }
+                }
+                State::InterruptedShield => {
+                    if let Some(w) = snapshot.wallet.as_mut() {
+                        w.pool.unfinished_shield = Some(30_000_000);
                     }
                 }
                 State::InterruptedIdentity => {
