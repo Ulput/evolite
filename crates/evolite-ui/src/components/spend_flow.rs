@@ -294,8 +294,7 @@ impl<S> SpendFlow<S> {
         !matches!(result, Err(CoreError::Unclear | CoreError::UnclearWhich))
     }
 
-    /// The number of the request this flow waits for (tests answering it by hand).
-    #[cfg(test)]
+    /// The pending request number, used to match per-node outcomes to this flow.
     pub fn waiting_ask(&self) -> Option<u64> {
         match &self.stage {
             Stage::Waiting { ask, .. } => Some(*ask),
