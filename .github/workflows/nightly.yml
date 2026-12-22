@@ -95,7 +95,7 @@ jobs:
 
   regtest:
     needs: which
-    uses: ./.github/workflows/core-regtest.yml
+    uses: $/.github/workflows/core-regtest.yml
     with:
       target: ${{ needs.which.outputs.sha }}
       mode: nightly

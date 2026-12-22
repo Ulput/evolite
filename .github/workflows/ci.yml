@@ -41,7 +41,7 @@ env:
 jobs:
   regtest:
     if: github.event_name == 'pull_request'
-    uses: ./.github/workflows/core-regtest.yml
+    uses: $/.github/workflows/core-regtest.yml
     with:
       target: ${{ github.event.pull_request.head.sha }}
       mode: pr
