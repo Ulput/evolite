@@ -149,6 +149,7 @@ test fee_choice         Send Settings
 test fiat               Activity Overview Send
 test focus              Activity Onboarding Settings
 test fund_address       Activity Overview Send Settings
+test give_up            Activity Identity
 test history            Activity Contacts Identity Overview Receive Send Settings Shielded Unlock Welcome
 test identity_from_pool CreateIdentity Receive Shielded
 test identity_keys      Contacts Identity IdentityKeys Overview Settings

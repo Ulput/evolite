@@ -106,7 +106,37 @@ async fn locking_forgets_what_was_read_of_the_store() {
     assert!(core.history_read.is_none());
 }
 
-/// A name's preorder is charged only when the credits can also carry the domain. The
+/// «Close for good» without its second confirmation sends
+/// nothing — refused before anything else; with it, it goes on (here: no keys to sign). Mutant:
+/// the step's check gone → red.
+#[tokio::test]
+async fn closing_a_name_for_good_takes_its_second_confirmation() {
+    let core = opened("give-up-twice", "pw");
+    let give_up = |confirmed| {
+        core.give_up_name(
+            "alice".into(),
+            "F5teLR3Vq4JjzQA7jgdGjZQvJbKpMubbu5dsC4MJd1Eh".into(),
+            true,
+            confirmed,
+        )
+    };
+    assert_eq!(
+        give_up(false).await,
+        Err(super::super::ops::name_give_up::close_not_confirmed())
+    );
+    assert_ne!(
+        give_up(true).await,
+        Err(super::super::ops::name_give_up::close_not_confirmed())
+    );
+    // Freeing a name has no such step.
+    assert_ne!(
+        core.give_up_name("alice".into(), "x".into(), false, false)
+            .await,
+        Err(super::super::ops::name_give_up::close_not_confirmed())
+    );
+}
+
+/// a name's preorder is charged only when the credits can also carry the domain. The
 /// balance is in credits (1000 a duff), what a name needs in duffs.
 #[test]
 fn a_name_is_judged_by_the_credits_and_said_as_the_interface_expects() {

@@ -63,6 +63,8 @@ pub enum State {
     UnsignableCoins,
     PasswordEachSend,
     ManyCoins,
+    NoCredits,
+    GiveUpHistory,
 }
 
 /// Data states of the names voting screens.
@@ -334,6 +336,35 @@ impl Scenario {
                 State::ManyCoins => {
                     if let Some(wallet) = snapshot.wallet.as_mut() {
                         many_coins_balances(wallet, now);
+                    }
+                }
+                State::NoCredits => {
+                    if let Some(wallet) = snapshot.wallet.as_mut() {
+                        wallet.balances.credits = 0;
+                        wallet.balances.credits_checked = true;
+                    }
+                }
+                State::GiveUpHistory => {
+                    if let Some(wallet) = snapshot.wallet.as_mut()
+                        && !wallet.activity.iter().any(|a| {
+                            matches!(a.kind, evolite_api::ActivityKind::NameGivenUp { .. })
+                        })
+                    {
+                        let day = 86_400;
+                        wallet.activity.insert(
+                            0,
+                            crate::demo::name_given_up_line(
+                                "satoshi-workshop-notes",
+                                false,
+                                now - 2 * day,
+                            ),
+                        );
+                        wallet.activity.insert(
+                            1,
+                            crate::demo::name_given_up_line("old-name", true, now - 5 * day),
+                        );
+                        // History reads newest first: the earlier lines stay below today's.
+                        wallet.activity.sort_by_key(|a| std::cmp::Reverse(a.at));
                     }
                 }
             }
@@ -1015,6 +1046,9 @@ fn long_identities_state(snapshot: &mut Snapshot) {
         // under its own long name, not the demo's @satoshi.
         let chosen = w.identities[0].name.clone();
         if let Some(identity) = w.identity.as_mut() {
+            // The demo identity's other names (including @satoshi-workshop-notes) would
+            // still read as @satoshi beside the long name.
+            identity.names.retain(|n| n.primary);
             for name in identity.names.iter_mut().filter(|n| n.primary) {
                 name.label = chosen.clone().unwrap_or_default();
             }

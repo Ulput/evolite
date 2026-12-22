@@ -245,6 +245,12 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
             let price = fees.name_price(seen.first_name);
             of("add_name", price, covers(seen.credits, 0, price))
         }
+        // One document transition (a delete or a tombstone), roughly a document
+        // write; a delete gives some of the name's storage back (not measured, AC-T7).
+        Spend::GiveUpName { .. } => {
+            let price = fees.document_write;
+            of("give_up_name", price, covers(seen.credits, 0, price))
+        }
         // A link's document write; removing one costs the same write.
         Spend::CreateProposal { .. } => {
             let price = evolite_api::proposals::QUESTION_FUND + fees.document_write;
@@ -433,6 +439,7 @@ pub fn reason(error: &CoreError) -> &'static str {
         | CoreError::PaymentOnItsWay
         | CoreError::PrivateContact(_)
         | CoreError::CollateralResolving => "not_available",
+        CoreError::NetworkNotReady { .. } => "network",
         CoreError::WrongPassword => "wrong_password",
         CoreError::BadAddress
         | CoreError::BadAmount

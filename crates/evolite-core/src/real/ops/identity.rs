@@ -950,8 +950,7 @@ impl Real {
         let stale = self.balances_stale.clone();
         let names_stale = self.names_stale.clone();
         let names_path = self.name_requests.clone();
-        let out = self.out.clone();
-        let names_journal = self.journal.clone();
+        let (out, names_unclear) = (self.out.clone(), self.unclear.clone());
         let identity_links = self.identity_links.clone();
         let mainnet = crate::network::current() == evolite_api::Network::Mainnet;
         let works = self.works.clone();
@@ -1073,7 +1072,8 @@ impl Real {
                         super::name_contests::NamePoll {
                             requests: names_path.clone(),
                             out: out.clone(),
-                            journal: names_journal.clone(),
+                            journal: budgets.journal.clone(),
+                            unclear: names_unclear.clone(),
                             mainnet,
                             wake: names_stale.clone(),
                         },

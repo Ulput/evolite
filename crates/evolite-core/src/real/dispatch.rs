@@ -460,6 +460,23 @@ impl Real {
                     ask: None,
                 },
             },
+            // A name given up.
+            Spend::GiveUpName {
+                label,
+                document_id,
+                close,
+                close_confirmed,
+            } => match self
+                .give_up_name(label, document_id, close, close_confirmed)
+                .await
+            {
+                Ok(()) => return (None, true),
+                Err(e) => Event::Done {
+                    what: DoneWhat::Name,
+                    result: Err(e),
+                    ask: None,
+                },
+            },
             // The claim's link alone.
             Spend::SetNameLink { label, url } => match self.set_name_link(label, url).await {
                 Ok(()) => return (None, true),
@@ -612,6 +629,22 @@ impl Real {
             self.prices.finish(event);
         }
         (event, changed)
+    }
+
+    /// The answer to `Command::GiveUpChoices`: none when the choices are being read,
+    /// the refusal as the event when they cannot be asked for; no snapshot change either way.
+    fn give_up_choices_event(&self, ask: u64, label: String) -> (Option<Event>, bool) {
+        match self.give_up_choices(ask, label.clone()) {
+            Ok(()) => (None, false),
+            Err(e) => (
+                Some(Event::GiveUpChoices {
+                    ask,
+                    label,
+                    result: Err(e),
+                }),
+                true,
+            ),
+        }
     }
 
     /// Shared-masternode participation commands answer with an event; every other command is
@@ -1035,6 +1068,7 @@ impl Real {
                 return (None, false);
             }
             Command::CheckName { label: asked } => return self.check_name(asked).await,
+            Command::GiveUpChoices { ask, label } => return self.give_up_choices_event(ask, label),
             // «×» on Overview's notice, kept until the result; no answer.
             Command::CloseNameNotice { identity, label } => {
                 let _ = self

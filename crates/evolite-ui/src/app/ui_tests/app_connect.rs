@@ -12,7 +12,7 @@ fn open_request(kit: &mut Kit) {
         ask: None,
     });
     wait_for(kit, "the request dialog", |kit| {
-        kit.state().requests.open.is_some()
+        has_words(kit, &crate::i18n::t("Connect an app"))
     });
     kit.run_steps(3);
 }
@@ -24,12 +24,7 @@ fn open_request(kit: &mut Kit) {
 fn the_request_says_what_the_app_gets_and_waits_for_the_password() {
     let (_turn, mut kit) = demo_app("apps", "en");
     assert!(
-        !kit.state()
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.wallet.as_ref())
-            .unwrap()
-            .password_each_send,
+        !wallet_of(&kit).password_each_send,
         "the setting is off in the demo"
     );
     open_request(&mut kit);
@@ -66,10 +61,13 @@ fn connecting_puts_the_app_in_the_list() {
     type_password(&mut kit, "any");
     button(&kit, "Connect").click();
     wait_for(&mut kit, "the app connected", |kit| {
-        kit.state().requests.connected.is_some()
+        has_words(kit, "Yappr connected: limit 0.51")
     });
     kit.run_steps(3);
-    assert!(kit.state().requests.open.is_none(), "the dialog closed");
+    assert!(
+        crate::components::dialog_seen(&kit.ctx).is_none(),
+        "the dialog closed"
+    );
     assert!(has_words(&kit, "Yappr connected: limit 0.51"), "the banner");
     assert!(has_text(&kit, "Active"));
     assert!(has_words(&kit, "Spent"));
@@ -224,7 +222,12 @@ fn renewing_explains_the_new_sign_in() {
         .expect("«Paste a link»")
         .click();
     kit.run_steps(3);
-    assert!(kit.state().requests.pasting, "the paste dialog opens");
+    assert!(has_text(&kit, "Link from an app"));
+    assert_eq!(
+        on(&kit, "Open"),
+        Some(false),
+        "the empty paste dialog opens"
+    );
 }
 
 /// The spent lines on «Apps» as a screen reader hears them, without the duplicate text run.
@@ -281,13 +284,9 @@ fn hidden_amounts_mask_the_apps_limits_and_spending() {
 /// E1: a v1 link is refused in its own dialog, with its version and that nothing was spent.
 #[test]
 fn a_v1_link_is_refused_with_its_version() {
-    let (_turn, mut kit) = demo_app("apps", "en");
-    kit.state_mut().core.send(Command::OpenAppLink {
-        text: "dash-key:abc?n=t&v=1".into(),
-        ask: None,
-    });
+    let (_turn, mut kit) = demo_app("refused-v1", "en");
     wait_for(&mut kit, "the refusal", |kit| {
-        kit.state().requests.refused.is_some()
+        has_text(kit, "Cannot connect")
     });
     kit.run_steps(3);
     assert!(has_text(&kit, "Cannot connect"));
@@ -295,7 +294,7 @@ fn a_v1_link_is_refused_with_its_version() {
     assert!(has_words(&kit, "Nothing was spent."));
     button(&kit, "Got it").click();
     kit.run_steps(2);
-    assert!(kit.state().requests.refused.is_none());
+    assert!(!has_text(&kit, "Cannot connect") && on(&kit, "Got it").is_none());
 }
 
 /// The rect of the first node whose label or value starts with `words`.
@@ -373,17 +372,31 @@ fn a_state_chip_has_its_icon_before_its_words() {
 fn each_visit_of_apps_reads_the_budgets_again() {
     let (_turn, mut kit) = demo_app("apps", "en");
     wait_for(&mut kit, "the budgets asked on the first visit", |kit| {
-        !kit.state().requests.budgets_asked.is_empty()
+        answered_since(
+            &demo_log(kit),
+            0,
+            "read_app_budgets",
+            evolite_api::DoneWhat::AppBudgets,
+        )
     });
-    kit.state_mut().screen = crate::screens::Screen::Overview;
+    kit.get_by_role_and_label(Role::Button, "Overview").click();
     kit.run_steps(2);
     assert!(
         kit.state().requests.budgets_asked.is_empty(),
         "leaving «Apps» forgets what was asked"
     );
-    kit.state_mut().screen = crate::screens::Screen::Apps;
+    let second = demo_log(&kit).len();
+    kit.query_all_by_role_and_label(Role::Button, "Apps")
+        .next()
+        .expect("Apps in the rail")
+        .click();
     wait_for(&mut kit, "the budgets asked on the second visit", |kit| {
-        !kit.state().requests.budgets_asked.is_empty()
+        answered_since(
+            &demo_log(kit),
+            second,
+            "read_app_budgets",
+            evolite_api::DoneWhat::AppBudgets,
+        )
     });
 }
 
@@ -643,7 +656,7 @@ fn a_failed_identity_refresh_requires_a_fresh_request() {
 fn the_demos_renewal_selects_the_limit_before_and_tells_it() {
     let (_turn, mut kit) = demo_app("connect-renew", "en");
     wait_for(&mut kit, "the renewal", |kit| {
-        kit.state().requests.open.is_some()
+        has_words(kit, "Your limit before")
     });
     kit.run_steps(3);
     assert!(has_words(&kit, "Your limit before"), "the explanation");
@@ -681,7 +694,7 @@ fn the_demos_renewal_selects_the_limit_before_and_tells_it() {
 fn the_renewal_preset_keeps_its_old_limit_apart_from_the_request() {
     let (_turn, mut kit) = demo_app("connect-renew", "en");
     wait_for(&mut kit, "the renewal", |kit| {
-        kit.state().requests.open.is_some()
+        has_words(kit, "Your limit before")
     });
     kit.run_steps(3);
     let state = &kit.state().requests;

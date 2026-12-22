@@ -304,6 +304,7 @@ impl App {
         self.preset_top_up(dev);
         self.preset_fund_address(dev);
         self.preset_names(dev);
+        self.preset_give_up(dev);
         self.preset_create_identity_pool(dev);
         self.preset_contacts(dev);
         self.preset_pool(dev);
@@ -986,6 +987,76 @@ impl App {
                     result: Ok(()),
                 });
         }
+    }
+
+    /// `apply_presets`: «Give up the name» — the contested @satoshi (nothing chosen, closing
+    /// chosen, its own step, not enough credits) and the ordinary @satoshi-workshop-notes
+    /// (freeing chosen, reading the choices, a failed read, done, an unclear answer).
+    fn preset_give_up(&mut self, dev: &DevLaunch) {
+        use screens::identity::give_up::{GiveUpWindow, Step, Way};
+        let choices =
+            |can_free, next_primary: Option<&str>, last_name| evolite_api::GiveUpChoices {
+                document_id: "6voHRaoiPcfmMhbqCA9dixH98xcgPQ9UEcuaXjpVu3LD".into(),
+                can_free,
+                can_close: true,
+                next_primary: next_primary.map(str::to_owned),
+                last_name,
+                fee: None,
+            };
+        let contested = |way| Step::Choose {
+            choices: choices(false, Some("satoshi-workshop-notes"), false),
+            way,
+            understood: false,
+        };
+        let free = |way| Step::Choose {
+            choices: choices(true, None, false),
+            way,
+            understood: false,
+        };
+        let (label, step) = if dev.opens(Open::GiveUp) {
+            ("satoshi", contested(None))
+        } else if dev.opens(Open::GiveUpClose) {
+            ("satoshi", contested(Some(Way::Close)))
+        } else if dev.opens(Open::GiveUpConfirm) {
+            (
+                "satoshi",
+                Step::ConfirmClose(choices(false, Some("satoshi-workshop-notes"), false)),
+            )
+        } else if dev.opens(Open::GiveUpFree) {
+            ("satoshi-workshop-notes", free(Some(Way::Free)))
+        } else if dev.opens(Open::GiveUpReading) {
+            ("satoshi-workshop-notes", Step::Reading)
+        } else if dev.opens(Open::GiveUpReadFailed) {
+            (
+                "satoshi-workshop-notes",
+                Step::ReadFailed(evolite_api::CoreError::Failed(
+                    "the node did not answer in time".into(),
+                )),
+            )
+        } else if dev.opens(Open::GiveUpTopUp) {
+            ("satoshi-workshop-notes", free(Some(Way::Free)))
+        } else if dev.opens(Open::GiveUpDone) {
+            ("satoshi-workshop-notes", free(Some(Way::Free)))
+        } else if dev.opens(Open::GiveUpUnclear) {
+            ("satoshi-workshop-notes", free(Some(Way::Free)))
+        } else {
+            return;
+        };
+        let mut win = GiveUpWindow::at(label, step);
+        if dev.opens(Open::GiveUpDone) {
+            win.flow
+                .set_stage(crate::components::spend_flow::Stage::Answered {
+                    signed: (),
+                    result: Ok(()),
+                });
+        } else if dev.opens(Open::GiveUpUnclear) {
+            win.flow
+                .set_stage(crate::components::spend_flow::Stage::Answered {
+                    signed: (),
+                    result: Err(evolite_api::CoreError::Unclear),
+                });
+        }
+        self.identity.give_up = Some(win);
     }
 
     /// `apply_presets`: «Add a name», a contested name, its review and the request sent.

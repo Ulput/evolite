@@ -887,23 +887,14 @@ fn key_table(
         }
         // «⋯»: what can be done with this key (the designer's menu), where anything can.
         if !menu_items(key).is_empty() {
-            let dots = Rect::from_center_size(pos2(row.right() - 16.0, cy), vec2(32.0, 32.0));
-            let more = ui.interact(dots, ui.id().with(("key-more", key.id)), Sense::click());
-            crate::components::named(
-                &more,
-                egui::WidgetType::Button,
-                true,
+            let (more, dots) = crate::components::dots(
+                ui,
+                &p,
+                pos2(row.right() - 16.0, cy),
+                ui.id().with(("key-more", key.id)),
                 &format!(tr!("Key {} — actions"), key.id),
             );
-            if more.hovered() {
-                ui.painter()
-                    .rect_filled(dots, CornerRadius::same(8), p.raised);
-            }
-            for dx in [-6.0, 0.0, 6.0] {
-                ui.painter()
-                    .circle_filled(pos2(dots.center().x + dx, cy), 1.8, p.text);
-            }
-            if more.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            if more {
                 clicked = Some((key.id, dots));
             }
         }
@@ -979,9 +970,9 @@ pub(crate) fn menu_items(key: &IdentityKey) -> Vec<MenuItem> {
     items
 }
 
-/// A row's «⋯» menu under `anchor` with `items`: Some(Some(item)) when one is chosen,
-/// Some(None) when it closes otherwise (a click elsewhere, Esc — taken, so K1 stays), None
-/// while it is open.
+/// A row's «⋯» menu under `anchor` with `items` ([`crate::components::menu`]): Some(Some(item))
+/// when one is chosen, Some(None) when it closes otherwise (a click elsewhere, Esc — taken, so K1
+/// stays), None while it is open.
 fn row_menu(
     ui: &mut Ui,
     a: &mut Assets,
@@ -989,59 +980,19 @@ fn row_menu(
     items: &[MenuItem],
 ) -> Option<Option<MenuItem>> {
     let p = a.p;
-    let mut chosen = None;
-    let area = egui::Area::new(egui::Id::new("key-more-menu"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(pos2(anchor.right() - 250.0, anchor.bottom() + 6.0))
-        .show(ui.ctx(), |ui| {
-            egui::Frame::new()
-                .fill(p.surface)
-                .stroke(egui::Stroke::new(1.0, p.line))
-                .corner_radius(CornerRadius::same(12))
-                .inner_margin(Margin::same(6))
-                .show(ui, |ui| {
-                    ui.set_width(238.0);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for item in items {
-                        let MenuWords { icon, label, color } = item.words(&p);
-                        let (row, resp) = ui.allocate_exact_size(vec2(238.0, 34.0), Sense::click());
-                        crate::components::named(&resp, egui::WidgetType::Button, true, label);
-                        if resp.hovered() {
-                            ui.painter()
-                                .rect_filled(row, CornerRadius::same(8), p.raised);
-                        }
-                        a.icons.icon(icon, color, &p, 16.0).paint_at(
-                            ui,
-                            Rect::from_min_size(
-                                pos2(row.left() + 12.0, row.center().y - 8.0),
-                                vec2(16.0, 16.0),
-                            ),
-                        );
-                        crate::components::paint_text(
-                            ui,
-                            pos2(row.left() + 36.0, row.center().y),
-                            Align2::LEFT_CENTER,
-                            label,
-                            style(UI.weight(Weight::Medium)),
-                            color,
-                        );
-                        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                            chosen = Some(*item);
-                        }
-                    }
-                });
-        });
-    if chosen.is_some() {
-        return Some(chosen);
-    }
-    let outside = ui.input(|i| {
-        i.pointer.any_click()
-            && i.pointer
-                .interact_pos()
-                .is_some_and(|at| !area.response.rect.contains(at) && !anchor.contains(at))
-    });
-    let esc = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-    (outside || esc).then_some(None)
+    let entries: Vec<crate::components::MenuEntry> = items
+        .iter()
+        .map(|item| {
+            let MenuWords { icon, label, color } = item.words(&p);
+            crate::components::MenuEntry {
+                icon,
+                label,
+                danger: color == p.danger,
+            }
+        })
+        .collect();
+    crate::components::menu(ui, a, "key-more-menu", anchor, &entries)
+        .map(|chosen| chosen.map(|i| items[i]))
 }
 
 impl crate::screen_state::ScreenState for KeysState {

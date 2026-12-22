@@ -57,8 +57,17 @@ pub struct Dialog<'a> {
     width: f32,
     head: Head<'a>,
     summary: bool,
+    pinning: Pinning,
     held: bool,
     corner: Corner<'a>,
+}
+
+/// Where the summary goes in a low window: scrolls with the middle, or stays pinned with the
+/// footer ([`Dialog::keep_summary`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pinning {
+    Scroll,
+    Keep,
 }
 
 /// What closes a dialog from its header's right: the cross, or words in its place.
@@ -96,6 +105,7 @@ impl<'a> Dialog<'a> {
             width,
             head,
             summary: false,
+            pinning: Pinning::Scroll,
             held: false,
             corner: Corner {
                 align: Align::Center,
@@ -117,6 +127,15 @@ impl<'a> Dialog<'a> {
     /// The body also draws a [`Part::Summary`], pinned with the footer over it.
     pub fn summary(mut self) -> Self {
         self.summary = true;
+        self
+    }
+
+    /// The summary stays pinned with the footer even in a low window, as N13 of «Give up the
+    /// name» asks: the middle scrolls in what is left instead of the summary scrolling away
+    /// with it. Only a window with too little room for even [`MIN_PINNED_MIDDLE`] gives the
+    /// summary up to the one scroll.
+    pub fn keep_summary(mut self) -> Self {
+        self.pinning = Pinning::Keep;
         self
     }
 
@@ -167,6 +186,7 @@ impl<'a> Dialog<'a> {
             width,
             head,
             summary,
+            pinning,
             held,
             corner,
         } = self;
@@ -185,6 +205,7 @@ impl<'a> Dialog<'a> {
                 width,
                 held,
                 summary,
+                pinning,
                 corner,
             },
             header,
@@ -323,6 +344,8 @@ struct Shape<'a> {
     held: bool,
     /// The body also draws a [`Part::Summary`] ([`Dialog::summary`]).
     summary: bool,
+    /// The summary stays pinned in a low window ([`Dialog::keep_summary`]).
+    pinning: Pinning,
     /// The cross, or its words, at the header's right.
     corner: Corner<'a>,
 }
@@ -344,6 +367,7 @@ fn header_dialog(
         width,
         held,
         summary,
+        pinning,
         corner,
     } = shape;
     let p = a.p;
@@ -414,7 +438,7 @@ fn header_dialog(
         let settled = place.frames >= 2;
         // Too low a window for the summary to stay put over a middle of a few lines —
         // the summary scrolls with the middle, under the header; the footer stays pinned (r4).
-        let one = one_scroll(ui, id);
+        let one = one_scroll(ui, id, pinning);
         ui.data_mut(|d| d.insert_temp(id.with("one-now"), one));
         // In the one scroll, the summary out of sight last frame holds the primary
         // button back ([`summary_unseen`]).
@@ -435,6 +459,7 @@ fn header_dialog(
             (place.opened || asked, settled),
             &mut body,
             (one, summary),
+            pinning,
         );
         close |= closed;
         let footer_top = ui.cursor().top();
@@ -550,6 +575,7 @@ fn middle(
     (to_top, settled): (bool, bool),
     body: &mut impl FnMut(&mut Ui, &mut Assets, Part) -> bool,
     (one, summary): (bool, bool),
+    pinning: Pinning,
 ) -> (bool, Option<f32>) {
     /// The fade over the bottom of a middle that goes on (the designer, item 4).
     const FADE: f32 = 16.0;
@@ -560,12 +586,17 @@ fn middle(
         // To the top once it is drawn: the next frame.
         ui.data_mut(|d| d.insert_temp(id.with("to-top"), true));
     }
+    let least = if pinning == Pinning::Keep {
+        MIN_PINNED_MIDDLE
+    } else {
+        MIN_MIDDLE
+    };
     let room = if sizing {
         f32::INFINITY
     } else if one {
         whole_room(ui, id)
     } else {
-        middle_room(ui, id)
+        middle_room(ui, id, least)
     };
     // The lines are as wide with a bar as without: egui widens an area to its content, so the
     // bar's gutter goes into the dialog's side padding. In a child [`Ui`], or the dialog would
@@ -711,11 +742,12 @@ pub fn show_summary(ctx: &egui::Context) {
 /// three or four lines — the amount, the fee, a tick — never a strip (the designer).
 pub const MIN_MIDDLE: f32 = 96.0;
 
-/// Whether the footer scrolls with the middle this frame: the window, less the
+/// Whether the summary scrolls with the middle this frame: the window, less the
 /// header and the footer as high as they were last frame, leaves the middle less than
-/// [`MIN_MIDDLE`] — and the middle does not fit whole anyway. Then the header stays and the
-/// rest scrolls as one; else the footer stays put.
-fn one_scroll(ui: &Ui, id: egui::Id) -> bool {
+/// [`MIN_MIDDLE`] — or [`MIN_PINNED_MIDDLE`] when the body keeps its summary pinned
+/// ([`Dialog::keep_summary`]) — and the middle does not fit whole anyway. Then the header
+/// stays and the rest scrolls as one; else the footer stays put.
+fn one_scroll(ui: &Ui, id: egui::Id, pinning: Pinning) -> bool {
     let (footer, content) = ui.data(|d| {
         (
             d.get_temp::<f32>(id.with("footer")),
@@ -730,8 +762,18 @@ fn one_scroll(ui: &Ui, id: egui::Id) -> bool {
     if content <= room(MARGIN_FIT) + 0.5 {
         return false;
     }
-    room(MARGIN_SCROLL) < MIN_MIDDLE
+    let least = if pinning == Pinning::Keep {
+        MIN_PINNED_MIDDLE
+    } else {
+        MIN_MIDDLE
+    };
+    room(MARGIN_SCROLL) < least
 }
+
+/// The least the middle keeps when its summary is kept pinned with the footer
+/// ([`Dialog::keep_summary`]). Below the same two-line minimum as the shared
+/// scroll, move the summary into it instead of leaving a narrow strip for choices.
+pub const MIN_PINNED_MIDDLE: f32 = MIN_SCROLL;
 
 /// The window's height less the dialog's margins, its padding and what is drawn above the
 /// cursor (the header).
@@ -773,7 +815,7 @@ pub const MARGIN_SCROLL: f32 = 16.0;
 /// the footer under it as it was last frame ('s card, now every dialog's). A middle
 /// that fits within [`MARGIN_FIT`] takes it whole; one that does not scrolls within
 /// [`MARGIN_SCROLL`].
-fn middle_room(ui: &Ui, id: egui::Id) -> f32 {
+fn middle_room(ui: &Ui, id: egui::Id, least: f32) -> f32 {
     const PADDING: f32 = 50.0; // the dialog's 24 above and below, and its stroke
     const FIRST_FRAME_FOOTER: f32 = 56.0;
 
@@ -786,7 +828,7 @@ fn middle_room(ui: &Ui, id: egui::Id) -> f32 {
     });
     let above = ui.cursor().top() - ui.min_rect().top();
     let window = ui.ctx().content_rect().height();
-    let room = |margin: f32| (window - 2.0 * margin - PADDING - above - footer).max(MIN_MIDDLE);
+    let room = |margin: f32| (window - 2.0 * margin - PADDING - above - footer).max(least);
     let fit = room(MARGIN_FIT);
     if content.is_some_and(|whole| whole <= fit + 0.5) {
         fit

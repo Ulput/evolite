@@ -7,7 +7,8 @@
 //! and merged in by the document's key ([`merge`]), so a wallet restored elsewhere shows them
 //! too. An entry written here is never removed.
 //! Public data only (names, addresses, amounts, times). A missing or unreadable file is no
-//! entries for display. A reservation must be saved before broadcast. New fields are `serde(default)`: an
+//! entries for display. A reservation must be saved before broadcast. Giving up a name requires
+//! a durable recovery line before sending. New fields are all `serde(default)`: an
 //! older build reads a newer file and the other way round.
 
 use crate::json_file::{Entries, State, Store};
@@ -39,6 +40,7 @@ pub fn finished(line: &Entry) -> bool {
         Some(WithdrawalStatus::Queued | WithdrawalStatus::Pooled | WithdrawalStatus::Broadcasted)
     ) && line.reply != Some(Reply::Waiting)
         && !pending_question(line)
+        && !matches!(line.kind, Some(Kind::NameGivenUp { sending: true, .. }))
 }
 
 /// A withdrawal document's `status` (the Withdrawals system contract).
@@ -397,6 +399,21 @@ pub enum Kind {
         #[serde(default)]
         not_known: bool,
     },
+    /// One of the identity's names given up (`closed`: for good). `sending`: sent
+    /// without a known outcome — «in transit», and kept so that after a restart no other give-up
+    /// of the name goes until a read shows it gone.
+    NameGivenUp {
+        label: String,
+        closed: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        document_id: Option<String>,
+        /// When the SDK returned, not when the intent was reserved. Missing after
+        /// an interruption or on an older line: recovery must wait a full quiet.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ended_at: Option<Timestamp>,
+        #[serde(default)]
+        sending: bool,
+    },
 }
 
 /// What an issuer action did ([`Kind::TokenIssuer`]).
@@ -434,6 +451,7 @@ impl Kind {
             Kind::CollectionCreated { name, .. } | Kind::ModelCreated { name } => name.clone(),
             Kind::NftSeries { model, .. } => model.clone().unwrap_or_else(|| "series".into()),
             Kind::Unsettled { .. } => "payment".into(),
+            Kind::NameGivenUp { label, .. } => label.clone(),
         }
     }
 }
@@ -822,6 +840,7 @@ pub struct Journal {
     /// thing once the file is back or started over ([`Journal::keep_pending`]). Lost if evolite
     /// closes before (the banner says so).
     pending: std::sync::Mutex<Vec<Entry>>,
+    active_give_up: std::sync::Mutex<Option<String>>,
 }
 
 /// Lines' ids for the entries read without one: by an older build, or before ids were kept.
@@ -865,12 +884,215 @@ fn merge_local_request(entries: &mut Vec<Entry>, request: &Entry) -> bool {
     true
 }
 
+/// While the SDK call is active a background read must not undo the reservation.
+/// Dropping the task releases only this in-memory marker, never the recovery line.
+pub struct GiveUpFlight<'a> {
+    journal: &'a Journal,
+    pub key: String,
+}
+
+impl GiveUpFlight<'_> {
+    /// The original intent is already durable. On write failure it stays
+    /// undated, so a restart never counts time spent inside the SDK.
+    pub fn record_end(&self, at: Timestamp) -> Result<(), String> {
+        if !self.journal.folder_there() {
+            return Err("missing give-up journal".into());
+        }
+        self.journal
+            .store
+            .update(|history| {
+                let Some(entry) = history
+                    .known
+                    .iter_mut()
+                    .find(|e| e.key.as_ref() == Some(&self.key))
+                else {
+                    return ((), false);
+                };
+                let Some(Kind::NameGivenUp {
+                    sending: true,
+                    ended_at,
+                    ..
+                }) = &mut entry.kind
+                else {
+                    return ((), false);
+                };
+                *ended_at = Some(at);
+                ((), true)
+            })
+            .map_err(|e| e.to_string())
+    }
+}
+
+impl Drop for GiveUpFlight<'_> {
+    fn drop(&mut self) {
+        *self
+            .journal
+            .active_give_up
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+pub enum GiveUpResult {
+    Confirmed(Option<Duffs>),
+    Refused,
+}
+
 impl Journal {
+    /// Reserve exactly one attempt per identity/name, atomically with the durable
+    /// write. An earlier build may have recorded the name without a document id.
+    pub fn begin_give_up(&self, entry: Entry) -> Result<Option<GiveUpFlight<'_>>, String> {
+        let Some(Kind::NameGivenUp {
+            label,
+            document_id: Some(doc),
+            ended_at: None,
+            sending: true,
+            ..
+        }) = &entry.kind
+        else {
+            return Err("missing give-up document".into());
+        };
+        let Some(key) = entry.key.clone() else {
+            return Err("missing give-up key".into());
+        };
+        if doc.is_empty() || entry.identity.is_none() || !self.folder_there() {
+            return Err("invalid give-up reservation".into());
+        }
+        let mut active = self
+            .active_give_up
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if active.is_some() {
+            return Ok(None);
+        }
+        let name = label.clone();
+        let added = self
+            .store
+            .update(|history| {
+                if history.known.iter().any(|e| {
+                    e.key == entry.key
+                        || (e.identity == entry.identity
+                            && matches!(&e.kind,
+                    Some(Kind::NameGivenUp { label, sending: true, .. })
+                        if crate::name_requests::same_name(label, &name)))
+                }) {
+                    return (false, false);
+                }
+                history.known.push(entry);
+                give_lines(&mut history.known);
+                (true, true)
+            })
+            .map_err(|e| e.to_string())?;
+        if !added {
+            return Ok(None);
+        }
+        *active = Some(key.clone());
+        Ok(Some(GiveUpFlight { journal: self, key }))
+    }
+
+    pub fn give_up_active(&self, key: &str) -> bool {
+        self.active_give_up
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_deref()
+            == Some(key)
+    }
+
+    /// Serialize restoring and retiring a hold with other readers and new
+    /// reservations. Recheck the key *after* taking the lock: the network
+    /// answer may have waited while another reader completed this attempt.
+    /// The store itself is unlocked before the callback writes the result.
+    pub fn with_pending_give_up(
+        &self,
+        key: &str,
+        reconcile: impl FnOnce(Option<Timestamp>) -> bool,
+    ) -> bool {
+        let active = self
+            .active_give_up
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if active.as_deref() == Some(key) {
+            return false;
+        }
+        let pending = self.store.read(|history| {
+            history.known.iter().find_map(|e| match &e.kind {
+                Some(Kind::NameGivenUp {
+                    sending: true,
+                    ended_at,
+                    ..
+                }) if e.key.as_deref() == Some(key) => Some(*ended_at),
+                _ => None,
+            })
+        });
+        pending.is_some_and(reconcile)
+    }
+
+    /// Compare the attempt key under the store lock. Retire a winning card first:
+    /// if either write fails the durable intent remains, so cleanup is retried.
+    pub fn finish_give_up(
+        &self,
+        key: &str,
+        outcome: GiveUpResult,
+        requests: &crate::name_requests::NameRequests,
+    ) -> bool {
+        if !self.folder_there() {
+            return false;
+        }
+        self.store
+            .update(|history| {
+                let Some(at) = history
+                    .known
+                    .iter()
+                    .position(|e| e.key.as_deref() == Some(key))
+                else {
+                    return (false, false);
+                };
+                let entry = &mut history.known[at];
+                let Some(Kind::NameGivenUp {
+                    label,
+                    sending: true,
+                    closed,
+                    ..
+                }) = &entry.kind
+                else {
+                    return (false, false);
+                };
+                match outcome {
+                    GiveUpResult::Confirmed(cost) => {
+                        let Some(identity) = &entry.identity else {
+                            return (false, false);
+                        };
+                        if requests.retire_won(identity, label).is_err() {
+                            return (false, false);
+                        }
+                        entry.kind = Some(Kind::NameGivenUp {
+                            label: label.clone(),
+                            closed: *closed,
+                            sending: false,
+                            document_id: None,
+                            ended_at: None,
+                        });
+                        entry.key = None;
+                        if let Some(spent) = cost {
+                            entry.spent = spent;
+                            entry.cost_known = true;
+                        }
+                    }
+                    GiveUpResult::Refused => {
+                        history.known.remove(at);
+                    }
+                }
+                (true, true)
+            })
+            .unwrap_or(false)
+    }
+
     pub fn new(path: PathBuf) -> Self {
         Self {
             top_ups: Store::new(path.with_file_name("top-up-credits.json")),
             store: Store::with_prepare(path, prepare),
             pending: Default::default(),
+            active_give_up: Default::default(),
         }
     }
 
@@ -1490,6 +1712,10 @@ fn activity_kind(entry: &Entry) -> ActivityKind {
         Some(Kind::CollectionCreated { name, .. }) => {
             ActivityKind::CollectionCreated { name: name.clone() }
         }
+        Some(Kind::NameGivenUp { label, closed, .. }) => ActivityKind::NameGivenUp {
+            label: label.clone(),
+            closed: *closed,
+        },
         Some(Kind::ModelCreated { name }) => ActivityKind::ModelCreated { name: name.clone() },
         Some(Kind::NftSeries {
             series,
@@ -1657,6 +1883,7 @@ pub fn activity(entry: &Entry) -> Activity {
         // is a payment being checked. One the proofs gave up on could not be checked.
         proof: match entry.kind {
             Some(Kind::CollectionCreated { sending: true, .. })
+            | Some(Kind::NameGivenUp { sending: true, .. })
             | Some(Kind::Unsettled { not_known: false }) => Proof::Sending,
             Some(Kind::Unsettled { not_known: true }) => Proof::NotChecked,
             _ => Proof::Proved,
@@ -3393,6 +3620,56 @@ mod key_change_tests {
         let text = serde_json::to_string(&entry).unwrap();
         let back: Entry = serde_json::from_str(&text).unwrap();
         assert_eq!(activity(&back).kind, line.kind);
+    }
+
+    /// AC-T8: a given-up name reads as its own kind, kept in transit as «Sending» and settled
+    /// as «Proved»; the older build reads it as a credit spend to the label, and a newer kind
+    /// this build does not know reads as none, never a broken file.
+    #[test]
+    fn a_given_up_name_in_transit_then_settled() {
+        let kind = Kind::NameGivenUp {
+            label: "alice".into(),
+            closed: false,
+            document_id: None,
+            ended_at: None,
+            sending: true,
+        };
+        let mut entry = entry_of(kind, 5, 20_000, Some("me".into()));
+        let shown = activity(&entry);
+        assert_eq!(
+            shown.kind,
+            ActivityKind::NameGivenUp {
+                label: "alice".into(),
+                closed: false
+            }
+        );
+        assert_eq!(shown.proof, Proof::Sending);
+        assert_eq!(shown.amount, -20_000);
+        assert_eq!(entry.what, What::Credits { to: "alice".into() });
+        let text = serde_json::to_string(&vec![entry.clone()]).unwrap();
+        let back: Vec<Entry> = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, vec![entry.clone()]);
+        if let Some(Kind::NameGivenUp { sending, .. }) = &mut entry.kind {
+            *sending = false;
+        }
+        assert_eq!(activity(&entry).proof, Proof::Proved);
+        // An older build: no `kind` known - a credit spend to the name.
+        #[derive(serde::Deserialize)]
+        struct Older {
+            what: What,
+            spent: Duffs,
+        }
+        let older: Vec<Older> = serde_json::from_str(&text).expect("an older build reads it");
+        assert_eq!(older[0].what, What::Credits { to: "alice".into() });
+        assert_eq!(older[0].spent, 20_000);
+        // A newer kind than this build knows: no kind, the line survives as a credit line.
+        let newer = text.replace("NameGivenUp", "SomethingLater");
+        let read: Vec<Entry> = serde_json::from_str(&newer).expect("a newer file reads");
+        assert_eq!(read[0].kind, None);
+        assert_eq!(
+            activity(&read[0]).kind,
+            ActivityKind::CreditTransfer { to: "alice".into() }
+        );
     }
 
     /// A collection's registration is a line of its own; one

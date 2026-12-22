@@ -4,6 +4,7 @@
 mod add_name;
 pub(crate) mod contest;
 mod contest_card;
+pub(crate) mod give_up;
 mod imgur;
 pub(crate) mod key_change;
 mod key_reveal;
@@ -80,6 +81,10 @@ pub struct IdentityState {
     /// The identity this visit asked Platform for again, so the keys card sums up the
     /// same keys K1 lists (a key another wallet added included).
     pub(crate) keys_read_for: Option<String>,
+    /// «Give up the name…» is open on one of the identity's names.
+    pub give_up: Option<give_up::GiveUpWindow>,
+    /// A name's «⋯» menu is open: the name, and where its button is.
+    pub(crate) name_menu: Option<(String, Rect)>,
 }
 
 /// The banner «Identity … created» over «Work as».
@@ -126,6 +131,12 @@ impl IdentityState {
     pub fn on_name_done(&mut self, ask: Option<u64>, result: &Result<(), CoreError>) {
         // The contest card keeps its answer: no second write until it is closed.
         if self.link_flow.on_done(ask, result) {
+            return;
+        }
+        // A name given up: only the window that signed it takes its answer.
+        if let Some(win) = &mut self.give_up
+            && win.flow.on_done(ask, result)
+        {
             return;
         }
         let Some(form) = &mut self.adding_name else {
@@ -189,9 +200,25 @@ impl IdentityState {
         }
     }
 
+    /// The network's choices for giving up a name, for the window open on it.
+    pub fn on_give_up_choices(
+        &mut self,
+        ask: u64,
+        label: &str,
+        result: &Result<evolite_api::GiveUpChoices, CoreError>,
+    ) {
+        if let Some(win) = &mut self.give_up {
+            win.on_choices(ask, label, result);
+        }
+    }
+
     /// The wallet locked: what was typed for a spend goes, and its windows wait for nothing.
     fn on_lock(&mut self) {
         self.top_up_flow.forget();
+        self.name_menu = None;
+        if let Some(mut win) = self.give_up.take() {
+            win.flow.forget();
+        }
         self.resume_flow.forget();
         self.link_flow.forget();
         if let Some(form) = &mut self.adding_name {
@@ -242,6 +269,9 @@ impl crate::screen_state::ScreenState for IdentityState {
         }
         if let Some(form) = &mut self.editing {
             flows.push(&mut form.flow);
+        }
+        if let Some(win) = &mut self.give_up {
+            flows.push(&mut win.flow);
         }
         flows
     }
@@ -382,7 +412,11 @@ pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityS
             two_columns(ui, wide, |ui, first, cell| {
                 if first {
                     let mut action = None;
-                    names(ui, a, identity, &wallet.fees, half, cell, &mut action);
+                    let seen = NamesSeen {
+                        fees: &wallet.fees,
+                        give_up: give_up::shown(cx.snap),
+                    };
+                    names(ui, a, identity, &seen, half, cell, &mut action);
                     match action {
                         Some(NameAction::Open(label)) => state.open_contest(&identity.id, &label),
                         Some(NameAction::Another) => state.adding_name = Some(NameForm::default()),
@@ -390,6 +424,12 @@ pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityS
                             identity: identity.id.clone(),
                             label,
                         }),
+                        Some(NameAction::Menu(label, at)) => {
+                            state.name_menu = match state.name_menu.take() {
+                                Some((open, _)) if open == label => None,
+                                _ => Some((label, at)),
+                            };
+                        }
                         None => {}
                     }
                 } else if cx.advanced() {
@@ -438,6 +478,48 @@ pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityS
     }
     for command in asked {
         cx.send(command);
+    }
+    // The window before the menu: one opened from the menu shows from the next frame, so the
+    // click that chose it does not land on its backdrop.
+    if give_up::window(ui, a, cx, &mut state.give_up) == Some(give_up::Asked::TopUp) {
+        state.top_up_clicked(cx.wallet());
+    }
+    let mut asked_after = Vec::new();
+    name_menu(ui, a, state, &mut asked_after);
+    for command in asked_after {
+        cx.send(command);
+    }
+}
+
+/// A name's «⋯» menu, while open: «Copy name», «Give up the name…» (danger).
+fn name_menu(ui: &mut Ui, a: &mut Assets, state: &mut IdentityState, asked: &mut Vec<Command>) {
+    let Some((label, at)) = state.name_menu.clone() else {
+        return;
+    };
+    let entries = [
+        crate::components::MenuEntry {
+            icon: "copy",
+            label: tr!("Copy name"),
+            danger: false,
+        },
+        crate::components::MenuEntry {
+            icon: "",
+            label: tr!("Give up the name…"),
+            danger: true,
+        },
+    ];
+    let Some(chosen) = crate::components::menu(ui, a, "name-more-menu", at, &entries) else {
+        return;
+    };
+    state.name_menu = None;
+    match chosen {
+        Some(0) => crate::clipboard::copy(ui.ctx(), format!("@{label}")),
+        Some(1) => {
+            let (win, ask) = give_up::GiveUpWindow::new(label);
+            state.give_up = Some(win);
+            asked.push(ask);
+        }
+        _ => {}
     }
 }
 
@@ -987,13 +1069,21 @@ enum NameAction {
     Another,
     /// «Hide» on a lost or blocked name (R-12).
     Hide(String),
+    /// A name's «⋯», under the rectangle it is in.
+    Menu(String, Rect),
+}
+
+/// What «DPNS names» shows besides the names: the fees, and whether a name can be given up.
+struct NamesSeen<'a> {
+    fees: &'a evolite_api::Fees,
+    give_up: bool,
 }
 
 fn names(
     ui: &mut Ui,
     a: &mut Assets,
     id: &Identity,
-    fees: &evolite_api::Fees,
+    seen: &NamesSeen,
     width: f32,
     cell: &mut RowCell,
     action: &mut Option<NameAction>,
@@ -1017,7 +1107,7 @@ fn names(
                     ui.spacing_mut().item_spacing.x = 12.0;
                     // N4: registered, in the vote, or how it ended.
                     let icon = if n.state.owned() { "username" } else { "vote" };
-                    let sub = contest::state_line(n, fees, chrono::Local::now().timestamp());
+                    let sub = contest::state_line(n, seen.fees, chrono::Local::now().timestamp());
                     ui.add(a.icons.icon(icon, p.text, &p, 20.0));
                     // The words stop short of the proof's icon on the right: a long state line
                     // must not widen the card past its column, the grid's.
@@ -1065,6 +1155,23 @@ fn names(
                         };
                         ui.add(a.icons.icon(icon, color, &p, 18.0))
                             .on_hover_text(crate::i18n::t(hint).into_owned());
+                        // «⋯» on the identity's own names, on a network proved at
+                        // protocol 15: «Copy name» and «Give up the name…».
+                        if seen.give_up && n.state.owned() {
+                            ui.add_space(4.0);
+                            let (rect, _) =
+                                ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
+                            let (clicked, at) = crate::components::dots(
+                                ui,
+                                &p,
+                                rect.center(),
+                                ui.id().with(("name-more", name.as_str())),
+                                &format!(tr!("@{} — actions"), name),
+                            );
+                            if clicked {
+                                *action = Some(NameAction::Menu(name.clone(), at));
+                            }
+                        }
                     });
                 });
                 // N4: a claimed name's row opens its contest card, the whole row
@@ -1079,7 +1186,7 @@ fn names(
                         "@{name}: {}",
                         crate::i18n::spoken(&contest::state_line(
                             n,
-                            fees,
+                            seen.fees,
                             chrono::Local::now().timestamp()
                         ))
                     );

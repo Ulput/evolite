@@ -107,7 +107,8 @@ pub fn outgoing(op: &Spend, fees: &Fees) -> Option<Duffs> {
         | Spend::ClaimToken { .. }
         | Spend::UpdateKeys { .. }
         | Spend::IssuerAction { .. }
-        | Spend::ResendRequests { .. } => None,
+        | Spend::ResendRequests { .. }
+        | Spend::GiveUpName { .. } => None,
     }
 }
 

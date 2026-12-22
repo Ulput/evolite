@@ -170,6 +170,16 @@ add-name-review	Identity
 add-name-sent	Identity
 add-name-fund-rose	Identity
 contest-lost-hidden	Identity
+give-up	Identity
+give-up-close	Identity
+give-up-confirm	Identity
+give-up-free	Identity
+give-up-reading	Identity
+give-up-read-failed	Identity
+give-up-top-up	Identity
+give-up-done	Identity
+give-up-unclear	Identity
+give-up-history	Activity
 contacts-legacy	Contacts
 contacts	Contacts
 contacts-private	Contacts

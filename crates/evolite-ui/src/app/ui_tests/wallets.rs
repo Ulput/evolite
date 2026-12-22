@@ -3,11 +3,18 @@
 
 use super::*;
 use crate::app::WalletBusy;
-use crate::screens::{self, Screen};
+use crate::screens;
 use evolite_api::{Command, CoreError, Password, VaultState};
 
 /// The demo's second wallet ("Savings"), not open at start.
 const SAVINGS: &str = "5e6f7a8b";
+
+fn switch_to_savings(kit: &Kit) {
+    kit.state().core.send(Command::SwitchWallet {
+        id: SAVINGS.into(),
+        password: Some(Password::new("savings-password".into())),
+    });
+}
 
 fn open_wallet(kit: &Kit) -> Option<String> {
     kit.state()
@@ -17,6 +24,27 @@ fn open_wallet(kit: &Kit) -> Option<String> {
         .iter()
         .find(|w| w.open)
         .map(|w| w.id.clone())
+}
+
+fn wallet_identity_id(kit: &Kit) -> Option<String> {
+    kit.state()
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.wallet.as_ref())
+        .and_then(|w| w.identity.as_ref())
+        .map(|i| i.id.clone())
+}
+
+fn two_wallet_identities(kit: &mut Kit) -> (String, String) {
+    wait_for(kit, "the identity", |k| wallet_identity_id(k).is_some());
+    let first = wallet_identity_id(kit).expect("shown");
+    let other = wallet_of(kit)
+        .identities
+        .into_iter()
+        .find(|i| i.id != first)
+        .map(|i| i.id)
+        .expect("a second identity");
+    (first, other)
 }
 
 /// Clicks a field, so that it takes the typing, and types `text` into it.
@@ -93,6 +121,7 @@ fn another_wallet_is_deleted_in_place_and_the_open_one_stays() {
             .is_disabled(),
         "everything asked is there: {words:?}"
     );
+    let before_delete = demo_log(&kit).len();
     button(&kit, "Delete from the computer").click();
     kit.run_steps(2);
     wait_for(&mut kit, "Savings gone from the list", |kit| {
@@ -102,11 +131,20 @@ fn another_wallet_is_deleted_in_place_and_the_open_one_stays() {
             .is_some_and(|s| !s.wallets.iter().any(|w| w.id == SAVINGS))
     });
     kit.run_steps(3);
-    assert!(kit.state().settings.delete.is_none(), "the dialog closes");
+    assert!(
+        on(&kit, "Delete from the computer").is_none(),
+        "the dialog closes"
+    );
+    assert!(answered_since(
+        &demo_log(&kit),
+        before_delete,
+        "delete_wallet",
+        evolite_api::DoneWhat::DeleteOther
+    ));
     let snapshot = kit.state().snapshot.clone().unwrap();
     assert_eq!(snapshot.vault, VaultState::Unlocked, "Main is not locked");
     assert_eq!(open_wallet(&kit).as_deref(), Some("a1b2c3d4"));
-    assert_eq!(kit.state().screen, Screen::Settings);
+    assert!(has_text(&kit, "Wallets"));
 }
 
 /// The other wallet's deletion is answered as "delete-other": a wrong password stays
@@ -126,14 +164,15 @@ fn a_wrong_password_for_another_wallet_keeps_its_dialog() {
     wait_for(&mut kit, "«Wrong password»", |kit| {
         has_text(kit, "Wrong password")
     });
-    assert!(kit.state().settings.delete.is_some());
+    assert!(on(&kit, "Delete from the computer").is_some());
+    assert!(has_text(&kit, "Password of “Savings”"));
     assert!(
         kit.state()
             .snapshot
             .as_ref()
             .is_some_and(|s| s.wallets.iter().any(|w| w.id == SAVINGS))
     );
-    assert_eq!(kit.state().screen, Screen::Settings);
+    assert_eq!(kit.state().screen, screens::Screen::Settings);
 }
 
 /// Main's "Credits added" and its saved CSV are not shown once Savings is open.
@@ -152,10 +191,7 @@ fn another_wallet_opens_without_the_first_ones_banners() {
     kit.run_steps(2);
     assert!(screens::activity::saved(&kit.ctx).is_some());
 
-    kit.state_mut().core.send(Command::SwitchWallet {
-        id: SAVINGS.into(),
-        password: Some(Password::new("savings-password".into())),
-    });
+    switch_to_savings(&kit);
     wait_for(&mut kit, "Savings open", |kit| {
         open_wallet(kit).as_deref() == Some(SAVINGS)
     });
@@ -199,7 +235,7 @@ fn switching_shows_from_add_wallet_until_the_answer() {
         "set by the click itself"
     );
     wait_for(&mut kit, "room for the new wallet", |kit| {
-        kit.state().adding.is_none() && kit.state().screen == Screen::Welcome
+        kit.state().adding.is_none() && on(kit, "Back to “Main”").is_some()
     });
     kit.run_steps(2);
     assert!(kit.state().wallet_busy.is_none(), "gone with the answer");
@@ -218,7 +254,7 @@ fn switching_shows_from_back_to_until_the_core_is_back() {
             .snapshot
             .as_ref()
             .is_some_and(|s| s.adding_wallet)
-            && kit.state().screen == Screen::Welcome
+            && on(kit, "Back to “Main”").is_some()
     });
     kit.run_steps(2);
     button(&kit, "Back to “Main”").click();
@@ -310,10 +346,7 @@ fn another_wallet_starts_history_from_all() {
         has_text(&kit, "Shown 1 of 37"),
         "the Sending payment to @bob"
     );
-    kit.state_mut().core.send(Command::SwitchWallet {
-        id: SAVINGS.into(),
-        password: Some(Password::new("savings-password".into())),
-    });
+    switch_to_savings(&kit);
     wait_for(&mut kit, "Savings open", |kit| {
         open_wallet(kit).as_deref() == Some(SAVINGS)
     });
@@ -356,10 +389,7 @@ fn a_wallet_switch_mid_spend_shows_none_of_the_first_ones_answers() {
     ));
     assert!(pool.is_some() && identity.is_some() && fund.is_some());
 
-    kit.state_mut().core.send(Command::SwitchWallet {
-        id: SAVINGS.into(),
-        password: Some(Password::new("savings-password".into())),
-    });
+    switch_to_savings(&kit);
     wait_for(&mut kit, "Savings open", |kit| {
         open_wallet(kit).as_deref() == Some(SAVINGS)
     });
@@ -386,28 +416,7 @@ fn a_wallet_switch_mid_spend_shows_none_of_the_first_ones_answers() {
 #[test]
 fn another_identity_is_shown_without_the_last_ones_top_up() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    let shown = |kit: &Kit| {
-        kit.state()
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.wallet.as_ref())
-            .and_then(|w| w.identity.as_ref())
-            .map(|i| i.id.clone())
-    };
-    wait_for(&mut kit, "the identity", |kit| shown(kit).is_some());
-    let first = shown(&kit).expect("shown");
-    let other = kit
-        .state()
-        .snapshot
-        .as_ref()
-        .and_then(|s| s.wallet.as_ref())
-        .and_then(|w| {
-            w.identities
-                .iter()
-                .find(|i| i.id != first)
-                .map(|i| i.id.clone())
-        })
-        .expect("a second identity");
+    let (_, other) = two_wallet_identities(&mut kit);
     kit.state_mut().identity.top_up_result = Some((100_000, Ok(())));
     kit.run_steps(3);
     assert!(has_words(&kit, "Credits added"), "A's banner over A's card");
@@ -415,7 +424,7 @@ fn another_identity_is_shown_without_the_last_ones_top_up() {
         .core
         .send(Command::ChooseIdentity { id: other.clone() });
     wait_for(&mut kit, "B shown", |kit| {
-        shown(kit).as_deref() == Some(other.as_str())
+        wallet_identity_id(kit).as_deref() == Some(other.as_str())
     });
     kit.run_steps(3);
     assert!(kit.state().identity.top_up_result.is_none(), "A's answer");
@@ -428,28 +437,7 @@ fn another_identity_is_shown_without_the_last_ones_top_up() {
 #[test]
 fn another_identity_is_shown_without_the_last_ones_forms() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    let shown = |kit: &Kit| {
-        kit.state()
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.wallet.as_ref())
-            .and_then(|w| w.identity.as_ref())
-            .map(|i| i.id.clone())
-    };
-    wait_for(&mut kit, "the identity", |kit| shown(kit).is_some());
-    let first = shown(&kit).expect("shown");
-    let other = kit
-        .state()
-        .snapshot
-        .as_ref()
-        .and_then(|s| s.wallet.as_ref())
-        .and_then(|w| {
-            w.identities
-                .iter()
-                .find(|i| i.id != first)
-                .map(|i| i.id.clone())
-        })
-        .expect("a second identity");
+    let (_, other) = two_wallet_identities(&mut kit);
     kit.state_mut().identity.editing = Some(screens::identity::ProfileForm::default());
     kit.state_mut().identity.adding_name = Some(screens::identity::NameForm::default());
     kit.state_mut().identity.open_top_up();
@@ -458,7 +446,7 @@ fn another_identity_is_shown_without_the_last_ones_forms() {
         .core
         .send(Command::ChooseIdentity { id: other.clone() });
     wait_for(&mut kit, "B shown", |kit| {
-        shown(kit).as_deref() == Some(other.as_str())
+        wallet_identity_id(kit).as_deref() == Some(other.as_str())
     });
     kit.run_steps(3);
     let id = &kit.state().identity;
@@ -473,28 +461,7 @@ fn another_identity_is_shown_without_the_last_ones_forms() {
 #[test]
 fn a_made_identity_chosen_closes_the_last_ones_forms() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    let shown = |kit: &Kit| {
-        kit.state()
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.wallet.as_ref())
-            .and_then(|w| w.identity.as_ref())
-            .map(|i| i.id.clone())
-    };
-    wait_for(&mut kit, "the identity", |kit| shown(kit).is_some());
-    let first = shown(&kit).expect("shown");
-    let other = kit
-        .state()
-        .snapshot
-        .as_ref()
-        .and_then(|s| s.wallet.as_ref())
-        .and_then(|w| {
-            w.identities
-                .iter()
-                .find(|i| i.id != first)
-                .map(|i| i.id.clone())
-        })
-        .expect("a second identity");
+    let (first, other) = two_wallet_identities(&mut kit);
     kit.state_mut().identity.editing = Some(screens::identity::ProfileForm::default());
     kit.state_mut().identity.adding_name = Some(screens::identity::NameForm::default());
     kit.run_steps(3);
@@ -506,7 +473,7 @@ fn a_made_identity_chosen_closes_the_last_ones_forms() {
         .core
         .send(Command::ChooseIdentity { id: other.clone() });
     wait_for(&mut kit, "B shown", |kit| {
-        shown(kit).as_deref() == Some(other.as_str())
+        wallet_identity_id(kit).as_deref() == Some(other.as_str())
     });
     kit.run_steps(3);
     let id = &kit.state().identity;
@@ -534,10 +501,7 @@ fn another_wallet_closes_the_message_window_another_identity_does_not() {
         kit.state().message.is_open(),
         "another identity: still open"
     );
-    kit.state_mut().core.send(Command::SwitchWallet {
-        id: SAVINGS.into(),
-        password: Some(Password::new("savings-password".into())),
-    });
+    switch_to_savings(&kit);
     wait_for(&mut kit, "Savings open", |kit| {
         open_wallet(kit).as_deref() == Some(SAVINGS)
     });

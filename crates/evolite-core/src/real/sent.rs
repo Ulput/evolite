@@ -289,7 +289,9 @@ pub(in crate::real) enum Watch {
     /// A name claimed (or registered) by the identity: a read of the name or its
     /// contest showing the identity settles it.
     Name { label: String },
-    /// The identity's «where my identity is confirmed» link of a name.
+    /// Only evidence for this exact journal attempt can retire the hold.
+    NameGone { label: String, key: String },
+    /// the identity's «where my identity is confirmed» link of a name.
     Link { label: String },
     /// The identity's DashPay profile.
     Profile,
@@ -628,6 +630,16 @@ impl Unclear {
             .1
             .iter()
             .any(|p| p.identity == identity && of(&p.watch))
+    }
+
+    /// A negative read must have started after the send's full quiet. Time
+    /// spent waiting for that read cannot turn an early answer into proof.
+    pub(in crate::real) fn give_up_quiet_at(&self, key: &str, read: std::time::Instant) -> bool {
+        self.held().1.iter().any(|p| {
+            matches!(&p.watch, Watch::NameGone { key: k, .. } if k == key)
+                && p.ended
+                    .is_some_and(|end| read.saturating_duration_since(end) >= QUIET)
+        })
     }
 
     /// The first write of `identity` that `shows` says a read of it shows done, taken out: its
@@ -1247,6 +1259,7 @@ impl Watch {
             Watch::Answer => "answer",
             Watch::Name { .. } => "name",
             Watch::YesNoVote { .. } => "yes-no-vote",
+            Watch::NameGone { .. } => "name_gone",
             Watch::Link { .. } => "link",
             Watch::Profile => "profile",
             Watch::Contract { .. } => "contract",

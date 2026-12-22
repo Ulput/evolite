@@ -188,6 +188,7 @@ struct Mock {
     platform_finish: Option<Instant>,
     scenario: scenario::Scenario,
     snapshot: Snapshot,
+    closed_names: std::collections::BTreeSet<String>,
     reward_history: std::collections::BTreeMap<String, Vec<(MasternodeWithdrawal, Duffs)>>,
     /// The phrase between "new phrase / use phrase" and "create wallet".
     pending: Option<Phrase>,
@@ -1082,7 +1083,13 @@ impl Mock {
                 link: ContenderLink::None,
             },
             Command::CheckName { label } => Event::NameChecked {
-                result: check_name(&label),
+                result: self.name_status(&label),
+                label,
+            },
+            // As the real core answers, by the preset's protocol.
+            Command::GiveUpChoices { ask, label } => Event::GiveUpChoices {
+                ask,
+                result: self.give_up_choices(&label),
                 label,
             },
             // FEAT-0069: as the real core answers, by the preset's protocol.
@@ -1581,7 +1588,9 @@ impl Mock {
                                     | DoneWhat::App
                                     | DoneWhat::Disconnect
                                     | DoneWhat::FundAddress
-                                    | DoneWhat::Keys,
+                                    | DoneWhat::Keys
+                                    // A name added or given up.
+                                    | DoneWhat::Name,
                                 result: Ok(()),
                                 ..
                             }
@@ -2238,6 +2247,8 @@ impl Mock {
     fn shown(&self) -> Snapshot {
         let mut s = self.snapshot.clone();
         s.advanced_allowed = self.advanced_allowed();
+        // The network's protocol by its preset, unless a test set its own.
+        s.platform_protocol = s.platform_protocol.or(Some(preset_protocol(s.network)));
         let problems = evolite_common::diag::check_snapshot(&s);
         #[cfg(test)]
         debug_assert!(problems.is_empty(), "{problems:?}");
@@ -2836,7 +2847,21 @@ impl Mock {
                     ask: None,
                 };
             }
-            // АРХ-6: the link alone, as the real core writes it (AC-T12).
+            // The name given up, as the real core does once the network confirms.
+            Spend::GiveUpName {
+                label,
+                close,
+                close_confirmed,
+                ..
+            } => {
+                let result = self.give_up_name(&label, close, close_confirmed);
+                return Event::Done {
+                    what: DoneWhat::Name,
+                    result,
+                    ask: None,
+                };
+            }
+            // The link alone, as the real core writes it.
             Spend::SetNameLink { label, url } => {
                 let result = self.set_name_link(&label, url);
                 return Event::Done {
@@ -2875,6 +2900,30 @@ impl Mock {
         Ok(())
     }
 
+    /// A closed name stays unavailable even under another spelling of its DPNS label.
+    fn name_status(&self, name: &str) -> Result<NameCheck, CoreError> {
+        use evolite_common::dpns::{label, normalized};
+        let key = normalized(&label(name)?);
+        if self.closed_names.contains(&key) {
+            return Ok(NameCheck::Locked);
+        }
+        if self
+            .snapshot
+            .wallet
+            .as_ref()
+            .and_then(|w| w.identity.as_ref())
+            .is_some_and(|id| {
+                id.names.iter().any(|n| {
+                    matches!(n.state, NameState::Registered | NameState::Won { .. })
+                        && normalized(&n.label) == key
+                })
+            })
+        {
+            return Ok(NameCheck::Taken);
+        }
+        check_name(name)
+    }
+
     /// «Add a name» in the demo, as the real core answers: a name that cannot be
     /// claimed as it stands is refused; a contested one is refused if the fund agreed to is not the
     /// one asked now (R-2), or if the credits do not hold the write and the fund (R-3); then a
@@ -2885,7 +2934,7 @@ impl Mock {
         contest_fund: Option<Duffs>,
         link: Option<String>,
     ) -> Result<(), CoreError> {
-        let check = check_name(name)?;
+        let check = self.name_status(name)?;
         if !check.claimable() {
             return Err(CoreError::NameUnavailable(check));
         }
@@ -2956,8 +3005,110 @@ impl Mock {
         Ok(())
     }
 
-    /// The link of the shown identity's claim on `label` written, changed or removed (
-    /// АРХ-6, AC-T12), as the real core answers: a link that does not pass is refused in words;
+    /// What the network accepts for giving up the shown identity's `label`, as the
+    /// real core answers: off below protocol 15; a contested label (3–19 of `a-z01-`) can only
+    /// be closed.
+    fn give_up_choices(&self, label: &str) -> Result<evolite_api::GiveUpChoices, CoreError> {
+        let shown = self.shown();
+        if !evolite_api::features::active(
+            evolite_api::features::Feature::NameGiveUp,
+            shown.network,
+            shown.platform_protocol,
+        ) {
+            return Err(CoreError::NetworkNotReady {
+                needs: evolite_api::features::PROTOCOL_15,
+            });
+        }
+        let names: Vec<&DpnsName> = self
+            .snapshot
+            .wallet
+            .as_ref()
+            .and_then(|w| w.identity.as_ref())
+            .map(|i| {
+                i.names
+                    .iter()
+                    .filter(|n| matches!(n.state, NameState::Registered | NameState::Won { .. }))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !names.iter().any(|n| n.label.eq_ignore_ascii_case(label)) {
+            return Err(CoreError::NameNotFound);
+        }
+        let left: Vec<&&DpnsName> = names
+            .iter()
+            .filter(|n| !n.label.eq_ignore_ascii_case(label))
+            .collect();
+        let was_main = names
+            .iter()
+            .any(|n| n.primary && n.label.eq_ignore_ascii_case(label));
+        let contested = evolite_common::dpns::is_contested(&evolite_common::dpns::label(label)?);
+        Ok(evolite_api::GiveUpChoices {
+            document_id: "11111111111111111111111111111111".into(),
+            can_free: !contested,
+            can_close: true,
+            next_primary: if was_main {
+                left.first().map(|n| n.label.clone())
+            } else {
+                None
+            },
+            last_name: left.is_empty(),
+            fee: None,
+        })
+    }
+
+    /// The shown identity's `label` given up: «close for good» only with its second
+    /// confirmation, a contested one only closed; the next name becomes the main one.
+    fn give_up_name(
+        &mut self,
+        label: &str,
+        close: bool,
+        close_confirmed: bool,
+    ) -> Result<(), CoreError> {
+        if close && !close_confirmed {
+            return Err(CoreError::NotAvailable(
+                tr!("Closing a name for good takes its second confirmation: nothing was sent")
+                    .into(),
+            ));
+        }
+        let choices = self.give_up_choices(label)?;
+        if !close && !choices.can_free {
+            return Err(CoreError::NotAvailable(
+                tr!("This name is contested: it can only be closed for good").into(),
+            ));
+        }
+        let wallet = self
+            .snapshot
+            .wallet
+            .as_mut()
+            .ok_or(CoreError::NameNotFound)?;
+        let identity = wallet.identity.as_mut().ok_or(CoreError::NameNotFound)?;
+        if close {
+            self.closed_names
+                .insert(evolite_common::dpns::normalized(&label.to_lowercase()));
+        }
+        let mut line = demo::name_given_up_line(label, close, now());
+        line.id = wallet
+            .activity
+            .iter()
+            .map(|a| a.id)
+            .max()
+            .unwrap_or_default()
+            .saturating_add(1);
+        line.key = format!("give-up:demo:{}", line.id);
+        wallet.activity.insert(0, line);
+        identity
+            .names
+            .retain(|n| !n.label.eq_ignore_ascii_case(label));
+        if let Some(next) = choices.next_primary
+            && let Some(name) = identity.names.iter_mut().find(|n| n.label == next)
+        {
+            name.primary = true;
+        }
+        Ok(())
+    }
+
+    /// The link of the shown identity's claim on `label` written, changed or removed,
+    /// as the real core answers: a link that does not pass is refused in words;
     /// a name with no claim is not found.
     fn set_name_link(&mut self, label: &str, url: Option<String>) -> Result<(), CoreError> {
         let url = url
@@ -3842,6 +3993,15 @@ impl Mock {
     }
 }
 
+/// The Platform protocol of the demo's networks: testnet is on 15 (DPNS v3), mainnet
+/// still on 14.
+pub fn preset_protocol(network: evolite_api::Network) -> u32 {
+    match network {
+        evolite_api::Network::Testnet => 15,
+        evolite_api::Network::Mainnet => 14,
+    }
+}
+
 pub fn run(
     scenario: scenario::Scenario,
     inbox: Receiver<Command>,
@@ -3859,6 +4019,7 @@ pub fn run(
         )
         .then(|| Instant::now() + Duration::from_millis(300)),
         snapshot: scenario.snapshot(now()),
+        closed_names: Default::default(),
         reward_history: Default::default(),
         pending: None,
         sync_started: None,
@@ -4031,6 +4192,86 @@ mod tests {
         }
     }
 
+    /// In the demo, as the real core: off below protocol 15; a contested name only
+    /// closed; «close for good» only with its second confirmation; the name then gone.
+    #[test]
+    fn a_name_is_given_up_only_on_15_and_closed_only_when_confirmed() {
+        let (mut m, ..) = mock();
+        m.snapshot.platform_protocol = Some(14);
+        assert_eq!(
+            m.give_up_choices("satoshi"),
+            Err(CoreError::NetworkNotReady { needs: 15 })
+        );
+        m.snapshot.platform_protocol = Some(15);
+        let choices = m.give_up_choices("satoshi").expect("choices");
+        assert!(
+            !choices.can_free && choices.can_close,
+            "contested: only closed"
+        );
+        assert_eq!(
+            choices.next_primary.as_deref(),
+            Some("satoshi-workshop-notes"),
+            "the ordinary name becomes the main one"
+        );
+        assert!(!choices.last_name);
+        let free = m
+            .give_up_choices("satoshi-workshop-notes")
+            .expect("free choices");
+        assert!(free.can_free && free.can_close, "not contested");
+        assert_eq!(free.next_primary, None, "not the main one");
+        assert!(!free.last_name);
+        assert!(
+            m.give_up_name("satoshi", false, false).is_err(),
+            "not freed"
+        );
+        assert!(
+            m.give_up_name("satoshi", true, false).is_err(),
+            "not confirmed"
+        );
+        assert!(m.give_up_choices("satoshi").is_ok(), "still there");
+        assert_eq!(m.give_up_name("satoshi", true, true), Ok(()));
+        assert_eq!(m.give_up_choices("satoshi"), Err(CoreError::NameNotFound));
+    }
+
+    #[test]
+    fn give_up_allows_registration_after_freeing_but_never_after_closing() {
+        let (mut m, ..) = mock();
+        let name = "satoshi-workshop-notes";
+        m.snapshot.platform_protocol = Some(14);
+        assert_eq!(
+            m.give_up_name(name, false, false),
+            Err(CoreError::NetworkNotReady { needs: 15 })
+        );
+        assert_eq!(m.name_status(name), Ok(NameCheck::Taken));
+        m.snapshot.platform_protocol = Some(15);
+        assert_eq!(m.give_up_name(name, false, false), Ok(()));
+        assert_eq!(m.name_status(name), Ok(NameCheck::Available));
+        assert_eq!(m.add_name(name, None, None), Ok(()));
+        assert_eq!(m.name_status(name), Ok(NameCheck::Taken));
+        assert!(m.give_up_name(name, true, false).is_err());
+        assert_eq!(m.give_up_name(name, true, true), Ok(()));
+        assert_eq!(
+            m.name_status("@Sat0shi-workshop-notes.dash"),
+            Ok(NameCheck::Locked)
+        );
+        assert_eq!(
+            m.add_name(name, None, None),
+            Err(CoreError::NameUnavailable(NameCheck::Locked))
+        );
+        let history = &m.snapshot.wallet.as_ref().unwrap().activity;
+        assert_ne!(history[0].key, history[1].key);
+        for (row, closed) in history.iter().zip([true, false]) {
+            assert_eq!(
+                row.kind,
+                ActivityKind::NameGivenUp {
+                    label: name.into(),
+                    closed
+                }
+            );
+            assert_eq!(row.proof, Proof::Proved);
+        }
+    }
+
     #[test]
     fn reward_withdrawal_uses_node_balance_and_the_current_network() {
         let (mut model, tx, rx) = mock();
@@ -4172,6 +4413,7 @@ mod tests {
             budget: Default::default(),
             polls: Default::default(),
             scenario: Default::default(),
+            closed_names: Default::default(),
             reward_history: Default::default(),
             platform_finish: None,
             snapshot: Snapshot {

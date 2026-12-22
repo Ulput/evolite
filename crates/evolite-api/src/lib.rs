@@ -349,6 +349,12 @@ pub enum ActivityKind {
     NameRegistered {
         label: String,
     },
+    /// One of the identity's names given up — freed for anyone, or closed for good
+    /// (`closed`). «In transit» (`Proof::Sending`) while the network has not shown it gone.
+    NameGivenUp {
+        label: String,
+        closed: bool,
+    },
     /// A contested name claimed into its masternode vote: the write and the fund, paid in credits
     /// (N6). Its card opens the contest card.
     NameClaimed {
@@ -2565,11 +2571,13 @@ pub struct SavedAddress {
 /// Everything the screens show. Sent whole whenever something changes.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Snapshot {
-    pub platform_protocol: Option<u32>,
     pub private_contacts: PrivateContacts,
     pub network: Network,
     pub core_budget: CoreBudget,
     pub sync: SyncInfo,
+    /// The network's Platform protocol as a proved answer showed it (the SDK's
+    /// `verified_version`); `None` before any. What [`features::active`] takes.
+    pub platform_protocol: Option<u32>,
     /// Dash Core v24 on the network, by checked data ([`ForkState`]).
     pub core_v24: ForkState,
     pub vault: VaultState,
@@ -2841,6 +2849,27 @@ pub enum Source {
     /// a Platform address (transfer), a Core address of this wallet (withdrawal), one of its
     /// identities (top-up). Public on Platform, unlike the pool.
     PlatformAddress,
+}
+
+/// What the network accepts for giving up one of the shown identity's names
+/// ([`Command::GiveUpChoices`]).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct GiveUpChoices {
+    /// The name's `domain` document (base58), as read now: [`Spend::GiveUpName`] gives up this
+    /// one only (a name registered again meanwhile is refused before signing).
+    pub document_id: String,
+    /// «Free the name»: `false` for a contested name (3–19 of `a-z01-`), which can only be
+    /// closed. The window shows it greyed, with why (the customer, 2026-12-02).
+    pub can_free: bool,
+    /// «Close the name for good».
+    pub can_close: bool,
+    /// The name that becomes the main one, when this one is the main one and another is
+    /// left; `None` with [`Self::last_name`] or when it is not the main one.
+    pub next_primary: Option<String>,
+    /// It is the identity's only name — «The identity will have no name left».
+    pub last_name: bool,
+    /// The fee, when known (not measured yet: AC-T7).
+    pub fee: Option<Duffs>,
 }
 
 /// Whether a DPNS name can be taken (АРХ-5): read from the name's domain and, for a
@@ -3456,6 +3485,12 @@ pub enum Command {
         closed: bool,
         ask: u64,
         proposal_id: String,
+    },
+    /// What the network accepts for giving up the shown identity's name `label`;
+    /// nothing is signed. Answered with [`Event::GiveUpChoices`].
+    GiveUpChoices {
+        ask: u64,
+        label: String,
     },
     /// Hide a lost or blocked name from the identity's names, in this wallet on this computer
     /// only; History keeps its lines (R-12). No password: nothing changes on the network.
@@ -4153,6 +4188,18 @@ pub enum Spend {
         /// writes left): 's tick counts it.
         fee_max: Duffs,
     },
+    /// Give up the shown identity's name `label` — close it for good (`close`) or free
+    /// it — if it is still the document `document_id` [`Command::GiveUpChoices`] showed. Cannot
+    /// be undone: the password is always asked. `Done { what: DoneWhat::Name }`.
+    GiveUpName {
+        label: String,
+        document_id: String,
+        close: bool,
+        /// «Close for good» only: the second confirmation, a step of its own with the name and
+        /// «nobody will be able to take it» (the customer, 2026-12-02). Without it nothing is
+        /// sent.
+        close_confirmed: bool,
+    },
     /// «Send requests again» — the requests `identity` still owes after its
     /// DashPay pair was replaced, to every contact owed one or to `contact` alone (R-8, R-9).
     /// One at a time, as after the key change; the password is always asked. `Done { what:
@@ -4188,7 +4235,11 @@ impl Spend {
             | Spend::UpdateKeys { .. }
             // A readonly contract: it cannot be undone or changed, and costs ≥ 0.19 DASH.
             | Spend::RegisterContract { .. }
-            | Spend::CreateProposal { .. } | Spend::ProposalVote { .. } | Spend::ResendRequests { .. } => true,
+            | Spend::CreateProposal { .. }
+            | Spend::ProposalVote { .. }
+            | Spend::ResendRequests { .. }
+            // A name given up cannot be taken back.
+            | Spend::GiveUpName { .. } => true,
             Spend::Send {
                 coins: Some(choice),
                 ..
@@ -4217,6 +4268,7 @@ impl Spend {
             | Spend::AddName { .. }
             | Spend::SetNameLink { .. }
             | Spend::CreateProposal { .. }
+            | Spend::GiveUpName { .. }
             | Spend::UpdateKeys { .. }
             | Spend::ResendRequests { .. }
             | Spend::DisconnectApp { .. }
@@ -4263,7 +4315,9 @@ impl Spend {
             | Spend::CreateIdentityFromPool { .. }
             | Spend::CreateIdentityFromMixed { .. }
             | Spend::ResumeIdentity => DoneWhat::Identity,
-            Spend::AddName { .. } | Spend::SetNameLink { .. } => DoneWhat::Name,
+            Spend::AddName { .. } | Spend::SetNameLink { .. } | Spend::GiveUpName { .. } => {
+                DoneWhat::Name
+            }
             Spend::Shield { .. } | Spend::ShieldRefund | Spend::ShieldFromMixed { .. } => {
                 DoneWhat::Shield
             }
@@ -4385,6 +4439,11 @@ pub enum CoreError {
     /// A contested name's fund is now `fund`, not the one agreed to: nothing was sent; ask again.
     ContestFundChanged {
         fund: Duffs,
+    },
+    /// The network is not proved to run the Platform protocol this needs (`needs`) yet: nothing
+    /// was sent; it turns on by itself once it does.
+    NetworkNotReady {
+        needs: u32,
     },
     /// The name cannot be claimed as it stands now (taken, blocked, its vote closed to claims, or
     /// already asked for by this wallet): nothing was sent.
@@ -4738,6 +4797,12 @@ pub enum Event {
         ask: Option<u64>,
         node: String,
         outcome: voting::Outcome,
+    },
+    /// The answer to [`Command::GiveUpChoices`].
+    GiveUpChoices {
+        ask: u64,
+        label: String,
+        result: Result<GiveUpChoices, CoreError>,
     },
     /// A masternode vote on one of the wallet's name requests ended: `result` is `Won`, `Lost` or
     /// `Locked`, proved by the network (R-11: the Windows note and the History line).

@@ -2359,6 +2359,168 @@ async fn protocol_after_a_proved_read() {
     chain.stop().await;
 }
 
+/// AC-T7, live on testnet: freeing a name of at least 20 characters makes it available again;
+/// closing another makes it tombstoned and registering it again is refused. Prints the credits
+/// each registration and give-up changed. Spends the registration fees of two names and the
+/// give-up fees from the phrase's identity; the closed name stays tombstoned. Never a QA wallet
+/// nor werner555. `cargo test -p evolite-chain live_give_up_names -- --ignored --nocapture`
+#[test]
+#[ignore = "testnet; registers and gives up two names of the phrase in .env.test.local"]
+fn live_give_up_names() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .thread_stack_size(8 << 20)
+                .build()
+                .unwrap()
+                .block_on(give_up_names())
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+async fn give_up_names() {
+    let dir = std::env::temp_dir().join("evolite-live-give-up");
+    let (chain, wallet, keys) = open_test_wallet(&dir).await;
+    chain
+        .discover_identities(&wallet, &keys)
+        .await
+        .expect("discovery");
+    let identity = Chain::shown_identity(&wallet).await.expect("an identity");
+    let me = identity.id();
+    let sdk = chain.sdk().await.expect("sdk");
+    let protocol = chain.known_protocol(&sdk).await;
+    assert!(
+        protocol.is_some_and(|p| p >= 15),
+        "the network is proved at {protocol:?}, not protocol 15"
+    );
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let tail = stamp % 1_000_000_000 + 1_000_000_000;
+    let free_label = format!("evolite-free-{tail}");
+    let close_label = format!("evolite-close-{tail}");
+    assert!(free_label.len() >= 20 && close_label.len() >= 20);
+    // The registration's credit gate, as `Fees::name_credits_needed`: preorder + largest domain.
+    let needed = 165_000;
+    let credit_change = |before: Option<u64>, after: Option<u64>| match (before, after) {
+        (Some(before), Some(after)) => (after as i64 - before as i64) / 1000,
+        _ => i64::MIN,
+    };
+
+    let before = chain.identity_credits(&wallet, &me, true).await;
+    chain
+        .add_name(&wallet, &keys, &me, &free_label, needed, None)
+        .await
+        .expect("the free name is registered");
+    let after = chain.identity_credits(&wallet, &me, true).await;
+    println!(
+        "register @{free_label}: {} duffs",
+        credit_change(before, after)
+    );
+    assert!(
+        !sdk.is_dpns_name_available(&free_label)
+            .await
+            .expect("availability read"),
+        "taken before it is given up"
+    );
+    let choices = chain
+        .give_up_choices(&wallet, &me, &free_label)
+        .await
+        .expect("the free name's choices");
+    assert!(choices.can_free, "a regular name can be freed");
+    let before = chain.identity_credits(&wallet, &me, true).await;
+    chain
+        .give_up_name(
+            &wallet,
+            &keys,
+            &me,
+            GiveUpTarget {
+                label: &free_label,
+                document_id: &choices.document_id,
+                close: false,
+            },
+            100_000,
+        )
+        .await
+        .expect("the free name is freed");
+    let after = chain.identity_credits(&wallet, &me, true).await;
+    println!(
+        "free @{free_label}: {} duffs (negative is a refund)",
+        credit_change(before, after)
+    );
+    assert!(
+        sdk.is_dpns_name_available(&free_label)
+            .await
+            .expect("availability read"),
+        "free again"
+    );
+
+    let before = chain.identity_credits(&wallet, &me, true).await;
+    chain
+        .add_name(&wallet, &keys, &me, &close_label, needed, None)
+        .await
+        .expect("the close name is registered");
+    let after = chain.identity_credits(&wallet, &me, true).await;
+    println!(
+        "register @{close_label}: {} duffs",
+        credit_change(before, after)
+    );
+    let choices = chain
+        .give_up_choices(&wallet, &me, &close_label)
+        .await
+        .expect("the close name's choices");
+    assert!(choices.can_close, "a regular name can be closed");
+    let before = chain.identity_credits(&wallet, &me, true).await;
+    chain
+        .give_up_name(
+            &wallet,
+            &keys,
+            &me,
+            GiveUpTarget {
+                label: &close_label,
+                document_id: &choices.document_id,
+                close: true,
+            },
+            100_000,
+        )
+        .await
+        .expect("the close name is closed");
+    let after = chain.identity_credits(&wallet, &me, true).await;
+    println!(
+        "close @{close_label}: {} duffs",
+        credit_change(before, after)
+    );
+    assert!(
+        !sdk.is_dpns_name_available(&close_label)
+            .await
+            .expect("availability read"),
+        "a closed name is not available"
+    );
+    assert!(
+        sdk.is_dpns_name_tombstoned(&close_label)
+            .await
+            .expect("tombstone read"),
+        "tombstoned"
+    );
+    let refused = chain
+        .add_name(&wallet, &keys, &me, &close_label, needed, None)
+        .await;
+    assert!(
+        refused.is_err(),
+        "a tombstoned name cannot be registered: {refused:?}"
+    );
+    println!(
+        "registering @{close_label} refused: {}",
+        refused.unwrap_err()
+    );
+    chain.stop().await;
+}
+
 /// Module V1, live (architect, 2026-11-20): a collection registered through
 /// `Chain::register_contract` by an identity of a wallet whose folder and vault password file
 /// are given (`EVOLITE_V1_LIVE_DIR`, `EVOLITE_V1_LIVE_PASSWORD_FILE`; the slot of the owner in

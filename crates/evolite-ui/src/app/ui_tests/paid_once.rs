@@ -26,6 +26,10 @@ const DESIGNED_OFF: &[(&str, &str)] = &[
         "add-name-fund-rose",
         "the contest fund rose since it was shown: refused, the new one said",
     ),
+    (
+        "give-up-top-up",
+        "the identity has no credits for the fee: «Top up ›» is offered instead",
+    ),
 ];
 
 /// The centre of an AccessKit box, in the window's points.

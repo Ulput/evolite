@@ -25,12 +25,15 @@ pub enum Feature {
     PlatformAddressPayments,
     /// Topping a Platform address up from Core.
     PlatformAddressTopUp,
+    /// Giving up one's own DPNS name: free it or close it for good (DPNS v3,
+    /// Platform protocol 15).
+    NameGiveUp,
     /// Withdrawing an EvoNode's Platform rewards to Core.
     MasternodeWithdraw,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 12] = [
+    pub const ALL: [Feature; 13] = [
         Feature::Proposals,
         Feature::GovernanceRead,
         Feature::GovernanceVote,
@@ -42,26 +45,41 @@ impl Feature {
         Feature::Collection,
         Feature::PlatformAddressPayments,
         Feature::PlatformAddressTopUp,
+        Feature::NameGiveUp,
         Feature::MasternodeWithdraw,
     ];
-}
 
-pub const PROTOCOL_15: u32 = 15;
-
-impl Feature {
+    /// The Platform protocol the network must run for it («protocol ≥ 15», shared
+    /// with the masternode proposals); `None`: any.
     pub fn needs_protocol(self) -> Option<u32> {
         match self {
-            Self::Proposals => Some(PROTOCOL_15),
-            _ => None,
+            Feature::NameGiveUp | Feature::Proposals => Some(PROTOCOL_15),
+            Feature::GovernanceRead
+            | Feature::GovernanceVote
+            | Feature::BudgetProposal
+            | Feature::MasternodeUpdate
+            | Feature::MasternodeRegistration
+            | Feature::Tokens
+            | Feature::Apps
+            | Feature::Collection
+            | Feature::PlatformAddressPayments
+            | Feature::PlatformAddressTopUp
+            | Feature::MasternodeWithdraw => None,
         }
     }
 }
 
+/// Platform protocol 15: DPNS v3 (a name given up) and the proposals.
+pub const PROTOCOL_15: u32 = 15;
+
+/// Whether `feature` works now: [`on`] `network`, and, when it needs a Platform protocol, the
+/// network proved to run it (`protocol`: the version a proved answer showed, `None` before
+/// any). Unknown is off: only a proof turns it on.
 pub fn active(feature: Feature, network: Network, protocol: Option<u32>) -> bool {
     on(feature, network)
         && feature
             .needs_protocol()
-            .is_none_or(|n| protocol.is_some_and(|p| p >= n))
+            .is_none_or(|needs| protocol.is_some_and(|p| p >= needs))
 }
 
 /// Whether `feature` works on `network`. Testnet has everything; the first mainnet release has
@@ -86,7 +104,11 @@ pub fn on(feature: Feature, network: Network) -> bool {
             Feature::MasternodeUpdate => {
                 UPDATE_TESTNET_REPORT.is_some_and(|url| !url.trim().is_empty())
             }
-            Feature::Tokens | Feature::Collection | Feature::Proposals => true,
+            // Tokens, the Collection and the protocol-15 features are on by the matrix;
+            // the protocol decides ([`active`]).
+            Feature::Tokens | Feature::Collection | Feature::NameGiveUp | Feature::Proposals => {
+                true
+            }
             Feature::MasternodeWithdraw => MASTERNODE_WITHDRAWAL_TESTNET_REPORT.is_some(),
             Feature::Apps | Feature::PlatformAddressPayments | Feature::PlatformAddressTopUp => {
                 false
@@ -173,5 +195,36 @@ mod tests {
         ] {
             assert!(!on(feature, Network::Mainnet), "{feature:?}");
         }
+    }
+
+    /// Giving up a name (and the proposals) only on a network proved
+    /// at protocol 15 or later, on both networks; unknown is off. Mutants: `p >= needs` →
+    /// `p > needs`, or unknown taken as on → red.
+    #[test]
+    fn a_protocol_15_feature_waits_for_a_proof_of_15() {
+        for network in [Network::Testnet, Network::Mainnet] {
+            for feature in [Feature::NameGiveUp, Feature::Proposals] {
+                assert!(
+                    !active(feature, network, Some(14)),
+                    "{feature:?} {network:?} 14"
+                );
+                assert!(
+                    active(feature, network, Some(15)),
+                    "{feature:?} {network:?} 15"
+                );
+                assert!(
+                    active(feature, network, Some(16)),
+                    "{feature:?} {network:?} 16"
+                );
+                assert!(
+                    !active(feature, network, None),
+                    "{feature:?} {network:?} unknown"
+                );
+            }
+            // The rest do not wait for a protocol.
+            assert!(active(Feature::Tokens, network, None));
+        }
+        // The matrix still decides first.
+        assert!(!active(Feature::Apps, Network::Mainnet, Some(15)));
     }
 }

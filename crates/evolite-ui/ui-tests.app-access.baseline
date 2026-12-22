@@ -1,0 +1,113 @@
+# Review input e37fa4d4674da83b00c19eedce04cd37ec51f9d8. Independent of ui-tests.app-access.
+# File, state()/state_mut() calls, direct field chains from these calls or app.
+# Only replace this reference after a reviewed reduction. New files start at zero.
+add_collection.rs 4 settings settings.collections.id snapshot
+add_name.rs 5 identity.adding_name identity.top_up screen snapshot
+address_solid.rs 1 snapshot
+addresses.rs 34 fund_address.form send.amount send.max send.recipient send.source settings snapshot
+advanced.rs 7 core settings snapshot
+alignment.rs 3 snapshot unlock.password
+amount_marks.rs 7 create_identity.amount fund_address.form identity.top_up pool.amount pool.unshield_amount receive.amount send.amount settings tokens.sending
+amounts.rs 18 screen send.amount send.max settings snapshot
+app_connect.rs 38 core requests requests.budgets_asked requests.link requests.open requests.pasting requests.reading requests.refused screen settings
+as_known.rs 1 snapshot
+backup_file.rs 9 core screen settings settings.backup_file.said settings.backup_file.waiting snapshot
+broken_channel.rs 5 contacts.profile screen send.amount send.recipient snapshot
+budget.rs 10 core.proof_retry_dispatches screen settings.theme snapshot
+budget_proposal.rs 14 screen settings.theme snapshot
+bugs.rs 38 contacts.result history.export history.filters identity.top_up pool screen send send.amount send.max send.recipient settings settings.nodes snapshot unlock.password
+calm_states.rs 2 snapshot
+card.rs 12 screen settings snapshot
+coins.rs 59 core held_coin_reply send send.amount send.coins send.coins.allowed send.coins.answered_ask send.coins.ask send.coins.chosen send.coins.coins send.coins.confirmed send.coins.ticked send.suggested settings snapshot
+collection_filter.rs 4 collection.only snapshot
+collection_grid.rs 15 collection collection.selected collection.trusted core snapshot
+contact_card.rs 6 contacts.profile settings snapshot
+contact_resend.rs 9 contacts.profile contacts.resend identity_keys.resend screen snapshot
+contact_search.rs 7 contacts.adding contacts.search snapshot
+contacts_needs.rs 13 contacts contacts.read_asked contacts.reads_asked identity.adding_name identity_keys.change screen snapshot
+contacts_privacy.rs 18 contacts contacts.accepting contacts.adding contacts.privacy contacts.result core snapshot
+contested_names.rs 50 create_identity.amount create_identity.name create_identity.suggested identity identity.adding_name identity.contest identity.link_flow identity.link_flow.password last_done notifier screen settings snapshot
+core_known.rs 6 pool.from pool.sources_open settings snapshot
+credit_demo.rs 89 core last_done screen send send.amount send.last_payment send.many send.preview send.previewed send.recipient send.result send.source send.waiting settings settings.backup_file settings.backup_file.said settings.delete settings.section snapshot tokens.adding
+credit_retry.rs 14 core.credit_transport screen send send.last_answered send.last_payment send.result
+credits_after.rs 6 identity.top_up identity_keys.change screen settings snapshot
+dialog_keys.rs 16 requests requests.connected requests.consent requests.disconnecting requests.open send.confirming settings.delete settings.rename settings.resync snapshot
+dialog_scroll.rs 9 core identity.adding_name identity.editing identity.give_up identity.top_up identity.top_up_flow identity.top_up_flow.password receive.earlier requests.open screen send.coins.coins send.coins.dialog send.confirming send.password_wrong send.result send.signing send.waiting settings.change settings.lang_picker settings.nodes settings.rename settings.report settings.resync settings.switch_to snapshot tokens.adding tokens.buying tokens.claiming tokens.issuer tokens.sending
+dialogs.rs 6 contacts.adding settings.rename snapshot
+earlier_addresses.rs 7 receive.earlier snapshot
+fee_choice.rs 8 send.amount send.fee_custom send.recipient settings settings.fee
+fiat.rs 8 send.amount send.in_currency settings
+fund_address.rs 28 fund_address fund_address.form fund_address.resume_open fund_address.steps_open screen settings snapshot
+give_up.rs 2 identity.give_up snapshot
+history.rs 41 history.export history.filters.flow history.filters.layer history.token history.token_menu receive.amount screen settings snapshot
+identity_from_pool.rs 22 create_identity.pool.confirming create_identity.pool.refund pool pool.amount pool.result screen snapshot
+identity_keys.rs 31 identity.keys_read_for identity_keys identity_keys.change identity_keys.reveal screen settings snapshot
+identity_picker.rs 7 collection.only settings snapshot
+identity_pool.rs 27 collection.art core.spend_dispatches create_identity.amount identity.editing identity.top_up pool.amount pool.shielding screen settings snapshot
+imgur.rs 5 identity.editing
+kit.rs 9 core receive screen send settings snapshot
+loading.rs 3 screen snapshot
+lock_coins.rs 1 create_identity.confirming
+lock_shortcut.rs 16 core screen send.amount settings settings.change settings.large_weaker snapshot switching wallet_menu
+login.rs 4 screen settings.lang_picker settings.theme snapshot
+low_login.rs 0 snapshot
+low_menu.rs 1 screen snapshot
+many_recipients.rs 40 core screen send send.amount send.coins.allowed send.coins.chosen send.confirming send.many send.recipient send.result settings snapshot
+masternode_registration.rs 3 screen snapshot
+masternodes.rs 18 dev.frozen_now screen settings snapshot
+message.rs 3 message
+missing_keys.rs 23 core identity_keys.change requests.open requests.refused screen settings snapshot
+mixed.rs 28 history.query send send.amount send.coins.coins send.confirming send.mixed send.mixed.agreed send.mixed.ask send.mixed.quote send.mixed.refusal_revealed send.mixed.revealed send.recipient send.suggested settings snapshot
+mixed_to_platform.rs 22 create_identity.pool.confirming create_identity.pool.from_mixed create_identity.pool.mixed create_identity.pool.mixed.agreed create_identity.result identity.top_up pool.amount pool.from_mixed pool.mixed pool.sources_open
+mixing_day.rs 5 history.filters.kinds history.query snapshot
+mod.rs 11 core core.reads snapshot
+modes.rs 8 screen settings settings.section snapshot
+name_suggest.rs 13 contacts core_told screen send send.names.sent send.recipient send.resolution settings
+name_waiting.rs 7 create_identity identity.adding_name send.asked send.recipient
+network_switch.rs 33 net_switch networks.app_dir networks.other_wallets networks.other_wallets_read networks.switched restart_ends restarted settings settings.switch_to snapshot
+new_identity.rs 29 create_identity create_identity.amount create_identity.result create_identity.step identity.top_up screen settings snapshot
+no_identity.rs 4 screen snapshot
+notes.rs 5 core send.note send.result snapshot
+onboarding.rs 8 networks.other_wallets onboarding screen settings settings.delete snapshot
+paid_once.rs 25 core.spend_dispatches identity.contest last_done pretend_paid tokens.issuer
+passphrase.rs 13 onboarding settings settings.check settings.empty_hint_closed settings.phrase_checked snapshot
+pause.rs 18 screen send.password settings settings.change settings.check settings.large_weaker snapshot unlock.error unlock.password unlock.waiting
+phrase_tree.rs 26 core onboarding screen settings settings.check settings.password settings.phrase_dialog settings.revealed settings.revealed_at snapshot unlock.password
+phrase_words.rs 6 onboarding settings settings.check
+plain_statuses.rs 2 settings
+pool_levels.rs 5 core.spend_dispatches pool.unshielding settings snapshot
+pool_moves.rs 18 core pool pool.continuing pool.flow pool.progress pool.result pool.shielding pool.signed pool.unshield_to snapshot
+pool_progress.rs 12 identity.top_up identity.top_up_flow last_done pool.flow pool.progress pretend_paid
+private_contacts.rs 146 contacts contacts.accepting contacts.adding contacts.flow core.hold_credit_contact core.public_contact_error core.spend_dispatches screen send send.amount send.asked send.contact_flow send.contact_result send.recipient send.resolution snapshot
+qa_login.rs 2 app_dir collection.trusted core.unlock_dispatches data_dir prefs_wallet settings.lang snapshot
+qr.rs 29 contacts.adding core requests.open requests.scanner send send.amount send.confirming send.qr send.recipient send.scanner snapshot
+receive_label.rs 13 receive.label receive.target screen snapshot
+resend.rs 1 snapshot
+scrolling.rs 7 core screen snapshot
+secret_lock.rs 9 core fund_address.flow.password identity.top_up_flow.password identity_keys.reveal message screen send.password settings.check settings.delete settings.each_off settings.large_weaker settings.password settings.phrase_dialog settings.xpub_dialog settings.xpub_password
+send.rs 30 send send.amount send.asked send.max send.recipient settings snapshot
+send_back.rs 24 back contacts.profile history.filters screen send send.amount send.confirming send.recipient send.result snapshot
+set_aside.rs 6 screen settings.report settings.section snapshot
+settings_apps.rs 2 requests.pasting snapshot
+signed_summaries.rs 3 contacts.flow send.amount
+smallest_window.rs 39 a.avatars collection.art core.started_operation requests.open screen send send.amount send.coins.ask send.coins.chosen send.coins.coins send.fee_custom send.recipient send.source settings settings.fee snapshot
+smallest_window/word_sources.rs 0 adding collection.preset_pin collection.selected collection.series contacts.adding contacts.profile contacts.read_asked core.started_operation create_identity create_identity.asked create_identity.check dev.preset_forgot fund_address history.filters.layer history.tokens_open identity.adding_name identity.created identity.forms_wait identity.keys_read_for identity.top_up onboarding pool.amount pool.flow pool.from_mixed pool.mixed pool.progress pool.shielding requests.budgets_asked requests.link_error requests.open requests.preset requests.refused send snapshot tokens.page unlock.forgot word_replies.budgets word_replies.collections word_replies.keys word_replies.new_phrase word_replies.phrase_accepted word_replies.quiz word_replies.saw_platform_update word_replies.tax word_replies.token_search_requested workshop
+spend.rs 28 core send send.amount send.confirming send.last_payment send.password send.password_wrong send.result send.signing send.waiting snapshot
+spend_flows.rs 8 identity.adding_name identity.editing identity_keys snapshot tokens.buying tokens.claiming tokens.issuer tokens.sending
+spoken_words.rs 11 receive receive.coins screen send.coins send.coins.answered_ask send.coins.ask send.coins.coins send.preview send.previewed send.recipient snapshot
+summary.rs 17 identity identity.top_up identity.top_up_flow.password requests requests.disconnecting send.confirming send.password send.waiting
+sync.rs 8 send.confirming settings settings.resync settings.section snapshot system_motion
+sync_ends.rs 2 contacts.result create_identity.result fund_address fund_address.flow identity.adding_name identity.top_up_result pool.progress pool.result send.result snapshot
+tab_sweep.rs 9 onboarding screen settings settings.check snapshot tokens.adding tokens.sending vault
+tax_category.rs 1 snapshot
+token_actions.rs 4 settings tokens.buying
+token_manage.rs 20 core.spend_dispatches screen snapshot tokens.issuer tokens.page
+token_windows.rs 16 snapshot tokens tokens.buying tokens.claiming
+tokens.rs 17 core screen settings tokens tokens.adding tokens.sending
+top_up_twice.rs 19 identity identity.top_up identity.top_up_flow identity.top_up_result pool pool.result snapshot
+update_check.rs 3 settings snapshot
+voting.rs 4 snapshot voting
+w10_copy.rs 5 collection collection.series snapshot
+wallets.rs 61 adding contacts.result core create_identity create_identity.flow create_identity.result fund_address fund_address.flow history.filters history.query identity identity.adding_name identity.editing identity.top_up_result message pool pool.flow pool.result screen settings.delete snapshot wallet_busy
+workshop.rs 33 history.query screen settings snapshot workshop workshop.given_asked workshop.model workshop.page
+xpub.rs 7 settings settings.xpub settings.xpub_dialog settings.xpub_password

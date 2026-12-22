@@ -103,6 +103,7 @@ pub fn kind_of(a: &Activity) -> u8 {
         | ModelCreated { .. } => kind::IDENTITY,
         ProposalCreated { .. }
         | NameRegistered { .. }
+        | NameGivenUp { .. }
         | NameClaimed { .. }
         | NameLinkWritten { .. }
         | NameContestEnded { .. } => kind::NAMES,

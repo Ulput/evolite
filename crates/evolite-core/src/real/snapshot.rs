@@ -2316,7 +2316,7 @@ pub(super) async fn keep_balances_fresh(
                     budgets.read_all(&chain).await;
                     budgets_at = Some(std::time::Instant::now());
                 }
-                // FEAT-0068 §3: below protocol 15, a look every [`PROTOCOL_LOOK_EVERY`].
+                // Below protocol 15, a look every [`PROTOCOL_LOOK_EVERY`].
                 let known = chain.proven_protocol().await;
                 if protocol_look_due(known, protocol_at.map(|at| at.elapsed())) {
                     chain.look_for_protocol(PROTOCOL_15).await;
@@ -2387,6 +2387,34 @@ impl AllCredits {
             *self.at.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
         }
         (all, asked)
+    }
+}
+
+/// How often a network not shown at protocol 15 yet is looked at again.
+const PROTOCOL_LOOK_EVERY: Duration = Duration::from_secs(600);
+use evolite_api::features::PROTOCOL_15;
+
+/// Whether a round looks at the network's protocol: it is not shown at 15 yet
+/// and the last look is [`PROTOCOL_LOOK_EVERY`] old, or there was none in this unlock.
+fn protocol_look_due(known: Option<u32>, since: Option<Duration>) -> bool {
+    known < Some(PROTOCOL_15) && since.is_none_or(|d| d >= PROTOCOL_LOOK_EVERY)
+}
+
+#[cfg(test)]
+mod protocol_look_tests {
+    use super::*;
+
+    /// Below 15 or unknown, a look at once and every ten
+    /// minutes; at 15 or later, none. Mutant: the look whatever is known → red.
+    #[test]
+    fn the_protocol_is_looked_at_only_below_15() {
+        let ago = |s| Some(Duration::from_secs(s));
+        assert!(protocol_look_due(None, None));
+        assert!(protocol_look_due(Some(14), None));
+        assert!(protocol_look_due(Some(14), ago(600)));
+        assert!(!protocol_look_due(Some(14), ago(599)));
+        assert!(!protocol_look_due(Some(15), None));
+        assert!(!protocol_look_due(Some(16), None));
     }
 }
 
@@ -3249,33 +3277,5 @@ mod pool_fee_tests {
         let before = unknown.pool_identity_create;
         measured_pool_fee(&mut unknown, &[2_170]);
         assert_eq!(unknown.pool_identity_create, before, "no floor: as set");
-    }
-}
-
-/// FEAT-0068 §3: how often a network not shown at protocol 15 yet is looked at again.
-const PROTOCOL_LOOK_EVERY: Duration = Duration::from_secs(600);
-use evolite_api::features::PROTOCOL_15;
-
-/// Whether a round looks at the network's protocol (FEAT-0068 §3): it is not shown at 15 yet
-/// and the last look is [`PROTOCOL_LOOK_EVERY`] old, or there was none in this unlock.
-fn protocol_look_due(known: Option<u32>, since: Option<Duration>) -> bool {
-    known < Some(PROTOCOL_15) && since.is_none_or(|d| d >= PROTOCOL_LOOK_EVERY)
-}
-
-#[cfg(test)]
-mod protocol_look_tests {
-    use super::*;
-
-    /// FEAT-0068 AC-T3 (the core's half): below 15 or unknown, a look at once and every ten
-    /// minutes; at 15 or later, none. Mutant: the look whatever is known → red.
-    #[test]
-    fn the_protocol_is_looked_at_only_below_15() {
-        let ago = |s| Some(Duration::from_secs(s));
-        assert!(protocol_look_due(None, None));
-        assert!(protocol_look_due(Some(14), None));
-        assert!(protocol_look_due(Some(14), ago(600)));
-        assert!(!protocol_look_due(Some(14), ago(599)));
-        assert!(!protocol_look_due(Some(15), None));
-        assert!(!protocol_look_due(Some(16), None));
     }
 }

@@ -1010,6 +1010,14 @@ pub fn activity_title(a: &Activity) -> String {
         ActivityKind::NameRegistered { label } => {
             format!(tr!("The name @{label} is registered"), label = label)
         }
+        ActivityKind::NameGivenUp {
+            label,
+            closed: false,
+        } => format!(tr!("Name @{} was freed"), label),
+        ActivityKind::NameGivenUp {
+            label,
+            closed: true,
+        } => format!(tr!("Name @{} was closed for good"), label),
         // N6: the claim, and how its vote ended.
         ActivityKind::NameClaimed { label } => {
             format!(tr!("Request for the name @{label}"), label = label)
@@ -1315,7 +1323,9 @@ pub fn activity_icon(a: &Activity) -> &'static str {
         | ActivityKind::ContactsResent { .. } => "contacts",
         ActivityKind::ProfileSaved => "identity",
         ActivityKind::ProposalCreated { .. } => "vote",
-        ActivityKind::NameRegistered { .. } | ActivityKind::NameLinkWritten { .. } => "identity",
+        ActivityKind::NameRegistered { .. }
+        | ActivityKind::NameGivenUp { .. }
+        | ActivityKind::NameLinkWritten { .. } => "identity",
         ActivityKind::NameClaimed { .. } | ActivityKind::NameContestEnded { .. } => "vote",
     }
 }
@@ -1368,7 +1378,7 @@ pub fn checked(p: Proof) -> bool {
     matches!(p, Proof::Proved | Proof::InstantLock | Proof::ChainLock)
 }
 
-/// R-3: what a screen reader adds to a checked line's name; the seal is no Tab stop of its own.
+/// what a screen reader adds to a checked line's name; the seal is no Tab stop of its own.
 pub const CHECKED: &str = tr!("cryptographically checked");
 
 /// R-2: what the seal says — in plain words, that evolite checked the network itself (its
@@ -1555,6 +1565,10 @@ pub fn error_text(e: &CoreError) -> String {
         CoreError::ContestFundChanged { fund } => {
             crate::screens::identity::contest::fund_changed(*fund)
         }
+        CoreError::NetworkNotReady { .. } => tr!(
+            "The network has not moved to Dash Platform protocol 15 yet. The action will appear by itself."
+        )
+        .into(),
         CoreError::NameUnavailable(check) => {
             crate::screens::identity::contest::unavailable(*check).into()
         }

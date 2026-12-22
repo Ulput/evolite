@@ -84,7 +84,8 @@ select_for() { # files on stdin -> the lines
       my @mods = sort grep { my $t = $tests{$_};
         $changed_tests{$_} || (%screens && grep { $_ eq "*" || $screens{$_} } @$t) } keys %tests;
       # On test edits check helper uniqueness, map coverage and the guards in ui_tests/mod.rs.
-      @mods = sort (@mods, qw(kit map)) if %changed_tests;
+      push @mods, "kit" if %changed_tests;
+      @mods = sort (@mods, qw(app_access map));
       my $subtree = %changed_tests ? "^app::ui_tests::[^:]+::" : "^app::ui_tests::";
       my $ui = "package(evolite-ui) and (not test(/$subtree/)"
         . (@mods ? " or test(/^app::ui_tests::(" . join("|", @mods) . ")::/)" : "") . ")";
@@ -171,23 +172,23 @@ EOF
   done
   local workshop_files=("$src"/screens/workshop/{mod.rs,model_page/series_parts.rs,new_collection.rs,new_model.rs})
   out=$(printf '%s\n' "${workshop_files[@]}" "$src/app/ui_tests/workshop.rs" | select_for)
-  grep -qxF 'sweep: screens=Collection,Send,Workshop langs=*' <<< "$out" || { echo "WRONG: Workshop sweep"; bad=1; }
+  grep -qxF 'sweep: screens=Collection,Masternodes,Send,Workshop langs=*' <<< "$out" || { echo "WRONG: Workshop sweep"; bad=1; }
   local expected
   expected=$(awk '$1 == "test" {
     for (i = 3; i <= NF; i++) {
-      if ($i ~ /^(Workshop|Collection|Send|\*)$/) { print $2; break }
+      if ($i ~ /^(Workshop|Collection|Masternodes|Send|\*)$/) { print $2; break }
     }
-  } END {print "kit"; print "map"}' "$MAP" | LC_ALL=C sort | paste -sd '|')
+  } END {print "app_access"; print "kit"; print "map"}' "$MAP" | LC_ALL=C sort | paste -sd '|')
   grep -qxF "tests: package(evolite-ui) and (not test(/^app::ui_tests::[^:]+::/) or test(/^app::ui_tests::($expected)::/))" <<< "$out" || {
     echo "WRONG: Workshop test modules differ from the map"; bad=1;
   }
   out=$(printf '%s\n' "${workshop_files[@]}" "$src/app/ui_tests/token_actions.rs" | select_for)
   grep -q '[(|]token_actions[|)]' <<< "$out" || { echo "WRONG: changed test module omitted"; bad=1; }
   out=$(printf '%s\n' "$src/app/ui_tests/workshop.rs" | select_for)
-  grep -qF '(kit|map|workshop)' <<< "$out" || { echo "WRONG: test-only change omits guards"; bad=1; }
+  grep -qF '(app_access|kit|map|workshop)' <<< "$out" || { echo "WRONG: test-only change omits guards"; bad=1; }
   # The send fix runs the send tests and the tests that walk every preset, not the tokens'.
   out=$(echo crates/evolite-ui/src/screens/send/fee.rs | select_for)
-  for m in send coins smallest_window tab_sweep; do
+  for m in send coins smallest_window tab_sweep app_access map; do
     grep -q "[(|]$m[|)]" <<< "$out" || { echo "WRONG: send/fee.rs: no test module $m"; bad=1; }
   done
   # The tokens fix does not run the send tests, wherever `send` stands in the list.

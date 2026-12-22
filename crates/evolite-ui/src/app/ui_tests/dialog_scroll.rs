@@ -61,8 +61,13 @@ pub(super) fn kept(kit: &Kit) -> Vec<String> {
     let dialog = seen(kit);
     let mut wrong = Vec::new();
     // A middle that scrolls keeps a few lines of the window, never a strip; in the
-    // one scroll down to two when the footer under it has grown (r4: the buttons come first).
-    let least = if dialog.one_scroll {
+    // one scroll down to two when the footer under it has grown (r4: the buttons come first),
+    // and when a kept summary is pinned with the footer inside the window (N13: the warning,
+    // the fee and the tick stay in sight while the choice scrolls under them).
+    let pinned_summary = dialog.id == egui::Id::new("give-up")
+        && dialog.footer.is_some_and(|f| window.contains_rect(f))
+        && dialog.summary.is_some_and(|(s, _)| window.contains_rect(s));
+    let least = if dialog.one_scroll || pinned_summary {
         crate::components::MIN_SCROLL
     } else {
         crate::components::MIN_MIDDLE
@@ -880,6 +885,15 @@ pub(super) fn known_open_form(app: &App, preset: &str, dialog: &str) -> bool {
                 .as_ref()
                 .is_some_and(|f| f.signed.is_none() && !f.mixed.waiting())
                 && !app.identity.top_up_flow.waiting()
+        }
+        ("give-up" | "give-up-close" | "give-up-confirm" | "give-up-free", "give-up") => {
+            app.identity.give_up.as_ref().is_some_and(|w| {
+                matches!(
+                    w.step,
+                    crate::screens::identity::give_up::Step::Choose { .. }
+                        | crate::screens::identity::give_up::Step::ConfirmClose(_)
+                ) && !w.flow.waiting()
+            })
         }
         ("language", "lang-picker") => app.settings.lang_picker,
         ("wallet-rename", "rename-wallet") => app.settings.rename.is_some(),

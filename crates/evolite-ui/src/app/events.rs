@@ -276,6 +276,9 @@ impl App {
                     self.notifier.show_contest(&note, identity, label);
                 }
             }
+            Event::GiveUpChoices { ask, label, result } => {
+                self.identity.on_give_up_choices(*ask, label, result);
+            }
             Event::NameChecked { label, result } => {
                 if *label == self.create_identity.asked {
                     self.create_identity.check = Some(result.clone());

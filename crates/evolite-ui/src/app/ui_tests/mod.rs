@@ -15,6 +15,7 @@ mod advanced;
 mod alignment;
 mod amount_marks;
 mod amounts;
+mod app_access;
 mod app_connect;
 mod as_known;
 mod backup_file;
@@ -48,6 +49,7 @@ mod fee_choice;
 mod fiat;
 mod focus;
 mod fund_address;
+mod give_up;
 mod history;
 mod identity_from_pool;
 mod identity_keys;
@@ -142,11 +144,66 @@ use kit::*;
 
 pub(super) type Kit = Harness<'static, App>;
 
-/// Passive progress fixtures seed a snapshot without starting a worker operation.
+/// All demo boundary traffic in order. Retain only the diagnostic vocabulary,
+/// never payloads. Snapshot/progress events have no diagnostic answer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DemoEntry {
+    Sent(&'static str),
+    Answer(&'static str, &'static str),
+    Event(std::mem::Discriminant<evolite_api::Event>),
+}
+
+fn demo_log(kit: &Kit) -> std::cell::Ref<'_, Vec<DemoEntry>> {
+    let core = &kit.state().core;
+    core.traffic.borrow()
+}
+
+/// Only commands issued after the visit began count. A stale, failed or
+/// unmatched reply cannot stand in for the answer to the new request.
+fn answered_since(
+    log: &[DemoEntry],
+    start: usize,
+    command: &str,
+    what: evolite_api::DoneWhat,
+) -> bool {
+    let mut pending = 0;
+    let mut answered = false;
+    for &entry in &log[start..] {
+        match entry {
+            DemoEntry::Sent(name) if name == command => pending += 1,
+            DemoEntry::Answer(name, result) if name == what.as_str() => {
+                if pending == 0 || result != "ok" {
+                    return false;
+                }
+                pending -= 1;
+                answered = true;
+            }
+            _ => {}
+        }
+    }
+    answered && pending == 0
+}
+
+#[test]
+fn the_second_visit_needs_its_own_successful_reply() {
+    use evolite_api::DoneWhat;
+    let request = DemoEntry::Sent("read_identity_keys");
+    let ok = DemoEntry::Answer("keys-read", "ok");
+    let failed = DemoEntry::Answer("keys-read", "failed");
+    let second =
+        |log: &[DemoEntry]| answered_since(log, 2, "read_identity_keys", DoneWhat::KeysRead);
+    assert!(!second(&[request, ok]));
+    assert!(!second(&[request, ok, request]));
+    assert!(!second(&[request, ok, ok, request]));
+    assert!(!second(&[request, ok, request, failed]));
+    assert!(second(&[request, ok, request, ok]));
+}
+
 /// Record actual dispatches from the first frame; never store command contents.
 pub(crate) struct TestCore {
     inner: evolite_core::Core,
     wake: std::sync::mpsc::Receiver<()>,
+    traffic: std::cell::RefCell<Vec<DemoEntry>>,
     started_operation: std::cell::Cell<bool>,
     unlock_dispatches: std::cell::Cell<u64>,
     spend_dispatches: std::cell::Cell<u64>,
@@ -163,6 +220,7 @@ impl TestCore {
         Self {
             inner,
             wake,
+            traffic: Default::default(),
             started_operation: Default::default(),
             unlock_dispatches: Default::default(),
             spend_dispatches: Default::default(),
@@ -180,6 +238,18 @@ impl TestCore {
     }
 
     pub(crate) fn events(&self) -> Vec<evolite_api::Event> {
+        use evolite_core::diag::{Record, answer};
+        let events = self.take_events();
+        self.traffic
+            .borrow_mut()
+            .extend(events.iter().map(|event| match answer(event) {
+                Some(Record::Answer { what, outcome }) => DemoEntry::Answer(what, outcome),
+                _ => DemoEntry::Event(std::mem::discriminant(event)),
+            }));
+        events
+    }
+
+    fn take_events(&self) -> Vec<evolite_api::Event> {
         #[cfg(feature = "credit-test-transport")]
         if let Some(transport) = self.credit_transport.borrow_mut().as_mut() {
             let mut events = self.inner.events();
@@ -246,6 +316,9 @@ impl TestCore {
             transport.confirm(*id, to, *amount);
             return;
         }
+        self.traffic
+            .borrow_mut()
+            .push(DemoEntry::Sent(evolite_core::diag::command_name(&command)));
         self.inner.send(command);
     }
 }
@@ -405,8 +478,9 @@ pub(super) fn settle(kit: &mut Kit) {
         );
         std::thread::sleep(Duration::from_millis(5));
         kit.step();
-        if kit.state().snapshot != last {
-            last = kit.state().snapshot.clone();
+        let current = &kit.state().snapshot;
+        if current != &last {
+            last.clone_from(current);
             quiet_since = Instant::now();
         }
     }

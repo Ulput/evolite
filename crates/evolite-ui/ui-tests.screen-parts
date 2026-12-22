@@ -1,0 +1,42 @@
+# Existing screen-specific UI functions. Remove the entry when the last local adapter goes.
+# <file under screens> <functions in source order> # <why the screen has this logic>
+activity.rs empty_list # History switches between resetting filters and the first transaction hint
+activity_card.rs card_footer # Activity actions depend on the kind of entry and pending answers
+budget/proposal/editor.rs summary # Proposal editor previews the proposed terms
+budget/proposal/layout.rs footer footer_with_note # Proposal actions can include an explanatory note
+budget/proposal/review.rs summary # Proposal review binds the values being submitted
+collection.rs empty # NFT search distinguishes loading, no identity and an empty collection
+connect2.rs request_summary request_footer footer_consent_line summary # Connection review binds requested permissions and consent to the actions
+contacts/add.rs add_summary add_footer # Contact invitation selects the payer and checks consent
+contacts/private.rs summary # Private contact review binds the contact terms
+contacts/profile.rs profile_footer # Profile actions include paying this contact
+create_identity.rs creating_steps # Identity creation maps live progress to Steps
+create_identity/pool.rs mixed_steps_card steps_card # Pool creation maps mixed and ordinary funding stages separately
+delete_wallet.rs delete_footer # Deletion confirmation distinguishes the current and another wallet
+fund_address/dialog.rs review_summary review_footer form_footer # Funding switches between the form and paid review
+fund_address/overview.rs steps_dialog # Funding progress has a separate dialog
+identity/add_name.rs form_footer review_summary review_footer # Name registration switches from entry to fee review
+identity/contest_card.rs card_footer # Contest actions depend on the result of the claim
+identity/give_up.rs summary footer # Release and permanent closure have different password and confirmation steps
+identity/key_change.rs pinned_summary footer password_footer summary # Key changes pin the review and ask for the password at the signing step
+identity/key_reveal.rs password_footer # Key reveal gates disclosure on the password
+identity/keys.rs keys_summary # Keys table describes purposes and status
+identity/top_up.rs core_summary core_footer # Top-up binds the source and fee to the payment action
+masternodes/registration.rs summary_section footer # Registration selects the review and actions for the current stage
+no_identity.rs empty_state # Missing identity offers creation or another network search
+onboarding/mod.rs steps # First-run navigation shows the current onboarding page
+overview.rs empty_hint # First payment hint is dismissed on wallet activity
+send/coins.rs warning_footer # Coin selection asks for destructive confirmation
+send/confirm.rs summary_ticks confirm_footer summary # Send binds risk acknowledgements and recipients to signing
+send/form.rs summary_card # Send preview includes source, recipient and note
+send/note.rs summary_note_row # Send review presents the optional note
+settings/backup.rs phrase_footer # Backup phrase flow changes the available actions by stage
+shielded/unshield.rs unshield_summary unshield_footer # Unshielding binds destination and consent to signing
+tokens/actions.rs claim_summary claim_footer bought_footer buy_footer buy_summary # Token claims, purchases and receipts have different actions
+tokens/dialogs.rs review_summary form_footer review_footer # Token transfer switches from the form to a paid review
+tokens/manage/issuer_window.rs issuer_summary issuer_footer # Issuer operations bind different terms to the action
+tokens/mod.rs unclear_footer empty # Token search can be repeated, uncertain writes cannot
+voting/vote.rs draw_vote_footer # Voting binds readiness and selections to the action
+workshop/model_page/series_parts.rs summary footer # Series review binds issuance terms to signing
+workshop/new_collection.rs summary steps # Collection publication has a review and progress view
+workshop/new_model.rs summary # Model publication previews the model terms

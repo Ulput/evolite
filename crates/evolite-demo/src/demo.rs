@@ -283,6 +283,35 @@ pub(crate) fn sale_line() -> Activity {
     }
 }
 
+/// A name given up, as the real core writes its History line once the network
+/// confirmed it.
+pub(crate) fn name_given_up_line(label: &str, closed: bool, at: i64) -> Activity {
+    let kind = ActivityKind::NameGivenUp {
+        label: label.to_owned(),
+        closed,
+    };
+    let (layers, flow) = evolite_common::layers::of(&kind, Chain::Platform);
+    Activity {
+        id: 900 + at.rem_euclid(1000) as u64,
+        kind,
+        chain: Chain::Platform,
+        at,
+        amount: -20_000,
+        proof: Proof::Proved,
+        txid: None,
+        fee: None,
+        block: None,
+        address: None,
+        layers,
+        flow,
+        key: format!("give-up:demo:{label}"),
+        detail: None,
+        note: None,
+        rate: None,
+        tax_transfer: false,
+    }
+}
+
 /// A price series' one History line, as the real core writes it when the series
 /// is done (`journal::series_entry`): what it did, to how many, and what it took.
 pub(crate) fn series_line(
@@ -1073,6 +1102,13 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 DpnsName {
                     label: "satoshi".into(),
                     primary: true,
+                    state: NameState::Registered,
+                    contest: None,
+                },
+                // A long, ordinary name, not contested: it may be freed (N3).
+                DpnsName {
+                    label: "satoshi-workshop-notes".into(),
+                    primary: false,
                     state: NameState::Registered,
                     contest: None,
                 },

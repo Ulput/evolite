@@ -298,6 +298,13 @@ fn every_spend() -> Vec<Spend> {
             },
             fund_understood: true,
         },
+        // A name given up, closed for good with its second confirmation.
+        Spend::GiveUpName {
+            label: "satoshi-test".into(),
+            document_id: "F5teLR3Vq4JjzQA7jgdGjZQvJbKpMubbu5dsC4MJd1Eh".into(),
+            close: true,
+            close_confirmed: true,
+        },
         Spend::Shield {
             from: ShieldSource::Core,
             amount: 10_000,
