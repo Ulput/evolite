@@ -74,21 +74,19 @@ def check_revisions(args, report):
         for checkout in (root, target):
             require(not git(checkout, "status", "--porcelain", "--untracked-files=all"))
     report["stage"] = "input_isolation"
-    for path in (args.assets, args.bundle, args.authorization):
+    for path in (args.assets, args.bundle):
         require(path.is_absolute() and not path.resolve().is_relative_to(target))
-    require(not args.authorization.resolve().is_relative_to(root))
-    require(not args.authorization.resolve().is_relative_to(args.bundle.resolve()))
     return directory
 
 
 def context(argv, report):
     parser = Parser(add_help=False, allow_abbrev=False)
-    for name in ("assets", "bundle", "authorization", "target-root"):
+    for name in ("assets", "bundle", "target-root"):
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--trust-revision", required=True)
     parser.add_argument("--run", required=True)
-    parser.add_argument("--mode", required=True, choices=("pr", "nightly", "release"))
+    parser.add_argument("--mode", required=True, choices=("pr", "nightly"))
     parser.add_argument("--require-shares", action="store_true")
     parser.add_argument("--require-valid-nodes", action="store_true")
     parser.add_argument("--profile", choices=("native", "shared"))
@@ -126,7 +124,7 @@ def trusted_run(args, report):
     for module in (admission, blocks, observations, release, regtest):
         require(Path(module.__file__).resolve() == directory / (module.__name__ + ".py"))
 
-    full = args.mode in ("nightly", "release")
+    full = args.mode == "nightly"
     report["required"] = {
         "shares": full or args.require_shares,
         "valid_nodes": full or args.require_valid_nodes or args.require_shares,
@@ -140,7 +138,7 @@ def trusted_run(args, report):
 
         def authorize():
             saved_stage = report["stage"]
-            admission.current(args, decision, report)
+            admission.check_window(decision, report)
             report["stage"] = saved_stage
 
         if report.get("profile"):
@@ -160,7 +158,7 @@ def trusted_run(args, report):
 
     check_revisions(args, report)
     try:
-        admission.current(args, decision, report)
+        admission.check_window(decision, report)
     except release.Blocked:
         return
     if report.get("profile") == "shared":
@@ -196,7 +194,7 @@ def execute(argv):
     if report["stage"] == "cleanup":
         report["infrastructure"] = "FAIL"
     if "groups" in report and not report.get("finalized"):
-        # A revoked grant or a changed checkout invalidates earlier observations.
+        # An expired decision or a changed checkout invalidates earlier observations.
         report.update(groups={}, finalized=False, evidence={})
     report["duration_ms"] = int((time.monotonic() - start) * 1000)
     return report

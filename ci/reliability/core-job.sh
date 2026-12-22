@@ -5,12 +5,9 @@ umask 077
 export PATH=/usr/bin:/bin
 work=$(mktemp -d)
 image=
-watcher=
-build=core-build-$RUN_ID
 cleanup() {
   local rc=$?
   trap - EXIT INT TERM
-  if [[ -n "$watcher" ]]; then kill "$watcher" 2>/dev/null || true; wait "$watcher" || true; fi
   if [[ -n "$image" ]]; then
     docker rm -f "$build" >/dev/null 2>&1 || true
     docker image rm "$image" >/dev/null || rc=1
@@ -22,26 +19,16 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 2' INT TERM
 
-[[ "$RUN_ID" =~ ^[0-9]+-[0-9]+$ && "$AUTHORITY" =~ ^https://[a-zA-Z0-9.-]+$ &&
-   "$AUTHORITY_PIN" =~ ^sha256//[A-Za-z0-9+/]{43}=$ ]] ||
-  { echo "BLOCKED live authorization"; exit 2; }
+[[ "${RUN_ID:-}" =~ ^[0-9]+-[0-9]+$ ]] || { echo "BLOCKED run identifier"; exit 2; }
+build=core-build-$RUN_ID
 target=$(realpath ../candidate)
 bundle=$PWD/ci/core-trust
-# The authority issues and revokes a fresh, public, non-secret record per attempt.
-# No redirects, tokens or credentials. Network failure also withdraws the grant.
-attempt=$RUN_ID-native
-grant() {
-  curl -q --silent --fail --max-time 6 --max-filesize 65536 --proto '=https' \
-    --pinnedpubkey "$AUTHORITY_PIN" "$AUTHORITY/$attempt.json" -o "$work/$attempt.next" &&
-    mv -f "$work/$attempt.next" "$work/$attempt.current"
-}
-grant || exit 2
 mkdir "$work/assets"
-python3 -I -S -B ci/reliability/core-fetch.py "$work/$attempt.current" "$work/assets" "$bundle" \
-  "$TRUST_REVISION" "$TARGET_SHA" "$attempt" "$MODE"
+python3 -I -S -B ci/reliability/core-fetch.py "$work/assets" "$bundle" \
+  "$TRUST_REVISION" "$TARGET_SHA" "$RUN_ID" "$MODE"
 
 # No PR commands on the host. Mount only runner system tools, a clean toolchain
-# and a read-only checkout. The build receives neither a grant nor a node.
+# and a read-only checkout. The build has no access to the node.
 sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends clang libx11-dev libxcursor-dev \
   libxrandr-dev libxi-dev libxkbcommon-dev libwayland-dev
@@ -56,7 +43,6 @@ image=$(tar -C "$work/root" -cf - . | docker import -)
 [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 2
 mkdir "$work/output"
 chmod 777 "$work/output"
-grant || exit 2
 # Only the disposable builder can fetch build dependencies. No host cache or
 # Docker socket. Its stdout, compiler messages and inputs never enter job logs.
 docker run -i --rm --name "$build" --pull=never --user=65534:65534 --cap-drop=ALL \
@@ -96,23 +82,13 @@ sha=$(sha256sum "$work/probe" | cut -d' ' -f1)
 rc=0
 for profile in native shared; do
   attempt=$RUN_ID-$profile
-  grant || exit 2
-  (
-    while sleep 3; do
-      if ! grant; then rm -f "$work/$attempt.current"; exit 2; fi
-    done
-  ) &
-  watcher=$!
   code=0
   python3 -I -S -B ci/reliability/dashcore/run.py \
-    --assets "$work/assets" --bundle "$work/bundle" --authorization "$work/$attempt.current" \
+    --assets "$work/assets" --bundle "$work/bundle" \
     --trust-revision "$TRUST_REVISION" --target-root "$target" --sha "$TARGET_SHA" \
     --mode "$MODE" --run "$attempt" --require-valid-nodes --require-shares \
     --profile "$profile" --worker "$work/probe" --worker-sha256 "$sha" --image "$image" || code=$?
   echo "profile=$profile EXIT=$code"
   if [[ $code == 1 ]]; then rc=1; elif [[ $code != 0 && $rc == 0 ]]; then rc=2; fi
-  kill "$watcher" || exit 2
-  wait "$watcher" || [[ $? == 143 ]] || exit 2
-  watcher=
 done
 exit "$rc"

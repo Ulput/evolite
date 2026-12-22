@@ -25,13 +25,22 @@ jobs:
       RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
       WORKFLOW_SHA: ${{ github.workflow_sha }}
     steps:
-      - name: Require independent approval configuration
+      - name: Validate reviewed revisions and caller
         shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          set -eu
+          set -euo pipefail
           [[ "$TRUST_REVISION" =~ ^[0-9a-f]{40}$ && "$TARGET_SHA" =~ ^[0-9a-f]{40}$ &&
              "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ && "$MODE" =~ ^(pr|nightly)$ ]] ||
             { echo "BLOCKED trust configuration EXIT=2"; exit 2; }
+          case "$GITHUB_EVENT_NAME:$MODE" in
+            pull_request:pr)
+              [[ "$TARGET_SHA" == "$PR_HEAD" ]] ||
+                { echo "BLOCKED unexpected PR target EXIT=2"; exit 2; } ;;
+            schedule:nightly|workflow_dispatch:nightly) ;;
+            *) echo "BLOCKED unexpected caller EXIT=2"; exit 2 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TRUST_REVISION }}
@@ -70,7 +79,4 @@ jobs:
       - name: Verify release and Guix, start private chains and compare with wallet
         shell: bash
         working-directory: reference
-        env:
-          AUTHORITY: ${{ vars.CORE_GRANT_ORIGIN }}
-          AUTHORITY_PIN: ${{ vars.CORE_GRANT_TLS_PIN }}
         run: bash ci/reliability/core-job.sh

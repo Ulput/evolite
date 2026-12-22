@@ -1,7 +1,8 @@
-"""Offline policy checks for a reviewed bundle and a separately delivered live grant."""
+"""Check the protected job context and the reviewed release decision."""
 
 import hashlib
 import json
+import os
 import re
 import time
 
@@ -27,13 +28,12 @@ def unique_fields(pairs):
     return result
 
 
-def read_record(path, expected=None):
+def read_record(path, expected):
     require(path.is_file() and not path.is_symlink())
     with path.open("rb") as stream:
         raw = stream.read(65537)
     require(len(raw) <= 65536)
-    if expected is not None:
-        require(hashlib.sha256(raw).hexdigest() == expected)
+    require(hashlib.sha256(raw).hexdigest() == expected)
     try:
         record = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
     except (ValueError, RecursionError):
@@ -87,21 +87,23 @@ def check_decision(decision, report):
             require(person["keyring_sha256"] == release.KEYRING_SHA256)
 
 
-def current(args, decision, report):
-    # This file must be supplied by the live approval authority, outside both
-    # checkouts. Withdrawal, replacement or expiration invalidates the run.
-    report["stage"] = "authorization"
-    grant = read_record(args.authorization)
-    require(set(grant) == {"status", "id", "decision_sha256", "trust_revision",
-                           "target_sha", "run", "mode", "issued_at", "expires_at"})
-    require(grant["status"] == "ACTIVE" and grant["id"] == decision["id"])
-    require(grant["decision_sha256"] == DECISION_SHA256)
-    require(grant["trust_revision"] == args.trust_revision and grant["target_sha"] == args.sha)
-    require(grant["run"] == args.run and grant["mode"] == args.mode)
+def check_job(args, report):
+    # GitHub gates job start. Bind each invocation to the reviewed job inputs.
+    report["stage"] = "job_context"
+    for value, name in ((args.trust_revision, "TRUST_REVISION"), (args.sha, "TARGET_SHA")):
+        require(re.fullmatch("[0-9a-f]{40}", value) and value == os.environ.get(name))
+    require(args.mode in ("pr", "nightly") and args.mode == os.environ.get("MODE"))
+    run = os.environ.get("RUN_ID", "")
+    require(re.fullmatch("[0-9]+-[0-9]+", run))
+    if args.profile:
+        require(args.profile in ("native", "shared"))
+        run += "-" + args.profile
+    require(args.run == run)
+
+
+def check_window(decision, report):
     report["stage"] = "validity"
-    require(type(grant["issued_at"]) is int and type(grant["expires_at"]) is int)
-    require(decision["valid_from"] <= grant["issued_at"] <= time.time()
-            < grant["expires_at"] <= decision["review_by"])
+    require(decision["valid_from"] <= time.time() < decision["review_by"])
 
 
 def verify_builder(directory, person, work):
@@ -123,7 +125,8 @@ def prepare(args, work, report):
     report["stage"] = "decision"
     decision = read_record(args.bundle / "decision.json", DECISION_SHA256)
     check_decision(decision, report)
-    current(args, decision, report)
+    check_job(args, report)
+    check_window(decision, report)
     report["decision_id"] = decision["id"]
     cosigner = work / "cosigner.gpg"
     co = decision["builders"][0]
@@ -135,7 +138,7 @@ def prepare(args, work, report):
         report["stage"] = name
         verify_builder(args.bundle / name, person, work / name)
         report["checks"]["guix_verified"] = number
-    current(args, decision, report)
+    check_window(decision, report)
     report["stage"] = "extract"
     release.extract_binaries(archive, work)
     return decision

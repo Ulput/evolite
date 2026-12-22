@@ -1,6 +1,7 @@
 """Offline checks for the real-node adapter. These never authorize a reference."""
 
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -10,10 +11,50 @@ from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "ci/reliability/dashcore"))
+import admission
 import observations as obs
 import regtest
 import release
 import run
+
+
+class FetchContract(unittest.TestCase):
+    def setUp(self):
+        self.job = obs.module("core_fetch", ROOT / "ci/reliability/core-fetch.py")
+        bundle = ROOT / "ci/core-trust"
+        self.decision = admission.read_record(bundle / "decision.json", admission.DECISION_SHA256)
+        self.argv = ["assets", str(bundle), "a" * 40, "b" * 40, "42-3", "nightly"]
+        self.enterContext(patch.dict(os.environ, TRUST_REVISION="a" * 40, TARGET_SHA="b" * 40,
+                                     RUN_ID="42-3", MODE="nightly"))
+        self.clock = self.enterContext(patch.object(admission.time, "time"))
+        self.clock.return_value = self.decision["valid_from"]
+        self.prepare = self.enterContext(patch.object(self.job, "prepare_bundle"))
+        self.fetch = self.enterContext(patch.object(self.job, "fetch"))
+
+    def test_reviewed_job_fetches_only_the_expected_release_files(self):
+        self.job.main(self.argv)
+        self.prepare.assert_called_once()
+        self.assertEqual([call.args[1] for call in self.fetch.call_args_list],
+                         [release.MANIFEST, release.ARCHIVE + ".asc", release.ARCHIVE])
+
+    def test_wrong_job_inputs_block_before_any_download(self):
+        for index, value in ((2, "c" * 40), (3, "d" * 40), (4, "42-2"), (5, "pr")):
+            argv = self.argv.copy()
+            argv[index] = value
+            with self.subTest(index=index), self.assertRaises(release.Blocked):
+                self.job.main(argv)
+        self.prepare.assert_not_called()
+        self.fetch.assert_not_called()
+
+    def test_decision_expiry_blocks_before_and_during_download(self):
+        for stage in range(4):
+            self.clock.side_effect = [self.decision["valid_from"]] * stage + [self.decision["review_by"]]
+            self.prepare.reset_mock()
+            self.fetch.reset_mock()
+            with self.subTest(stage=stage), self.assertRaises(release.Blocked):
+                self.job.main(self.argv)
+            self.assertEqual(self.prepare.called, stage > 0)
+            self.assertEqual(self.fetch.call_count, (0, 0, 2, 3)[stage])
 
 
 class ProviderError(Exception):
@@ -29,6 +70,25 @@ class Contract(unittest.TestCase):
         self.suite.probe = self.probe
         self.suite.special = SimpleNamespace(CheckFailed=ProviderError)
         self.suite.authorize = Mock()
+
+    def test_supervisor_binds_each_profile_to_the_reviewed_attempt(self):
+        for profile in ("native", "shared"):
+            attempt = "42-3-" + profile
+            argv = ["--assets", "assets", "--bundle", "bundle", "--target-root", "candidate",
+                    "--trust-revision", "a" * 40, "--sha", "b" * 40, "--mode", "pr",
+                    "--run", attempt, "--profile", profile, "--require-valid-nodes", "--require-shares",
+                    "--worker", str(Path(__file__).resolve()), "--worker-sha256", "c" * 64,
+                    "--image", "sha256:" + "d" * 64]
+            report = {}
+            with self.subTest(profile=profile), patch.object(sys, "platform", "linux"), \
+                    patch.object(run.platform, "machine", return_value="x86_64"), \
+                    patch.object(run.platform, "freedesktop_os_release", return_value={"ID": "ubuntu"}), \
+                    patch.dict(os.environ, TRUST_REVISION="a" * 40, TARGET_SHA="b" * 40,
+                               RUN_ID="42-3", MODE="pr"):
+                args = run.context(argv, report)
+                admission.check_job(args, report)
+                self.assertTrue(args.require_valid_nodes and args.require_shares)
+                self.assertEqual((report["profile"], report["run"]), (profile, attempt))
 
     def test_only_exact_error_is_a_refusal(self):
         refusal = b'{"id":2,"result":null,"error":{"code":-26,"message":"bad-txns-inputs-duplicate"}}'
@@ -120,7 +180,7 @@ class Contract(unittest.TestCase):
         obs.verdict(report)
         self.assertEqual(report["infrastructure"], "FAIL")
 
-    def test_revocation_invalidates_earlier_observations(self):
+    def test_interrupted_run_invalidates_earlier_observations(self):
         def interrupted(_, report):
             report.update(groups={"vote": {"result": "PASS"}}, evidence={"rpc_ready": True})
             raise PermissionError

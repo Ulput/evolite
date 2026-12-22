@@ -3,30 +3,55 @@
 The Ubuntu job runs on pull requests and every nightly, including a previously
 green commit. It never uses a cached node verdict. Run the workflow only after
 reviewing its bootstrap in a protected context. The two jobs calling it need
-read-only repository access. Do not grant pull requests secrets or write access.
+read-only repository access. Keep secrets and write access out of pull requests.
 
 ## Admission
 
-The workflow **cannot establish its own authority**. Require independent approval
-of the caller and reusable workflow outside the PR. Protect the `core-regtest`
-environment and review the exact workflow, target, and reference revisions before
-approving a run. Configure three non-secret variables there.
+Create and protect the GitHub environment `core-regtest` **before** enabling the
+job. Require a reviewer for every run and rerun. Disable protection bypass.
+Do not approve a run if these rules are missing. The job cannot establish or
+verify its own reviewer policy.
 
-* `CORE_TRUST_REVISION` selects the exact reviewed 40-hex commit in this repository.
-  It includes the verifier, both Python probes, reviewed workflow files, worker
-  source, shared fixtures and the approved public trust bundle. An unreviewed PR
-  SHA, mutable branch, tag or cache is not a suitable trust root.
-* `CORE_GRANT_ORIGIN` is the independently authenticated HTTPS origin of the
-  delivery authority. `CORE_GRANT_TLS_PIN` is its independently verified curl
-  public-key pin. Do not use credentials in this URL. A missing grant, TLS error,
-  expired decision, or unavailable authority blocks the run.
+Set one non-secret environment variable, `CORE_TRUST_REVISION`, to the full
+40-hex commit independently reviewed in this repository. Restrict changes to
+the environment and this variable. The commit contains the supervisor, both
+Python probes, caller and reusable workflows, worker source, shared fixtures
+and public trust bundle. Review changes to any of these before updating the
+variable. Never select an unreviewed PR revision, a mutable ref or a cache.
+
+Use **No restriction** for deployment branches and tags on this environment,
+with the required reviewer above. A `dev`-only rule blocks PR merge refs
+(`refs/pull/<number>/merge`). Scheduled runs also use the default branch's
+workflow even when testing `dev`. This policy lets other refs request approval,
+so reject unexpected callers. Do not put credentials in this environment.
+
+Before approving each attempt, inspect the exact workflow revision, including
+the caller and `core-regtest.yml`, against `CORE_TRUST_REVISION`. Check the
+target SHA separately. For a PR, review the merge workflow and the PR **head**
+as the candidate. For scheduled or manually dispatched nightly runs, verify
+the commit resolved by the `which` job. Reject unexpected changes before any
+runner starts. An altered workflow could omit its own checks.
+
+After approval, the job checks out three revisions independently, verifies
+their HEADs and clean status, and compares both workflow files byte for byte
+with the reviewed copies. It also checks the candidate Rust probe against
+the reference. Only the reference launches the supervisor. The fetcher and
+supervisor check their inputs against the job's trust and target SHAs, mode
+and run ID with attempt number. Each supervisor report also binds the profile.
+
+To withdraw approval, reject pending deployments, cancel affected runs in
+GitHub Actions immediately, and invalidate their results. Disable new approvals
+until the reference has been reviewed again. Changing the environment variable
+alone does not stop running jobs. There is no external polling or immediate
+interruption of an in-flight call. The supervisor separately enforces the
+release decision's time window before each RPC and after cleanup.
 
 ## Reference 24.0.7
 
 The [release](https://github.com/dashpay/dash/releases/tag/v24.0.7) is pinned to
 commit `2bd3a73303ad5c34259afbc540f37671098443dd`. The current approval runs
-from 2026-12-22 00:00 UTC until **2027-01-21 00:00 UTC**, subject to immediate
-revocation. The decision and certificate evidence hashes are in `ci/core-trust`.
+from 2026-12-22 00:00 UTC up to but excluding **2027-01-21 00:00 UTC**.
+The decision and certificate evidence hashes are in `ci/core-trust`.
 Only public metadata is checked in. The release signature and the first manifest
 signature bind Pasta's signing subkey ending in 2E3224B3 to the primary ending in
 ABE87984. The second manifest signature is knst's. Both cover the identical
@@ -59,23 +84,13 @@ knst and thephez. Renew the pins and decision only after repeating independent
 review of current public certificates and release provenance. A frozen keyring
 alone cannot detect subsequent revocation.
 
-The operator serves a fresh non-cacheable JSON record at
-`/<run_id>-<run_attempt>-<profile>.json` per profile (`native`, `shared`).
-Use exactly the fields `status`, `id`, `decision_sha256`, `trust_revision`,
-`target_sha`, `run` (filename without extension), `mode` (`pr` or `nightly`),
-`issued_at` and `expires_at` (Unix seconds inside the decision interval).
-Only `ACTIVE` is accepted. Never reuse an attempt. On revocation withdraw the
-records, cancel running jobs immediately and invalidate prior evidence. The
-supervisor refreshes the record during execution, checks it before each RPC
-and checks it again after cleanup. Polling alone cannot revoke an in-flight call.
-
 ## Execution
 
-Run `bash ci/reliability/core-job.sh` from the exact read-only reference, with
-its sibling detached `candidate` checkout and the environment shown in
-`.github/workflows/core-regtest.yml`. Use a disposable Ubuntu 24.04 x86_64
-runner with Git, curl, Docker, rustup, gpg, gpgv and Python 3.12. The script downloads
-only pinned public inputs for the node and its admission. It checks size
+The approved job runs `bash ci/reliability/core-job.sh` from the read-only
+reference with a sibling detached `candidate` checkout. It uses a disposable
+Ubuntu 24.04 x86_64 runner with Git, curl, Docker, rustup, gpg, gpgv and
+Python 3.12. The script downloads only pinned public inputs for the node
+and its admission. It checks size
 and SHA-256, verifies both manifest signatures, the detached archive signature and
 two independent Guix signatures, and checks their exact target entries before extracting only
 dashd and dash-cli. The build container fetches ordinary build dependencies

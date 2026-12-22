@@ -57,22 +57,22 @@ def prepare_bundle(reference, destination, decision):
 
 
 def main(argv):
-    grant, assets, bundle, trust, target, run, mode = argv
+    assets, bundle, trust, target, run, mode = argv
     release.check_pins()
     release.require(admission.digest(admission.DECISION_SHA256))
     decision = admission.read_record(Path(bundle) / "decision.json", admission.DECISION_SHA256)
     admission.check_decision(decision, {})
-    args = SimpleNamespace(authorization=Path(grant), trust_revision=trust, sha=target,
-                           run=run, mode=mode)
-    admission.current(args, decision, {})
+    args = SimpleNamespace(trust_revision=trust, sha=target, run=run, mode=mode, profile=None)
+    admission.check_job(args, {})
+    admission.check_window(decision, {})
     prepare_bundle(Path(bundle), Path(assets).parent / "bundle", decision)
-    admission.current(args, decision, {})
+    admission.check_window(decision, {})
     fetch(Path(assets), release.MANIFEST, release.MANIFEST_SIZE, release.MANIFEST_SHA256)
     fetch(Path(assets), release.ARCHIVE + ".asc", release.SIGNATURE_SIZE,
           release.ARCHIVE_SIGNATURE_SHA256)
-    admission.current(args, decision, {})
+    admission.check_window(decision, {})
     fetch(Path(assets), release.ARCHIVE, release.ARCHIVE_SIZE, release.ARCHIVE_SHA256)
-    admission.current(args, decision, {})
+    admission.check_window(decision, {})
 
 
 if __name__ == "__main__":

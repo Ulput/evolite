@@ -62,9 +62,10 @@ class ReleaseContract(unittest.TestCase):
             COSIGNER="C" * 40, ARCHIVE_SIGNATURE_SHA256=digest(b"detached"), SIGNATURE_SIZE=8,
             MANIFEST_SHA256=digest(self.manifest.read_bytes()),
         ))
-        self.args = SimpleNamespace(bundle=self.assets, assets=self.assets, run="attempt-3", mode="pr",
-                                    authorization=self.assets / "grant.json",
-                                    trust_revision="a" * 40, sha="b" * 40)
+        self.args = SimpleNamespace(bundle=self.assets, assets=self.assets, run="42-3-native",
+                                    mode="pr", profile="native", trust_revision="a" * 40, sha="b" * 40)
+        self.enter_patch(patch.dict(os.environ, TRUST_REVISION=self.args.trust_revision,
+                                    TARGET_SHA=self.args.sha, MODE="pr", RUN_ID="42-3"))
         self.decision = {
             "id": "sample", "policy": "dash-release-v1", "approval": "APPROVED",
             "owner": "owner", "reviewer": "reviewer", "delivery": "delivery", "review": "APPROVED",
@@ -87,10 +88,6 @@ class ReleaseContract(unittest.TestCase):
                 "authority_record": str(index) * 64, "keyring_sha256": digest(ring),
                 "sums_sha256": digest(self.line), "signature_sha256": digest(signature),
             })
-        self.grant = {
-            "status": "ACTIVE", "id": "sample", "trust_revision": self.args.trust_revision, "mode": "pr",
-            "target_sha": self.args.sha, "run": self.args.run, "issued_at": 150, "expires_at": 400,
-        }
         self.pin_decision()
         self.clock = self.enter_patch(patch.object(admission.time, "time", return_value=200))
         self.gpgv = self.enter_patch(patch.object(release.subprocess, "run"))
@@ -116,8 +113,6 @@ class ReleaseContract(unittest.TestCase):
         raw = json.dumps(self.decision).encode()
         (self.assets / "decision.json").write_bytes(raw)
         self.enter_patch(patch.object(admission, "DECISION_SHA256", digest(raw)))
-        self.grant["decision_sha256"] = digest(raw)
-        self.args.authorization.write_bytes(json.dumps(self.grant).encode())
 
     def enter_patch(self, mock):
         value = mock.start()
@@ -151,50 +146,52 @@ class ReleaseContract(unittest.TestCase):
         self.gpgv.assert_not_called()
 
     def test_expired_decision_at_review_boundary(self):
-        self.grant["expires_at"] = self.decision["review_by"]
-        self.pin_decision()
         self.clock.return_value = self.decision["review_by"]
         self.blocked_before_tar("validity")
         self.gpgv.assert_not_called()
 
-    def test_expired_attempt_grant(self):
-        self.clock.return_value = self.grant["expires_at"]
+    def test_future_decision(self):
+        self.clock.return_value = self.decision["valid_from"] - 1
         self.blocked_before_tar("validity")
+        self.gpgv.assert_not_called()
 
-    def test_revoked_revision_after_verification(self):
-        verify = self.gpgv.side_effect
-
-        def revoke(*args, **kwargs):
-            verdict = verify(*args, **kwargs)
-            if self.gpgv.call_count == 5:
-                self.grant["status"] = "REVOKED"
-                self.args.authorization.write_bytes(json.dumps(self.grant).encode())
-            return verdict
-
-        self.gpgv.side_effect = revoke
-        self.blocked_before_tar("authorization")
+    def test_expiry_after_guix_verification_prevents_extraction(self):
+        self.clock.side_effect = [self.decision["valid_from"], self.decision["review_by"]]
+        self.blocked_before_tar("validity")
+        self.assertEqual(self.gpgv.call_count, 5)
         self.assertEqual(self.report["checks"]["guix_verified"], 2)
 
-    def test_replayed_attempt_grant(self):
-        self.args.run = "other-attempt"
-        self.blocked_before_tar("authorization")
+    def test_replayed_attempt(self):
+        self.args.run = "42-2-native"
+        self.blocked_before_tar("job_context")
 
-    def test_wrong_mode_grant(self):
+    def test_wrong_profile(self):
+        self.args.profile = "shared"
+        self.blocked_before_tar("job_context")
+
+    def test_wrong_mode(self):
         self.args.mode = "nightly"
-        self.blocked_before_tar("authorization")
+        self.blocked_before_tar("job_context")
 
-    def test_missing_live_grant(self):
-        self.args.authorization.unlink()
-        self.blocked_before_tar("authorization")
+    def test_missing_job_context(self):
+        for name in ("RUN_ID", "TRUST_REVISION", "TARGET_SHA", "MODE"):
+            with self.subTest(name=name), patch.dict(os.environ):
+                del os.environ[name]
+                self.blocked_before_tar("job_context")
+        self.gpgv.assert_not_called()
 
     def test_unapproved_independent_review(self):
         self.decision["review"] = "PENDING"
         self.pin_decision()
         self.blocked_before_tar("decision")
 
-    def test_grant_for_other_trust_revision(self):
+    def test_wrong_trust_revision(self):
         self.args.trust_revision = self.args.sha
-        self.blocked_before_tar("authorization")
+        self.blocked_before_tar("job_context")
+
+    def test_wrong_candidate_revision(self):
+        self.args.sha = self.args.trust_revision
+        self.blocked_before_tar("job_context")
 
     def test_unpinned_decision(self):
         (self.assets / "decision.json").write_bytes(b"{}")
@@ -536,21 +533,17 @@ class RunnerContract(unittest.TestCase):
     def test_incorrect_target_head(self):
         self.revision_failure("target_head", target="a")
 
-    def test_revocation_at_handoff_invalidates_all_levels(self):
+    def test_expiry_at_handoff_invalidates_all_levels(self):
         args = SimpleNamespace(mode="nightly")
-
-        def revoked(args, decision, report):
-            report["stage"] = "authorization"
-            raise release.Blocked
-
+        decision = {"valid_from": 100, "review_by": 500}
         with patch.object(run, "context", return_value=args), \
                 patch.object(run, "check_revisions", return_value=Path(run.__file__).resolve().parent), \
-                patch.object(admission, "prepare"), patch.object(regtest, "run_node"), \
-                patch.object(admission, "current", side_effect=revoked):
+                patch.object(admission, "prepare", return_value=decision), \
+                patch.object(regtest, "run_node"), patch.object(admission.time, "time", return_value=500):
             result = run.execute([])
         self.assertTrue(result["checks"]["cleaned"])
         self.assertEqual(result["infrastructure"], "BLOCKED")
-        self.assertEqual(result["stage"], "authorization")
+        self.assertEqual(result["stage"], "validity")
         self.assertEqual(set(result["readiness"].values()), {"BLOCKED"})
 
     def test_error_cleanup_and_redaction(self):
