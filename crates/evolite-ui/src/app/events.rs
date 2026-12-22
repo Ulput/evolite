@@ -587,6 +587,10 @@ impl App {
 }
 
 #[cfg(all(test, demo_core, feature = "dev-tools"))]
+#[path = "../../../../tests/reliability/ui_races/route.rs"]
+mod ui_races_route;
+
+#[cfg(all(test, demo_core, feature = "dev-tools"))]
 mod shared_exit_events_tests {
     use super::*;
     #[test]
