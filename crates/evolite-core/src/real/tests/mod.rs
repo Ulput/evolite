@@ -14,6 +14,7 @@ mod folder_tests;
 mod identity_tests;
 mod not_seen_tests;
 mod notes_tests;
+mod offline_jobs;
 mod passphrase_tests;
 mod payment_tests;
 mod snapshot_tests;
@@ -66,6 +67,13 @@ pub(super) fn core_with_vault(name: &str, password: &str) -> Real {
     vault::save(&paths.vault, &file).unwrap();
     let (out, _) = std::sync::mpsc::channel();
     Real::new(dir, TEST_WALLET.into(), out, Arc::new(|| {}))
+}
+
+/// Unlock starts identity discovery behind the Platform readiness gate. Stop it
+/// before setting a synthetic ready status on a store-only chain.
+pub(super) fn stop_offline_discovery(core: &Real) {
+    core.discovery_run.fetch_add(1, Ordering::Relaxed);
+    let _ = core.keyed_tasks.cut();
 }
 
 fn pw(text: &str) -> Password {
@@ -247,8 +255,15 @@ fn debug(event: &Option<Event>) -> String {
     format!("{event:?}")
 }
 
-/// Every spend there is.
-fn every_spend() -> Vec<Spend> {
+/// Spends reaching the password gate. A proposal needs a live review ticket
+/// first and has its own gate tests in budget_tests.
+pub(super) fn every_spend() -> Vec<Spend> {
+    use evolite_api::series::{NewModel, SeriesKind, SeriesTarget};
+    let recipient = |to: &str| SendTo {
+        to: to.into(),
+        amount: 10_000,
+        all: false,
+    };
     vec![
         Spend::Send {
             coins: None,
@@ -386,6 +401,78 @@ fn every_spend() -> Vec<Spend> {
         Spend::ShieldFromMixed {
             amount: 1_000_000,
             accept_excess: 0,
+        },
+        Spend::SendMany {
+            id: 72,
+            recipients: vec![recipient("one"), recipient("two")],
+            note: None,
+            rate: None,
+            coins: None,
+            fee_rate: None,
+            fee_shown: None,
+        },
+        Spend::SetNameLink {
+            label: "alice".into(),
+            url: None,
+        },
+        Spend::UnshieldToCore { amount: 10_000 },
+        Spend::SendToken {
+            token_id: "missing".into(),
+            to: "alice".into(),
+            amount: 1,
+        },
+        Spend::ClaimToken {
+            token_id: "missing".into(),
+            scheduled: true,
+        },
+        Spend::BuyToken {
+            token_id: "missing".into(),
+            count: 1,
+            agreed: 5,
+        },
+        Spend::IssuerAction {
+            token_id: "missing".into(),
+            op: evolite_api::tokens::IssuerOp::Burn { amount: 1 },
+        },
+        Spend::UpdateKeys {
+            identity: "owner".into(),
+            add: vec![evolite_api::key_plan::KeyRequest::Tokens],
+            disable: vec![],
+        },
+        Spend::RegisterContract {
+            identity: "owner".into(),
+            draft: evolite_api::contracts::ContractDraft::NftCollection {
+                description: None,
+                keywords: vec![],
+                main_contract: None,
+            },
+            fee_max: 1,
+        },
+        Spend::NftBatch {
+            target: SeriesTarget {
+                identity: "owner".into(),
+                contract: "c".into(),
+                model: "m".into(),
+            },
+            kind: SeriesKind::Mint { count: 1 },
+            fee_max: 1,
+        },
+        Spend::ContinueSeries { id: 1, fee_max: 1 },
+        Spend::CreateModel {
+            identity: "owner".into(),
+            contract: "c".into(),
+            model: NewModel {
+                name: "example".into(),
+                description: String::new(),
+                supply: 1,
+                image: vec![],
+            },
+            mint: 1,
+            fee_max: 1,
+        },
+        Spend::ResendRequests {
+            identity: "owner".into(),
+            contact: None,
         },
     ]
 }

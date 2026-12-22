@@ -792,7 +792,13 @@ async fn with_the_setting_on_no_spend_goes_without_the_right_password() {
             ask: 0,
             large_confirmed: false,
         };
-        let (event, _) = core.handle(none).await;
+        let (event, changed) = core.handle(none).await;
+        assert_eq!(entry(&mut core, TEST_WALLET).wrong_tries, 0);
+        assert!(changed);
+        assert!(core.spend_ask.is_none() && !core.identity_busy.is_busy());
+        assert_eq!(count(&core.chain.proof_reads), 0);
+        assert_eq!(count(&core.chain.starts), 0);
+        assert_eq!(core.journal.count(), 0);
         assert_eq!(
             debug(&event),
             debug(&Some(
@@ -808,7 +814,13 @@ async fn with_the_setting_on_no_spend_goes_without_the_right_password() {
             ask: 0,
             large_confirmed: false,
         };
-        let (event, _) = core.handle(wrong).await;
+        let (event, changed) = core.handle(wrong).await;
+        assert_eq!(entry(&mut core, TEST_WALLET).wrong_tries, 1);
+        assert!(changed);
+        assert!(core.spend_ask.is_none() && !core.identity_busy.is_busy());
+        assert_eq!(count(&core.chain.proof_reads), 0);
+        assert_eq!(count(&core.chain.starts), 0);
+        assert_eq!(core.journal.count(), 0);
         assert_eq!(
             debug(&event),
             debug(&Some(op.refused(CoreError::WrongPassword).answering(0))),
@@ -1082,20 +1094,40 @@ async fn every_spend_that_takes_the_identity_waits_before_the_password() {
             grant: Some(evolite_api::SessionGrant { keys: vec![] }),
         },
     ];
-    for op in spends {
+    let more = every_spend().into_iter().filter(|op| {
+        matches!(
+            op,
+            Spend::CreateIdentityFromPool { .. }
+                | Spend::CreateIdentityFromMixed { .. }
+                | Spend::TopUpFromMixed { .. }
+                | Spend::ResendRequests { .. }
+                | Spend::RegisterContract { .. }
+                | Spend::NftBatch { .. }
+                | Spend::ContinueSeries { .. }
+                | Spend::CreateModel { .. }
+                | Spend::CreateProposal { .. }
+                | Spend::GiveUpName { .. }
+        )
+    });
+    for op in spends.into_iter().chain(more) {
         assert!(op.takes_identity(), "{op:?}");
         let what = op.what();
-        let (event, _) = core
+        let (event, changed) = core
             .handle(Command::Spend {
                 op: op.clone(),
                 password: Some(pw("wrong")),
-                ask: 0,
+                ask: 73,
                 large_confirmed: false,
             })
             .await;
+        assert!(changed && core.identity_busy.is_busy());
+        assert_eq!(entry(&mut core, "aaaa0001").wrong_tries, 0);
+        assert_eq!(count(&core.chain.proof_reads), 0);
+        assert_eq!(count(&core.chain.starts), 0);
+        assert!(core.spend_ask.is_none() && core.journal.count() == 0);
         let refused_busy = matches!(
             &event,
-            Some(Event::Done { what: w, result: Err(CoreError::NotAvailable(words)), .. })
+            Some(Event::Done { what: w, result: Err(CoreError::NotAvailable(words)), ask: Some(73) })
                 if *w == what && (words.contains("busy") || words.contains("already being made"))
         );
         assert!(refused_busy, "{op:?}: {event:?}");
@@ -1661,6 +1693,35 @@ async fn shared_participation_commands_require_unlock_and_password() {
         signed_shares: vec![],
         own_funding_signed: false,
     };
+    let vault = std::fs::read(&core.paths.vault).unwrap();
+    let (exit, changed) = core
+        .handle(Command::ReviewSharedExit {
+            ask: 17,
+            pro_tx: "aa".repeat(32),
+            share_index: 0,
+            fee: 100_000,
+        })
+        .await;
+    assert!(changed);
+    assert!(matches!(exit, Some(Event::SharedExitReviewed(17, Err(error))) if error == locked()));
+    let (funding, changed) = core
+        .handle(Command::SignSharedFunding {
+            ask: 18,
+            path: String::new(),
+            approved: review.clone(),
+            password: pw("wrong"),
+        })
+        .await;
+    assert!(changed);
+    assert!(
+        matches!(funding, Some(Event::SharedProposalFundingSigned(18, Err(error))) if error == locked())
+    );
+    assert_eq!(entry(&mut core, &id).wrong_tries, 0);
+    assert!(core.unlocked.is_none() && !core.chain.store_open());
+    assert_eq!(count(&core.chain.proof_reads), 0);
+    assert_eq!(count(&core.chain.starts), 0);
+    assert_eq!(core.journal.count(), 0);
+    assert!(std::fs::read(&core.paths.vault).unwrap() == vault);
     let reward_review = evolite_api::SharedRewardReview {
         pro_tx: "aa".repeat(32),
         share_index: 0,

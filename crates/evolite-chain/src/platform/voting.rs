@@ -206,7 +206,18 @@ impl crate::spv::chain::Chain {
             ..Default::default()
         };
         let pro_tx = pro_tx_from_display(display)?;
-        match check_masternode_voting_key(&sdk, pro_tx, hash).await {
+        let check = check_masternode_voting_key(&sdk, pro_tx, hash);
+        #[cfg(test)]
+        let check = async {
+            if tests::PAGES.try_with(|_| ()).is_ok() {
+                VotingKeyCheck::Valid {
+                    voter_identity: Identifier::from([5; 32]),
+                }
+            } else {
+                check.await
+            }
+        };
+        match check.await {
             VotingKeyCheck::Valid { .. } => {}
             VotingKeyCheck::Invalid(_) => {
                 result.key_refused = true;
@@ -219,14 +230,32 @@ impl crate::spv::chain::Chain {
         const PAGE: u16 = 100;
         loop {
             let query = node_vote_page(pro_tx, cursor, PAGE);
-            let (page, meta): (ResourceVotesByIdentity, _) =
-                ResourceVoteWithCount::fetch_many_with_metadata(&sdk, query, None)
-                    .await
-                    .map_err(|e| e.to_string())?;
-            if meta.height < height {
+            #[cfg(test)]
+            let request = (query.start_at, query.limit, query.order_ascending);
+            let fetch = async {
+                let (page, meta): (ResourceVotesByIdentity, _) =
+                    ResourceVoteWithCount::fetch_many_with_metadata(&sdk, query, None)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                Ok::<_, String>((page, meta.height))
+            };
+            #[cfg(test)]
+            let fetch = async {
+                match tests::PAGES
+                    .try_with(|pages| pages.borrow_mut().pop_front().expect("unexpected page"))
+                {
+                    Ok((expected, page)) => {
+                        assert_eq!(request, (expected, Some(100), true));
+                        page
+                    }
+                    Err(_) => fetch.await,
+                }
+            };
+            let (page, at) = fetch.await?;
+            if at < height {
                 return Err("vote page went backwards".into());
             }
-            height = meta.height;
+            height = at;
             let more = page.len() == usize::from(PAGE);
             let mut last = cursor.map(|(id, _)| id);
             for (id, row) in page {
@@ -497,7 +526,89 @@ pub mod offline {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dash_sdk::query_types::{ResourceVoteWithCount, ResourceVotesByIdentity};
     use dpp::serialization::Signable;
+    type Page = (
+        Option<([u8; 32], bool)>,
+        Result<(ResourceVotesByIdentity, u64), String>,
+    );
+    tokio::task_local! {pub(super) static PAGES: std::cell::RefCell<std::collections::VecDeque<Page>>;}
+
+    fn page(from: u8, to: u8) -> ResourceVotesByIdentity {
+        (from..=to)
+            .map(|id| {
+                let Vote::ResourceVote(resource_vote) =
+                    name_vote(&format!("name{id}"), &Choice::Lock).unwrap()
+                else {
+                    panic!("expected resource vote")
+                };
+                (
+                    Identifier::from([id; 32]),
+                    Some(ResourceVoteWithCount {
+                        resource_vote,
+                        vote_count: 2,
+                    }),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn offline_vote_pages_require_monotone_height_and_exclusive_cursor() {
+        let (chain, _wallet, _) = crate::chain::offline_wallet("offline-vote-pages").await;
+        let node = "07".repeat(32);
+        let hash = [3; 20];
+        let read = |pages: Vec<Page>| {
+            PAGES.scope(
+                std::cell::RefCell::new(pages.into()),
+                chain.votes_by_node(&node, &hash),
+            )
+        };
+        let empty = read(vec![(None, Ok((Default::default(), 42)))])
+            .await
+            .unwrap();
+        assert!(empty.read && empty.votes.is_empty());
+        let next = Some(([100; 32], false));
+        let full = || (None, Ok((page(1, 100), 42)));
+        for second in [
+            Err("missing page".into()),
+            Ok((page(101, 101), 41)),
+            Ok((page(100, 101), 43)),
+            Ok((
+                [(Identifier::from([101; 32]), None)].into_iter().collect(),
+                43,
+            )),
+        ] {
+            assert!(read(vec![full(), (next, second)]).await.is_err());
+        }
+        let votes = read(vec![full(), (next, Ok((page(101, 101), 43)))])
+            .await
+            .unwrap();
+        assert!(votes.read);
+        assert_eq!(votes.votes.len(), 101);
+        assert_eq!(
+            votes
+                .votes
+                .get(&evolite_common::dpns::normalized("name101")),
+            Some(&(Choice::Lock, 2))
+        );
+        chain.stop().await;
+    }
+
+    #[tokio::test]
+    async fn offline_vote_successful_broadcast_requires_its_confirmation() {
+        use evolite_api::voting::Outcome;
+        for outcome in [
+            Outcome::Counted,
+            Outcome::Rejected { code: 40304 },
+            Outcome::Unclear,
+        ] {
+            assert_eq!(
+                confirm_broadcast(Ok::<_, String>(()), std::future::ready(outcome.clone())).await,
+                outcome
+            );
+        }
+    }
 
     #[test]
     fn voting_key_diagnostics_hide_the_signer_and_the_secret() {

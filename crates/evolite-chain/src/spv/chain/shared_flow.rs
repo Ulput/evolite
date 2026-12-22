@@ -2944,4 +2944,41 @@ mod tests {
         assert_eq!(err, SharedError::MasternodeListNotSynced);
         fixture.finish().await;
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn offline_registration_reward_update_rechecks_membership_before_owner_key() {
+        let f = build_fixture("offline-update-membership", Case::Base).await;
+        let mut review = f
+            .chain
+            .review_shared_reward(
+                &f.wallet,
+                &f.tx.txid().to_string(),
+                1,
+                &p2pkh_address([0x88; 20]).to_string(),
+            )
+            .await
+            .unwrap();
+        f.chain
+            .set_status(|s| s.masternodes.as_mut().unwrap().height -= 1);
+        let e = f
+            .chain
+            .prepare_shared_reward_with(&f.wallet, &f.keys, &review, |_| {
+                panic!("stale list requested a key")
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(e, SharedError::MasternodeListNotSynced);
+        f.chain
+            .set_status(|s| s.masternodes.as_mut().unwrap().height += 1);
+        review.pro_tx = Txid::from_byte_array([9; 32]).to_string();
+        let e = f
+            .chain
+            .prepare_shared_reward_with(&f.wallet, &f.keys, &review, |_| {
+                panic!("foreign node requested a key")
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(e, SharedError::RegistrationNotInActiveList);
+        f.finish().await;
+    }
 }

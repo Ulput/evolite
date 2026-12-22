@@ -1544,3 +1544,6 @@ impl Real {
 fn fee_rate_refusal() -> CoreError {
     CoreError::NotAvailable(tr!("The fee must be from 1,000 to 1,000,000 duffs per kB").into())
 }
+
+#[cfg(test)]
+mod offline_tests;

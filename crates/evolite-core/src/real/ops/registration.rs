@@ -2697,4 +2697,106 @@ mod tests {
                 if text.contains("insufficient data")
         ));
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn offline_registration_incomplete_list_retains_unconfirmed_rows_on_disk() {
+        let dir = temp_dir("partial-list");
+        make_vault(&dir, "0000beef");
+        let mut core = open_running_core(&dir, "0000beef").await;
+        crate::real::tests::stop_offline_discovery(&core);
+        let (a, b) = ("ab".repeat(32), "cd".repeat(32));
+        for id in [&a, &b] {
+            core.registration.pending.push(StoredPending {
+                transfer: None,
+                id: id.clone(),
+                kind: StoredKind::Regular,
+                state: StoredState::Unknown,
+                service: None,
+                collateral: None,
+                signed_hex: "00".into(),
+            });
+        }
+        core.registration.persist().unwrap();
+        let path = core.registration.path.clone();
+        let before = std::fs::read(&path).unwrap();
+        for list in [
+            None,
+            Some((99, true)),
+            Some((100, false)),
+            Some((101, true)),
+        ] {
+            core.chain.set_status(|s| {
+                s.phase = evolite_chain::sync::Phase::Synced;
+                s.wallet_synced = Some(100);
+                s.wallet_at_tip = Some(100);
+                s.headers = Some(evolite_chain::sync::Stage {
+                    height: 100,
+                    target: 100,
+                    done: true,
+                });
+                s.masternodes = list.map(|(height, done)| evolite_chain::sync::Stage {
+                    height,
+                    target: 100,
+                    done,
+                });
+            });
+            let (status, calls) =
+                Chain::with_registration_source_for_test(Some(a.clone()), async {
+                    let status = core.registration_status(&a).await;
+                    core.confirm_pending_registrations(&[confirmed_node(a.clone())])
+                        .await;
+                    status
+                })
+                .await;
+            assert_eq!(status, Err(CoreError::NotSynced));
+            assert!(calls.is_empty());
+            assert!(std::fs::read(&path).unwrap() == before);
+            let stored = RegistrationState::new(path.clone());
+            assert_eq!(stored.pending.len(), 2);
+            assert!(
+                stored
+                    .pending
+                    .iter()
+                    .all(|row| row.state == StoredState::Unknown)
+            );
+        }
+        core.chain.set_status(|s| {
+            s.masternodes = Some(evolite_chain::sync::Stage {
+                height: 100,
+                target: 100,
+                done: true,
+            })
+        });
+        let (status, calls) =
+            Chain::with_registration_source_for_test(None, core.registration_status(&a)).await;
+        assert_eq!(calls, [a.clone()]);
+        assert_eq!(status.unwrap(), RegistrationStatus::NotFound);
+        assert_eq!(
+            RegistrationState::new(path.clone()).pending[0].state,
+            StoredState::NotFound
+        );
+        let (_, calls) = Chain::with_registration_source_for_test(Some(a.clone()), async {
+            assert_eq!(
+                core.registration_status(&a).await.unwrap(),
+                RegistrationStatus::Pending
+            );
+            core.confirm_pending_registrations(&[]).await;
+            assert_eq!(
+                RegistrationState::new(path.clone()).pending[0].state,
+                StoredState::Pending
+            );
+            for _ in 0..2 {
+                core.confirm_pending_registrations(&[confirmed_node(a.clone())])
+                    .await;
+            }
+        })
+        .await;
+        assert_eq!(calls, [a.clone(), a.clone()]);
+        let remaining = RegistrationState::new(path);
+        assert_eq!(remaining.pending.len(), 1);
+        assert_eq!(remaining.pending[0].id, b);
+        assert_eq!(remaining.pending[0].state, StoredState::Unknown);
+        assert!(core.registration.relayed.is_empty());
+        core.chain.stop().await;
+    }
 }

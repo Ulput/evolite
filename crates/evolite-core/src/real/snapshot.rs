@@ -5,6 +5,9 @@ use evolite_chain::lock_status;
 use key_wallet::managed_account::transaction_record::TransactionRecord;
 use platform_wallet::{ManagedIdentity, PlatformWallet};
 
+#[cfg(test)]
+mod offline_tests;
+
 /// An identity of this wallet by its id, as a card names it.
 fn identity_ref(identities: &[IdentityChoice], id: &str) -> Option<IdentityRef> {
     identities.iter().find(|c| c.id == id).map(|c| IdentityRef {
@@ -1792,15 +1795,45 @@ impl Real {
         let Some(keys) = self.unlocked.as_ref().and_then(|o| o.keys.as_ref()) else {
             return;
         };
-        let (finds, paid, uncredited) = {
+        let (finds, paid) = {
             let state = wallet.state().await;
             let all = self.merged_records(&state.core_wallet);
             let paid = convert::paid_outside(&all);
-            let addresses: Vec<_> = paid.iter().map(|(a, _)| a.clone()).collect();
+            let mut addresses: Vec<_> = paid.iter().map(|(a, _)| a.clone()).collect();
+            // A sparse address can be in the store but beyond the pool rebuilt at
+            // startup. Display history already calls it ours. Let the live wallet
+            // derive it again, without treating it as a new payment for every restart.
+            for (address, _) in convert::paid_outside(&self.stored_history) {
+                if self
+                    .stored_own
+                    .contains_key(address.script_pubkey().as_bytes())
+                {
+                    addresses.push(address);
+                }
+            }
             (
                 convert::find_past_the_gap(&state.core_wallet, keys, &addresses),
                 paid,
-                convert::uncredited_outputs(&state.core_wallet, &all),
+            )
+        };
+        let adopted = if finds.is_empty() {
+            Vec::new()
+        } else {
+            let mut state = wallet.state_mut().await;
+            let adopted = convert::take_in_past_the_gap(&mut state.core_wallet, finds);
+            if adopted.is_empty() {
+                // A pool moved meanwhile: look again in the next snapshot.
+                self.gap_looked = None;
+            }
+            adopted
+        };
+        // Check the original Sent outputs against the live pools *after* adoption.
+        // A stored script alone cannot establish ownership or credit a coin.
+        let (uncredited, (change_used, change_made)) = {
+            let state = wallet.state().await;
+            (
+                convert::uncredited_outputs(&state.core_wallet, &self.stored_history),
+                convert::change_pool_ends(&state.core_wallet),
             )
         };
         // Outputs of ours already in the pools with no coin yet (taken in before a
@@ -1821,17 +1854,7 @@ impl Real {
         if let Some(from) = owed.iter().map(|(_, h)| *h).filter(|h| *h > 0).min() {
             super::note_past_the_gap(&mut self.past_the_gap_from, id, from.saturating_sub(1));
         }
-        if finds.is_empty() {
-            return;
-        }
-        let (adopted, (change_used, change_made)) = {
-            let mut state = wallet.state_mut().await;
-            let adopted = convert::take_in_past_the_gap(&mut state.core_wallet, finds);
-            (adopted, convert::change_pool_ends(&state.core_wallet))
-        };
         if adopted.is_empty() {
-            // A pool moved meanwhile: looked at again in the next snapshot.
-            self.gap_looked = None;
             return;
         }
         crate::diag::record(crate::diag::Record::PastTheGap {
@@ -1865,8 +1888,7 @@ impl Real {
         });
         let uncredited = {
             let state = wallet.state().await;
-            let all = self.merged_records(&state.core_wallet);
-            convert::uncredited_outputs(&state.core_wallet, &all)
+            convert::uncredited_outputs(&state.core_wallet, &self.stored_history)
         };
         // Those still with no coin are asked once more after the next start, then
         // left. One with its coin whose write failed stays owed: the next pass writes it.
@@ -2082,19 +2104,19 @@ impl Real {
         let store = self.paths.chain.store.clone();
         let read = tokio::task::spawn_blocking(move || {
             (
-                chain::stored_history(&store, &id),
+                chain::stored_history_views(&store, &id),
                 chain::consumed_locks(&store, &id),
                 chain::stored_own(&store, &id),
             )
         })
         .await;
         if let Ok((records, consumed, own)) = read {
-            if let Ok(records) = records {
+            if let Ok((records, display)) = records {
                 // The chain counts rounds over them too.
                 if !chain::same_masternode_history(&self.stored_history, &records) {
                     self.masternodes = None;
                 }
-                self.chain.set_stored_history(Arc::new(records.clone()));
+                self.chain.set_stored_history(Arc::new(display));
                 self.stored_history = records;
             }
             if let Ok(own) = own {
@@ -2151,6 +2173,8 @@ impl Real {
         let names = self.names.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let refresh = self.refresher();
         // The Platform journal is the credits' history.
+        #[cfg(test)]
+        let reply = offline_tests::HISTORY.try_with(|r| r.take().unwrap()).ok();
         let working = self.work(PlatformWork::Credits);
         tokio::spawn(async move {
             // Lowered on every way out, a panic in the read too.
@@ -2177,6 +2201,13 @@ impl Real {
                 .collect();
             let started = std::time::Instant::now();
             let read = platform_history::read(&chain, &wallet, id, &marks, &names, &named);
+            #[cfg(test)]
+            let read = async move {
+                match reply {
+                    Some(reply) => reply.await.unwrap(),
+                    None => read.await,
+                }
+            };
             match turn::timed("platform_history_read", read).await {
                 // A lock (or a new lookup) since the start: this answer is for no one.
                 Ok(_) if current.load(Ordering::Relaxed) != run => {}
@@ -2227,6 +2258,8 @@ impl Real {
         self.lock_status_busy.store(true, Ordering::Relaxed);
         let busy = self.lock_status_busy.clone();
         let chain = self.chain.clone();
+        #[cfg(test)]
+        let reply = offline_tests::LOCKS.try_with(|r| r.take().unwrap()).ok();
         let status = self.lock_status.clone();
         let refresh = self.refresher();
         tokio::spawn(async move {
@@ -2239,6 +2272,13 @@ impl Real {
             }
             let _done = Done(busy);
             let read = lock_status::read(&chain, &batch);
+            #[cfg(test)]
+            let read = async move {
+                match reply {
+                    Some(reply) => reply.await.unwrap(),
+                    None => read.await,
+                }
+            };
             match turn::timed("lock_status_read", read).await {
                 Ok(answers) => {
                     for (lock, told) in answers {
@@ -2295,8 +2335,18 @@ pub(super) async fn keep_balances_fresh(
         if let Some(wallet) = chain.wallet(&id).await {
             // The read, not the wait for the next one.
             let working = works.start(PlatformWork::Credits);
-            let result =
-                turn::timed("refresh_balances", chain.refresh_balances(&wallet, all)).await;
+            let read = chain.refresh_balances(&wallet, all);
+            #[cfg(test)]
+            let read = async {
+                match offline_tests::BALANCE.try_with(|reply| reply.take().unwrap()) {
+                    Ok((started, reply)) => {
+                        started.send(()).unwrap();
+                        reply.await.unwrap()
+                    }
+                    Err(_) => read.await,
+                }
+            };
+            let result = turn::timed("refresh_balances", read).await;
             drop(working);
             if live() {
                 note_credits_read(&failed, &result);

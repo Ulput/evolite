@@ -21,6 +21,20 @@ mod governance_fee;
 mod held_spends;
 #[cfg(test)]
 mod legacy_tests;
+
+#[cfg(test)]
+pub(crate) async fn offline_wallet(name: &str) -> (Chain, Arc<PlatformWallet>, ChainPaths) {
+    let paths = addresses::tests::store_paths(name, true);
+    let (chain, wallet, _) = addresses::tests::open_on(&paths).await;
+    chain.set_status(|s| {
+        s.masternodes = Some(crate::sync::Stage {
+            height: 100,
+            target: 100,
+            done: true,
+        })
+    });
+    (chain, wallet, paths)
+}
 pub mod shared_reserve;
 pub use held_spends::unconfirmed_txids;
 mod identities;
@@ -36,7 +50,11 @@ pub(crate) use registration::PendingAddressWrite;
 mod registration_claims;
 mod shared_flow;
 pub mod sign_message;
+#[cfg(feature = "test-support")]
+mod snapshot_fixture;
 mod store_read;
+#[cfg(feature = "test-support")]
+pub use snapshot_fixture::SnapshotFixture;
 mod token_actions;
 mod token_manage;
 mod tokens;
