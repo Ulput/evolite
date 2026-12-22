@@ -6,7 +6,7 @@ use crate::coins::{ChoiceError, outpoint_text, refusal};
 use evolite_api::{CoinChoice, SharedError};
 use key_wallet::AccountType;
 use key_wallet::account::account_type::StandardAccountType;
-use key_wallet::dashcore::{OutPoint, TxOut, Txid, hashes::Hash};
+use key_wallet::dashcore::{OutPoint, TxOut, Txid};
 use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
 use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
 use std::collections::BTreeSet;
