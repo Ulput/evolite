@@ -261,27 +261,42 @@ impl Voting {
         self.contests_partial = partial && !error;
         self.contests = Some(contests.to_vec());
         self.updated = Some(chrono::Local::now());
-        if self.dialog.as_ref().is_some_and(|dialog| {
-            matches!(dialog.step, Step::Vote | Step::Nodes)
-                && !contests
-                    .iter()
-                    .any(|contest| contest.normalized == dialog.contest.normalized)
-        }) && let Some(dialog) = &mut self.dialog
+        self.sync_dialog_contest();
+    }
+
+    fn sync_dialog_contest(&mut self) {
+        let (Some(dialog), Some(contests)) = (&mut self.dialog, &self.contests) else {
+            return;
+        };
+        if !matches!(dialog.step, Step::Vote | Step::Nodes) {
+            return;
+        }
+        if let Some(current) = contests
+            .iter()
+            .find(|contest| contest.normalized == dialog.contest.normalized)
         {
-            if partial {
-                // Incomplete reads cannot establish that voting ended. Return to the
-                // partial/error list without allowing a vote on the stale dialog.
-                dialog.password.forget();
-                self.dialog = None;
+            // Even a partial list contains complete rows for the contests it includes.
+            dialog.contest.clone_from(current);
+            let Some(Choice::For(id)) = &dialog.choice else {
+                return;
+            };
+            if current.contenders.iter().any(|c| &c.identity == id) {
                 return;
             }
-            dialog.step = Step::Ended;
-            dialog.choice = None;
-            dialog.selected.clear();
-            dialog.search.clear();
+            dialog.step = Step::Vote;
+        } else if self.contests_partial || self.contests_error {
+            // A missing row in an incomplete read cannot establish that voting ended.
             dialog.password.forget();
-            dialog.password_error = None;
+            self.dialog = None;
+            return;
+        } else {
+            dialog.step = Step::Ended;
         }
+        dialog.choice = None;
+        dialog.selected.clear();
+        dialog.search.clear();
+        dialog.password.forget();
+        dialog.password_error = None;
     }
 
     pub(crate) fn on_node_votes_read(
@@ -398,6 +413,8 @@ impl Voting {
             dialog.attempt_nodes.clear();
             dialog.ask = None;
             dialog.step = Step::Vote;
+            // The recheck may have arrived while the attempt was in flight.
+            self.sync_dialog_contest();
             return;
         }
         dialog.step = Step::Result;
@@ -847,6 +864,118 @@ mod tests {
                 ));
             }
         }
+    }
+
+    #[test]
+    fn a_complete_refresh_cannot_leave_a_removed_contender_selected() {
+        let original = contest("100m", "Loom", Some(160));
+        let mut replacement = original.clone();
+        replacement.contenders[0].identity = "second".into();
+        for step in [Step::Vote, Step::Nodes] {
+            let mut dialog = VoteDialog::new(original.clone());
+            dialog.step = step;
+            dialog.choice = Some(Choice::For("id".into()));
+            dialog.selected.insert("node".into());
+            dialog.search = "node".into();
+            dialog.password = Secret::new("demo".into());
+            dialog.password_error = Some(CoreError::WrongPassword);
+            let mut voting = Voting {
+                open: true,
+                contests: Some(vec![original.clone()]),
+                dialog: Some(dialog),
+                contests_ask: Some(7),
+                ..Voting::default()
+            };
+            let fresh = std::slice::from_ref(&replacement);
+            voting.on_contests_read(6, fresh, false);
+            let unchanged = voting.dialog.as_ref().unwrap();
+            assert_eq!(unchanged.contest, original);
+            assert_eq!(unchanged.choice, Some(Choice::For("id".into())));
+            assert!(unchanged.step == step && unchanged.selected.contains("node"));
+            assert_eq!(voting.contests_ask, Some(7));
+
+            voting.on_contests_read(7, fresh, false);
+            assert_eq!(voting.contests.as_deref(), Some(fresh));
+            let dialog = voting.dialog.as_ref().unwrap();
+            assert!(dialog.step == Step::Vote);
+            assert_eq!(dialog.choice, None);
+            assert_eq!(dialog.contest, replacement);
+            assert!(dialog.selected.is_empty() && dialog.search.is_empty());
+            assert!(dialog.password.is_empty() && dialog.password_error.is_none());
+        }
+    }
+
+    #[test]
+    fn a_complete_refresh_shows_new_contenders_and_keeps_valid_choices() {
+        let original = contest("100m", "Loom", None);
+        let mut current = original.clone();
+        current.ends_at = Some(160);
+        current.contenders[0].votes = 4;
+        current.contenders.insert(
+            0,
+            Contender {
+                identity: "second".into(),
+                label: "loom".into(),
+                votes: 1,
+            },
+        );
+        for choice in [Choice::For("id".into()), Choice::Lock, Choice::Abstain] {
+            let mut dialog = VoteDialog::new(original.clone());
+            dialog.step = Step::Nodes;
+            dialog.choice = Some(choice.clone());
+            dialog.selected.insert("node".into());
+            let mut voting = Voting {
+                dialog: Some(dialog),
+                contests_ask: Some(7),
+                ..Voting::default()
+            };
+            voting.on_contests_read(
+                7,
+                &[contest("other", "Other", None), current.clone()],
+                false,
+            );
+            let dialog = voting.dialog.unwrap();
+            assert_eq!(dialog.contest, current);
+            assert!(dialog.step == Step::Nodes);
+            assert_eq!(dialog.choice, Some(choice));
+            assert!(dialog.selected.contains("node"));
+        }
+    }
+
+    #[test]
+    fn a_password_retry_uses_the_refresh_received_while_sending() {
+        let original = contest("100m", "Loom", Some(160));
+        let mut current = original.clone();
+        current.contenders[0].identity = "second".into();
+        let mut dialog = VoteDialog::new(original.clone());
+        dialog.step = Step::Sending;
+        dialog.choice = Some(Choice::For("id".into()));
+        dialog.selected.insert("node".into());
+        dialog.ask = Some(8);
+        dialog.attempt_nodes.push("node".into());
+        let mut voting = Voting {
+            dialog: Some(dialog),
+            contests_ask: Some(7),
+            ..Voting::default()
+        };
+        voting.on_contests_read(7, std::slice::from_ref(&current), false);
+        let sending = voting.dialog.as_ref().unwrap();
+        assert!(sending.step == Step::Sending);
+        assert_eq!(sending.contest, original);
+        assert_eq!(sending.choice, Some(Choice::For("id".into())));
+
+        voting.on_vote_outcome(
+            8,
+            "node",
+            &Outcome::NotSent(evolite_api::voting::NotSent::Password(
+                CoreError::TooManyTries { until: 150 },
+            )),
+        );
+        let retry = voting.dialog.unwrap();
+        assert!(retry.step == Step::Vote);
+        assert_eq!(retry.contest, current);
+        assert!(retry.choice.is_none() && retry.selected.is_empty());
+        assert_eq!(retry.refused, Some(150));
     }
 
     #[test]
