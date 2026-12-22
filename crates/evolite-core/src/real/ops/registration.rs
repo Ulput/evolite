@@ -1359,25 +1359,22 @@ impl Real {
         ticket: [u8; 16],
         password: &Password,
     ) -> Result<RegistrationSubmitResult, CoreError> {
+        // A submission consumes its own ticket even if opening the wallet or checking
+        // the password fails. A stale submission must not consume a newer preview.
+        let viewed = self.registration.previews.remove(&ticket);
         let (id, keys) = self.registration_open()?;
-        let wallet = loaded(&self.chain, &id).await?;
-        if !self.registration.previews.contains_key(&ticket) {
-            return Err(CoreError::NotAvailable(
-                tr!("The registration no longer matches the preview — check it again.").into(),
-            ));
-        }
-        self.open_vault_counted(password).await?;
-        let Some(viewed) = self.registration.previews.remove(&ticket) else {
+        let Some(viewed) = viewed else {
             return Err(CoreError::NotAvailable(
                 tr!("The registration no longer matches the preview — check it again.").into(),
             ));
         };
-        self.registration.previews.clear();
+        let wallet = loaded(&self.chain, &id).await?;
         if viewed.wallet_id != wallet.wallet_id() {
             return Err(CoreError::NotAvailable(
                 tr!("The registration no longer matches the preview — check it again.").into(),
             ));
         }
+        self.open_vault_counted(password).await?;
         let Previewed {
             wallet_id,
             kind,
@@ -2645,16 +2642,31 @@ mod tests {
             core.registration_submit(first.ticket, &pw("pw")).await,
             Err(CoreError::NotAvailable(_))
         ));
+        let mut current = second;
         for _ in 0..5 {
             assert_eq!(
-                core.registration_submit(second.ticket, &pw("wrong")).await,
+                core.registration_submit(current.ticket, &pw("wrong")).await,
                 Err(CoreError::WrongPassword)
             );
+            assert!(core.registration.previews.is_empty());
+            assert!(matches!(
+                core.registration_submit(current.ticket, &pw("pw")).await,
+                Err(CoreError::NotAvailable(ref text)) if text.contains("no longer matches the preview")
+            ));
+            let fresh = core.registration_preview(terms()).await.unwrap();
+            assert_ne!(fresh.ticket, current.ticket);
+            current = fresh;
         }
         assert!(matches!(
-            core.registration_submit(second.ticket, &pw("pw")).await,
+            core.registration_submit(current.ticket, &pw("pw")).await,
             Err(CoreError::TooManyTries { .. })
         ));
+        assert!(core.registration.previews.is_empty());
+        assert!(matches!(
+            core.registration_submit(current.ticket, &pw("pw")).await,
+            Err(CoreError::NotAvailable(_))
+        ));
+        assert!(core.registration.pending.is_empty());
         core.chain.stop().await;
         let _ = std::fs::remove_dir_all(&dir);
     }

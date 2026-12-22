@@ -345,7 +345,7 @@ fn node_kind(node: &Masternode) -> &'static str {
 fn kind_label(kind: MasternodeKind) -> &'static str {
     match kind {
         MasternodeKind::Regular => tr!("Masternode"),
-        MasternodeKind::Evonode => tr!("Evonode"),
+        MasternodeKind::Evonode => tr!("EvoNode"),
     }
 }
 
@@ -353,12 +353,12 @@ fn kind_label(kind: MasternodeKind) -> &'static str {
 pub fn status_chip(p: &Palette, status: MasternodeStatus) -> (&'static str, egui::Color32, bool) {
     match status {
         MasternodeStatus::Active => (tr!("Working"), p.text, true),
-        MasternodeStatus::PoseBanned => (tr!("PoSe banned"), p.danger, true),
+        MasternodeStatus::PoseBanned => (tr!("Suspended (PoSe)"), p.danger, true),
         MasternodeStatus::Revoked => (tr!("Revoked"), p.muted, false),
         MasternodeStatus::Pending => (tr!("Waiting for the list"), p.muted, false),
         MasternodeStatus::Retired => (tr!("Out of the list"), p.muted, false),
         MasternodeStatus::Dissolved => (tr!("Dissolved"), p.muted, false),
-        MasternodeStatus::Unknown => (tr!("List loading"), p.muted, false),
+        MasternodeStatus::Unknown => (tr!("Status unknown"), p.muted, false),
     }
 }
 
@@ -447,9 +447,7 @@ pub fn status_line(status: MasternodeStatus) -> Option<&'static str> {
         MasternodeStatus::Dissolved => Some(tr!(
             "The node is dissolved: the shares went back to the participants at their refund addresses. Your refund is in “History”."
         )),
-        MasternodeStatus::Unknown => Some(tr!(
-            "The masternode list is still loading — the status appears after the check."
-        )),
+        MasternodeStatus::Unknown => Some(tr!("The status will appear after the network check.")),
     }
 }
 

@@ -179,7 +179,7 @@ fn registration_presets_show_transfer_and_evonode_steps() {
 
     let (turn, mut kit) = open_masternode("masternode-register-evonode", "en");
     assert!(has_words(&kit, "Node type and required collateral"));
-    kit.get_by_role_and_label(Role::RadioButton, "Evonode · 4 000 DASH")
+    kit.get_by_role_and_label(Role::RadioButton, "EvoNode · 4 000 DASH")
         .click();
     kit.run_steps(3);
     click_spoken(&mut kit, "Continue");
@@ -204,4 +204,124 @@ fn registration_presets_show_transfer_and_evonode_steps() {
     });
     drop(kit);
     drop(turn);
+}
+
+#[test]
+fn masked_registration_hides_amounts_in_choices_transfer_and_receipt_captions() {
+    for theme in ["light", "dark"] {
+        for preset in [
+            "masternode-register-evonode",
+            "masternode-register-method",
+            "masternode-register-transfer",
+            "masternode-register-existing",
+            "masternode-register-internal",
+        ] {
+            let (_turn, mut kit) =
+                demo_app_with_args(preset, "en", &["--network", "testnet", "--theme", theme]);
+            kit.set_size(egui::vec2(800., 440.));
+            wait_for(&mut kit, "unmasked collateral", |kit| {
+                has_words(kit, "1 000 DASH")
+            });
+            if preset == "masternode-register-existing" {
+                wait_for(&mut kit, "confirmed receipt", |kit| {
+                    has_words(kit, "txid:vout")
+                });
+            }
+            kit.state_mut().settings.flip_hide_amounts();
+            kit.run_steps(5);
+            assert!(!has_words(&kit, "1 000 DASH"), "{preset}");
+            assert!(!has_words(&kit, "4 000 DASH"), "{preset}");
+            assert!(!dialog_say_rects(&kit, "•••• DASH").is_empty(), "{preset}");
+            match preset {
+                "masternode-register-evonode" => {
+                    kit.get_by_role_and_label(Role::RadioButton, "EvoNode · •••• DASH");
+                    kit.get_by_role_and_label(Role::RadioButton, "Masternode · •••• DASH");
+                }
+                "masternode-register-transfer" => {
+                    assert!(has_words(&kit, "send exactly •••• DASH"));
+                    assert!(has_words(&kit, "yR2aBcDeFgHiJkLmNoPqRsTuVwXyZ12345"));
+                }
+                "masternode-register-existing" => {
+                    assert!(has_words(&kit, "txid:vout · Masternode · •••• DASH"))
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
+fn registration_review_shows_the_exact_fee_and_full_public_operator_in_both_themes_and_rtl() {
+    for theme in ["light", "dark"] {
+        for lang in ["en", "ar"] {
+            for separate in [false, true] {
+                let (_turn, mut kit) = demo_app_with_args(
+                    "masternode-register-method",
+                    lang,
+                    &["--network", "testnet", "--theme", theme],
+                );
+                kit.set_size(egui::vec2(1024., 768.));
+                wait_for(&mut kit, "collateral methods", |kit| {
+                    button_present(kit, "Include collateral in registration")
+                });
+                click_spoken(&mut kit, "Include collateral in registration");
+                click_spoken(&mut kit, "Continue");
+                wait_for(&mut kit, "keys", at_keys_step);
+                click_spoken(&mut kit, "Continue");
+                wait_for(&mut kit, "service", |kit| {
+                    button_present(kit, "Show secret")
+                });
+                let operator = if separate {
+                    let label = crate::i18n::spoken("The operator runs the server");
+                    kit.get_by_role_and_label(Role::RadioButton, label.as_str())
+                        .click();
+                    kit.run_steps(4);
+                    let public = "9b".repeat(48);
+                    type_into_spoken(&mut kit, "Operator public key (BLS)", &public);
+                    public
+                } else {
+                    "8a".repeat(48)
+                };
+                type_into_spoken(&mut kit, "Server address · IP:port", "203.0.113.7:19999");
+                click_spoken(&mut kit, "Continue");
+                wait_for(&mut kit, "review", |kit| button_present(kit, "Register"));
+                kit.set_size(egui::vec2(800., 440.));
+                kit.run_steps(6);
+                let fee = crate::format::amount(6_000);
+                let label = crate::i18n::spoken("Network fee");
+                let reward = crate::i18n::spoken("Operator reward");
+                assert!(has_words(&kit, &format!("{reward}: 0%")));
+                assert!(has_words(&kit, &format!("{label}: {fee}")));
+                assert!(!has_words(
+                    &kit,
+                    "The network calculates it at sending time"
+                ));
+                for hidden in [false, true] {
+                    if hidden {
+                        kit.state_mut().settings.flip_hide_amounts();
+                        kit.run_steps(5);
+                        assert!(!has_words(&kit, &fee));
+                        assert!(!has_words(&kit, &format!("{reward}: 0%")));
+                        assert!(has_words(&kit, &format!("{reward}: ••••")));
+                        assert!(!has_words(&kit, "1 000 DASH"));
+                        assert!(has_words(&kit, &format!("{label}: •••• DASH")));
+                    }
+                    assert!(super::dialog_scroll::kept(&kit).is_empty());
+                    assert!(has_words(&kit, "203.0.113.7:19999"));
+                    assert!(has_words(&kit, "yPq8RkT2vW6nX4mB9cJ3hL7sD5fG1aZ8e4k"));
+                    assert!(!button_present(&kit, "Show secret"));
+                    let view = crate::components::dialog_seen(&kit.ctx)
+                        .unwrap()
+                        .scrolled
+                        .unwrap();
+                    assert!(
+                        dialog_say_rects(&kit, &operator)
+                            .iter()
+                            .any(|r| r.width() <= view.width() + 1. && r.height() >= 32.),
+                        "{theme}/{lang}/{separate}"
+                    );
+                }
+            }
+        }
+    }
 }
