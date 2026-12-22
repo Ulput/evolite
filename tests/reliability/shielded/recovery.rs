@@ -60,7 +60,14 @@ fn observe_guard(harness: &Harness, height: Option<u64>) -> io::Result<Tag> {
              FROM shielded_pending_spends",
             [],
             |row| {
-                assert_eq!(row.get::<_, Option<u64>>(1)?, height);
+                let stored_height = row
+                    .get::<_, Option<i64>>(1)?
+                    .map(|value| {
+                        u64::try_from(value)
+                            .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(1, value))
+                    })
+                    .transpose()?;
+                assert_eq!(stored_height, height);
                 assert!(row.get::<_, Vec<u8>>(2)? == tag(101));
                 assert!(row.get::<_, Vec<u8>>(3)? == tag(9));
                 assert!(row.get::<_, Vec<u8>>(4)? == [1]);
@@ -73,7 +80,7 @@ fn observe_guard(harness: &Harness, height: Option<u64>) -> io::Result<Tag> {
 
 fn no_guard(harness: &Harness) -> io::Result<()> {
     storage::inspect_databases(harness.root(), &[&harness.db_path()], |db| {
-        let rows: u64 =
+        let rows: i64 =
             db[0].query_one("SELECT COUNT(*) FROM shielded_pending_spends", [], |row| {
                 row.get(0)
             })?;
