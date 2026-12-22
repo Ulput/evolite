@@ -119,10 +119,21 @@ impl GovernanceService {
             anchor,
         )
         .await;
+        #[cfg(not(test))]
         let proof = self
             .verifier
             .verify_local_or_dapi(chain, &row.signed.object, row.created_at, anchor)
             .await;
+        #[cfg(test)]
+        let proof = if let Some(source) = pilot::source() {
+            self.verifier
+                .pilot_verify(source, &row.signed.object, row.created_at, anchor)
+                .await
+        } else {
+            self.verifier
+                .verify_local_or_dapi(chain, &row.signed.object, row.created_at, anchor)
+                .await
+        };
         if tip(chain).await != Some(anchor) {
             return Err(failure(Error::ReadUnavailable));
         }

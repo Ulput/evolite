@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "source_revision": "37f28925c4bb300483aa99108cfa581b50747dc3",
+  "platforms": {"linux": "x86_64-unknown-linux-gnu", "windows": "x86_64-pc-windows-msvc"},
+  "workspace": {"defaults": true, "requested_features": [], "resolution": "unconfirmed"},
+  "references": {
+    "local": "wallet-unit",
+    "recording": "dashd-v24.0.0-rc.3-recordings",
+    "process": "file-sqlite-independent-receiver",
+    "spv": "isolated-dash-spv-native-governance",
+    "payment_spv": "isolated-dash-spv-native-payment",
+    "core": "dashd-v24.0.7-linux-x86_64-regtest",
+    "sdk15": "platform-v5.1.0-3dce832c4b4e2ea1e51a89b99d2e8e315d99a4f5-pv15",
+    "sdk14": "platform-v5.1.0-3dce832c4b4e2ea1e51a89b99d2e8e315d99a4f5-pv14"
+  },
+  "evidence": {
+    "local": [],
+    "recording": ["pinned_vectors"],
+    "process": ["real_wallet_path", "independent_receiver", "file_sqlite"],
+    "payment_spv": ["native_sdk", "independent_receiver", "file_sqlite"],
+    "spv": ["unchanged_network_guard", "isolated_peers", "native_sdk"],
+    "core": ["independently_trusted_release_signature", "pinned_sha256_before_unpack", "binary_version", "isolated_regtest", "rpc_ready"],
+    "sdk15": ["locked_revision", "patched_rust_dashcore_0_46_1", "independent_expected_values", "pv15"],
+    "sdk14": ["locked_revision", "patched_rust_dashcore_0_46_1", "independent_expected_values", "pv14"]
+  },
+  "profiles": {
+    "chain": {"binary": "evolite-chain:lib", "features": ["pool", "test-support"]},
+    "real": {"binary": "evolite-core:lib", "features": ["default", "pool", "real"]},
+    "mix": {"binary": "evolite-coinjoin:lib", "features": []}
+  },
+  "baseline": {
+    "core_payment": {
+      "chain": [
+        "coins::tests::signed_inputs_outside_the_set_or_short_of_it_for_max_are_caught",
+        "spv::chain::tests::a_payment_whose_fee_grew_is_not_sent",
+        "spv::chain::tests::a_signed_payment_pays_each_recipient_as_asked",
+        "store::tests::the_load_claims_coins_spent_in_a_block_and_never_a_mempool_send"
+      ]
+    },
+    "dao_proposal": {
+      "chain": [
+        "governance::proposal_fee::tests::unreadable_or_corrupt_journal_never_unprotects_an_input",
+        "governance::proposal_fee::tests::reopening_restores_the_journal_input_and_private_change_pool_reservation",
+        "governance::submission::lifecycle::tests::restart_and_reorg_keep_the_payment_and_discard_old_echoes",
+        "governance::submission::lifecycle::tests::permanent_rpc_rejection_blocks_automatic_retry_without_changing_payment",
+        "governance::submission::lifecycle::tests::contradictory_proof_keeps_both_facts_and_cannot_restart_a_failed_payment"
+      ]
+    },
+    "dao_vote": {
+      "chain": [
+        "governance::vote_service::tests::lost_echo_and_changed_tip_do_not_issue_a_signing_capability",
+        "governance::vote_service::tests::a_changed_second_key_aborts_the_batch_and_the_journal_stays_empty",
+        "governance::vote_service::tests::signed_batch_recovers_both_keys_and_another_wallet_cannot_bypass_the_limit"
+      ]
+    },
+    "pro_reg_tx": {
+      "chain": ["protx::tests::registration_signing_waits_for_the_reviewed_unsigned_bytes"],
+      "real": [
+        "real::ops::registration::tests::resend_rechecks_the_masternode_list_before_reading_signed_bytes",
+        "real::ops::registration::tests::refused_resend_keeps_original_bytes_until_late_confirmation"
+      ]
+    },
+    "pro_up": {
+      "chain": [
+        "protx::update_tests::owner_wif_and_registration_must_match",
+        "protx::update_tests::update_rejects_an_unknown_service_or_a_duplicate_node"
+      ]
+    },
+    "shared_masternodes": {
+      "chain": [
+        "shared_session::tests::dash_qt_envelopes_parse_and_write_back_identically",
+        "shared_session::tests::an_edited_or_wrong_network_envelope_is_rejected",
+        "spv::chain::shared_flow::tests::stale_contributions_cannot_sign_after_lock_or_loss_of_finality",
+        "spv::chain::shared_flow::tests::share_reward_requires_ordered_history_before_owner_key_access"
+      ]
+    },
+    "identity_asset_lock": {
+      "chain": [
+        "platform::lock_status::tests::a_lock_without_a_core_proof_is_not_asked",
+        "platform::lock_status::tests::a_lock_is_asked_again_after_a_failed_continue",
+        "store::tests::a_resumed_asset_locks_change_is_confirmed_by_its_record_in_a_block"
+      ]
+    },
+    "dpns": {
+      "chain": [
+        "platform::voting::tests::only_execution_of_the_exact_signed_vote_settles_an_attempt",
+        "spv::chain::contests::tests::a_live_contest_missing_from_the_deadlines_is_partial"
+      ]
+    },
+    "tokens": {
+      "chain": [
+        "platform::token_history::tests::token_transfers_refuse_before_the_chain_runs",
+        "platform::tokens::rights::tests::management_shows_only_with_some_right"
+      ]
+    },
+    "shielded_pool": {
+      "chain": [
+        "platform::pool::tests::a_busy_store_keeps_the_wallets_last_spent_nullifiers",
+        "platform::pool::pending_create_tests::a_missing_note_is_unknown",
+        "platform::pool::offline_pool_tests::pending_creations_name_the_newest_row_and_its_reserved_notes"
+      ]
+    },
+    "coinjoin": {
+      "real": ["real::tests::coinjoin_tests::the_unlock_keys_hold_coinjoin_account_0_and_sign_its_coins"],
+      "mix": ["tests::a_hole_in_the_history_is_unknown_not_0_rounds"]
+    },
+    "archive": {
+      "chain": [
+        "shared_oracle_tests::shared_hashes_match_dashd_rpc",
+        "shared_oracle_tests::shared_reward_updates_match_dashd_rpc",
+        "shared_oracle_tests::shared_refund_outputs_match_dashd_admission",
+        "shared_oracle_tests::shared_exit_uses_the_reviewed_funding_and_real_owner_key",
+        "shared_oracle_tests::standby_pair_signs_full_and_immediate_variants"
+      ]
+    }
+  },
+  "requirements": {
+    "junction": {"reference": "local", "checks": ["isolated_fixture", "forced_exit", "same_database", "receiver_finished"]},
+    "process_linux": {"reference": "local", "platform": "linux", "checks": ["parent_observed_child", "forced_exit", "reaped"]},
+    "process_windows": {"reference": "local", "platform": "windows", "checks": ["parent_observed_child", "forced_exit", "reaped"]},
+    "storage": {"reference": "local", "checks": ["file_sqlite", "rollback", "commit_failure", "committed_reply_lost"]},
+    "transport": {"reference": "local", "checks": ["durable_suppression", "independent_counters", "duplicate_observed", "independent_inputs", "partial_overlap", "multiple_recipients", "proposal_relay", "ambiguous_blocked"]},
+    "payment_local": {
+      "reference": "local", "readiness": "APPROVED",
+      "pending_declarations": {
+        "revision": "68800d8dc959bb412598d0c4b86440af00ef52a8",
+        "binary": "evolite-chain:lib",
+        "names": {
+          "unavailable": "reliability::payment::unavailable_source_keeps_only_the_pending_input_unavailable",
+          "stale": "reliability::payment::replaying_the_funding_block_cannot_release_a_pending_input",
+          "history": "reliability::payment::late_confirmation_preserves_one_payment_and_one_change"
+        }
+      },
+      "checks": [
+        "both_inputs_initially_fund", "persisted_outgoing_operation", "no_injected_reservation",
+        "no_reservation_token", "late_original_detected", "second_open_stable",
+        "one_outgoing_operation", "one_change_output", "correct_balance"
+      ]
+    },
+    "payment_network": {
+      "reference": "payment_spv", "pilot": "core_payment", "readiness": "BLOCKED",
+      "checks": [
+        "clean_signing_control", "normal_error_handling_control", "real_funding", "real_signing",
+        "broadcast_finalized_transaction", "spv_broadcaster", "spv_and_mempool_recovery",
+        "independent_acceptance", "no_second_payment"
+      ]
+    },
+    "proposal_local": {
+      "reference": "process", "pilot": "dao_proposal", "readiness": "APPROVED",
+      "checks": [
+        "clean_signing_control", "normal_delivery_control", "real_funding", "real_signing",
+        "real_store_writes", "actual_signed_bytes", "wallet_decides_payment_recovery_and_release",
+        "repeat_reads_with_changed_observations", "source_unavailable", "conflict", "tip_change",
+        "transport_change", "expiry", "change_write_failure_stops_signing", "negative_controls"
+      ]
+    },
+    "proposal_network": {
+      "reference": "spv", "readiness": "BLOCKED",
+      "checks": [
+        "spv_broadcaster", "dash_spv_delivery", "local_mempool_changed", "balance_impact",
+        "input_availability_checked", "crash_recovery_with_real_sync",
+        "native_governance_rpc_p2p_delivery", "native_governance_rpc_p2p_observation"
+      ]
+    },
+    "node": {"reference": "core", "checks": ["chain_created", "mature_inputs", "ordinary_payment", "negative_control"]},
+    "dip3": {"reference": "core", "affected": ["pro_reg_tx", "pro_up", "shared_masternodes", "dao_vote"], "checks": ["dip3_active", "sml_before", "sml_after_inclusion"], "full": ["full_dip3_cycle"]},
+    "governance": {"reference": "core", "affected": ["dao_proposal", "dao_vote"], "checks": ["valid_collateral", "proposal_accepted", "node_result"], "full": ["full_governance_cycle"]},
+    "voting": {"reference": "core", "affected": ["dao_vote"], "checks": ["applicable_votes", "node_result"], "full": ["full_voting_cycle"]},
+    "registration": {"reference": "core", "affected": ["pro_reg_tx", "pro_up"], "checks": ["registration", "provider_updates", "sml_before", "sml_after_inclusion"], "full": ["all_update_variants"]},
+    "shares": {"reference": "core", "affected": ["shared_masternodes"], "checks": ["v24_active", "evo_shares_active", "ehf_verified"]},
+    "chain_changes": {"reference": "core", "affected": ["chain_changes"], "checks": ["reorg", "activation_boundaries", "confirmed_conflicts"]},
+    "platform_current": {"reference": "sdk15", "checks": ["independent_vectors"]},
+    "platform_compatibility": {"reference": "sdk14", "checks": ["explicit_compatibility_cases"]},
+    "mutations": {"reference": "local", "nightly_only": true, "checks": ["isolated_runs"]}
+  },
+  "harness_revision": "44574d5ecf88aaada1800739928e2932c650c159",
+  "bindings": {
+    "junction": {
+      "chain": [
+        "reliability::suppressed_reply_is_durable_across_two_new_clients",
+        "reliability::delivered_reply_cannot_satisfy_the_suppression_barrier"
+      ]
+    },
+    "process_linux": {
+      "chain": [
+        "reliability::process::tests::crash_then_reopen_twice",
+        "reliability::process::tests::crash_during_recovery_then_reopen_twice",
+        "reliability::process::tests::clean_close_fails_crash_check",
+        "reliability::process::tests::rejects_normal_exit_failure_and_return_racing_kill",
+        "reliability::process::tests::receiver_probe_must_confirm_before_kill",
+        "reliability::process::tests::local_barrier_cannot_replace_receiver_confirmation",
+        "reliability::process::tests::receiver_error_reaps_child_and_cleans_only_its_directory",
+        "reliability::process::tests::rejects_missing_test_and_early_return",
+        "reliability::process::tests::expired_deadline_never_confirms_a_barrier"
+      ]
+    },
+    "process_windows": {
+      "chain": [
+        "reliability::process::tests::crash_then_reopen_twice",
+        "reliability::process::tests::crash_during_recovery_then_reopen_twice",
+        "reliability::process::tests::clean_close_fails_crash_check",
+        "reliability::process::tests::rejects_normal_exit_failure_and_return_racing_kill",
+        "reliability::process::tests::receiver_probe_must_confirm_before_kill",
+        "reliability::process::tests::local_barrier_cannot_replace_receiver_confirmation",
+        "reliability::process::tests::receiver_error_reaps_child_and_cleans_only_its_directory",
+        "reliability::process::tests::rejects_missing_test_and_early_return",
+        "reliability::process::tests::expired_deadline_never_confirms_a_barrier"
+      ]
+    },
+    "storage": {
+      "chain": [
+        "reliability::storage::missing_empty_and_foreign_databases_are_not_successful_reads",
+        "reliability::storage::intact_schema_cannot_hide_missing_rows_or_a_released_hold",
+        "reliability::storage::refused_write_and_explicit_rollback_preserve_the_old_hold",
+        "reliability::storage::busy_commit_rolls_back_after_a_successful_insert",
+        "reliability::storage::sqlite_full_automatically_rolls_back_without_filling_the_disk",
+        "reliability::storage::committed_insert_survives_a_simulated_lost_reply",
+        "reliability::storage::wal_reader_sees_the_commit_while_a_second_writer_is_refused",
+        "reliability::storage::truncated_wal_loses_the_last_hold_even_when_integrity_is_ok",
+        "reliability::storage::integrity_check_rejects_a_readable_copy_with_a_broken_constraint",
+        "reliability::storage::corrupted_copy_is_not_a_valid_empty_database",
+        "reliability::storage::intact_copy_preserves_both_holds",
+        "reliability::storage::inspection_requires_each_distinct_database_under_the_root",
+        "reliability::storage::damaged_or_incomplete_journal_blocks_even_explicit_selection",
+        "reliability::storage::orphan_sidecars_do_not_authorize_an_empty_reserve",
+        "reliability::storage::wallet_persister_refuses_corruption_and_reopens_after_close",
+        "reliability::storage::failed_write_and_buffer_flush_leave_the_live_file_intact",
+        "reliability::storage::refused_rename_keeps_the_cached_value_and_cleans_up_staging",
+        "reliability::storage::replaced_file_survives_a_simulated_caller_error"
+      ]
+    },
+    "transport": {
+      "chain": [
+        "reliability::transport::tests::rejection_and_suppression_produce_zero_then_one_effect",
+        "reliability::transport::tests::signer_receipts_precede_delegation_and_survive_disconnect",
+        "reliability::transport::tests::rejected_retry_and_negative_lookups_cannot_erase_the_original",
+        "reliability::transport::tests::identical_replay_has_two_acceptances_and_one_effect",
+        "reliability::transport::tests::second_payment_to_same_destination_breaks_single_effect_guard",
+        "reliability::transport::tests::object_and_effect_counts_are_independent",
+        "reliability::transport::tests::partial_stale_and_malformed_replies_preserve_acceptance",
+        "reliability::transport::tests::later_reply_can_arrive_before_the_first",
+        "reliability::transport::tests::suppression_is_never_acknowledged_for_a_different_request",
+        "reliability::transport::tests::failed_signer_journal_blocks_delegation",
+        "reliability::transport::tests::failed_effect_write_disconnects_the_barrier",
+        "reliability::transport::tests::finish_rejects_missing_and_unread_extra_requests",
+        "reliability::transport::tests::sdk_broadcast_pv15",
+        "reliability::transport::tests::sdk_broadcast_pv14_compatibility",
+        "reliability::transport::tests::identical_payload_cannot_cross_wire_contexts_on_reopen",
+        "reliability::transport::tests::shared_and_partially_shared_inputs_keep_both_objects_visible",
+        "reliability::transport::tests::overlapping_input_sets_do_not_merge_independent_payments",
+        "reliability::transport::tests::conflicting_signature_breaks_guard_even_without_another_submission",
+        "reliability::transport::tests::unscripted_retry_is_recorded_before_failure",
+        "reliability::transport::tests::unknown_or_ambiguous_evidence_blocks_the_result",
+        "reliability::transport::tests::rejected_before_send_has_no_transmission_even_with_a_ready_object",
+        "reliability::transport::tests::endpoint_refusal_and_maybe_sent_have_distinct_external_evidence",
+        "reliability::transport::tests::suppressed_stream_has_no_reply_or_eof_at_barrier"
+      ]
+    }
+  }
+}

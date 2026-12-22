@@ -20,6 +20,8 @@ mod payment_tests;
 mod snapshot_tests;
 mod start_tests;
 mod token_tests;
+#[path = "../../../../../tests/reliability/ui_races/real.rs"]
+pub(crate) mod ui_races;
 mod wallet_tests;
 
 const PHRASE: &str =

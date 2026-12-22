@@ -4,6 +4,8 @@
 mod check;
 mod conflict;
 mod headers;
+#[cfg(test)]
+mod pilot;
 mod scan;
 mod source;
 #[cfg(test)]

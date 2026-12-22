@@ -1,4 +1,8 @@
+#[cfg(test)]
+use super::lifecycle::tip;
 use super::*;
+#[cfg(test)]
+use crate::governance::proposal_fee::pilot::now;
 use evolite_api::{
     BudgetProposalDraftState, BudgetProposalFieldError as Field, BudgetProposalPreview as Preview,
     BudgetProposalSelectionError as Selection, BudgetProposalWarning as Warning,
@@ -428,6 +432,8 @@ impl GovernanceService {
             .await
             .map_err(fee_error)?;
         // Change persistence may suspend. No signing is allowed on the previous tip.
+        #[cfg(test)]
+        crate::reliability::proposal::after_change();
         let anchor = tip(chain).await;
         let time = self.check_review(&plan, &draft, &ticket, anchor)?;
         let fee = proposal_fee::sign(chain, wallet, keys, prepared)

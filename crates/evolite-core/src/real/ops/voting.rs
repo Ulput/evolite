@@ -561,6 +561,10 @@ fn decode_hash(text: &str) -> Option<[u8; 20]> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../tests/reliability/dpns/read_nodes.rs"]
+mod reliability_dpns;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use evolite_chain::voting::{name_vote, offline, signed_vote};

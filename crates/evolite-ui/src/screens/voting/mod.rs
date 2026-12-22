@@ -788,6 +788,10 @@ impl Voting {
 }
 
 #[cfg(test)]
+#[path = "../../../../../tests/reliability/dpns/screen.rs"]
+mod reliability_dpns;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use evolite_api::voting::Contender;

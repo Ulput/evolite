@@ -1,0 +1,42 @@
+{
+  "approval": "APPROVED",
+  "archive": "dashcore-24.0.7-x86_64-linux-gnu.tar.gz",
+  "builders": [
+    {
+      "authority_record": "0e625e5d59e529293d08e70678806172ea27d5823f93d3264f4ad9cf887ed56f",
+      "identity": "knst",
+      "keyring_sha256": "b5e21fc1519768ec65bcd3b98fc973db4c2316d8519fb5de88a27e2911e17920",
+      "primary": "15191D05B5CF956FE37C95962176C4A5D01EA524",
+      "signature_sha256": "b281102b3f030e6c7b331c7a9ad1d09d972ecd213f0f77837bf25b62865baa66",
+      "signer": "15191D05B5CF956FE37C95962176C4A5D01EA524",
+      "sums_sha256": "2dd59f799b2d1ce4f9d1178a5bbf565fc82d1d1d331c14d89a8d906699444b29"
+    },
+    {
+      "authority_record": "115b7ac417bb9d375920b2656eddc67d33b5483baa91c0c5eafc7f406bf47b10",
+      "identity": "thephez",
+      "keyring_sha256": "7a45ff1ce863adbf9f1e845645d55c77d2f27f5f3bd0de1d48b081c7b294888f",
+      "primary": "FD4A3062EE42C95FE9B34DBC6317F01E6F491072",
+      "signature_sha256": "8a3c9b070f2e446903281389f003e84149bf10639c2db0308cb64e7c5f79c289",
+      "signer": "FD4A3062EE42C95FE9B34DBC6317F01E6F491072",
+      "sums_sha256": "cfeb36ab50a8fc2c14d99876dc1854e34874597234ac9dd8f265e267b5021ab0"
+    }
+  ],
+  "delivery": "protected-ci",
+  "guix_revision": "d2f79052372bebe4481545e619c0f49e099eea84",
+  "id": "dashcore-24.0.7-20261222",
+  "manifest_sha256": "211d636a4aa71d9325262c2875a7f8eb8922cb5de307fcea4fcc37a3a38934d6",
+  "owner": "release-verification",
+  "policy": "dash-release-v1",
+  "release": {
+    "authority_record": "7f722ec599dd73c2e8fc1078167b17a55d425d7de3d485ab27b9c6411c93056a",
+    "identity": "pasta",
+    "keyring_sha256": "bb64b6930b2484dd3951fb5d4505a915983e557456ae030c5b910946cce12985",
+    "primary": "29590362EC878A81FD3C202B52527BEDABE87984",
+    "signer": "8D2EF4D3ED560BA7A3E1C8DE16A695332E3224B3"
+  },
+  "review": "APPROVED",
+  "review_by": 1800489600,
+  "reviewer": "independent-verification",
+  "sha256": "7bf05f38125ed778b9423f8a624573e47b913f71b40680a1c8bb3a29dbd2c9a0",
+  "valid_from": 1797897600
+}

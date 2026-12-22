@@ -42,6 +42,11 @@ pub mod shared_reserve;
 pub use held_spends::unconfirmed_txids;
 mod identities;
 mod masternodes;
+
+#[cfg(test)]
+#[path = "../../../../../tests/reliability/updates/list.rs"]
+pub(crate) mod updates_list;
+
 pub mod mixed_lock;
 mod name_give_up;
 mod nft_series;

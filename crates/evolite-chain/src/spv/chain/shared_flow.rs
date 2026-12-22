@@ -2982,3 +2982,7 @@ mod tests {
         f.finish().await;
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../tests/reliability/shared_masternodes/flow.rs"]
+mod reliability_shared_masternodes;

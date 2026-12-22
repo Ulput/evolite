@@ -340,6 +340,10 @@ impl Real {
 }
 
 #[cfg(test)]
+#[path = "../../../../../tests/reliability/preview_signing/operations.rs"]
+mod reliability_preview_signing;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::real::ops::contracts::offline;

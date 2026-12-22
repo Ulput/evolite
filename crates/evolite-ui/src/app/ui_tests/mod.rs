@@ -124,6 +124,8 @@ mod token_manage;
 mod token_windows;
 mod tokens;
 mod top_up_twice;
+#[path = "../../../../../tests/reliability/ui_races/ui.rs"]
+pub(crate) mod ui_races;
 mod update_check;
 mod voting;
 mod w10_copy;

@@ -1,0 +1,21 @@
+{
+  "all": [
+    "2dd59f799b2d1ce4f9d1178a5bbf565fc82d1d1d331c14d89a8d906699444b29",
+    "b281102b3f030e6c7b331c7a9ad1d09d972ecd213f0f77837bf25b62865baa66"
+  ],
+  "github_fingerprint": "15191D05B5CF956FE37C95962176C4A5D01EA524",
+  "github_matches_builder": true,
+  "guix_url": "https://raw.githubusercontent.com/dashpay/guix.sigs/d2f79052372bebe4481545e619c0f49e099eea84/builder-keys/knst.pgp",
+  "identity": "knst",
+  "keybase_sha256": "2e68f336eea83cf10ff2345317417af21f491b9cd15ccc705ae54769fe029d12",
+  "keybase_url": "https://keybase.io/knst/pgp_keys.asc",
+  "keyring_sha256": "b5e21fc1519768ec65bcd3b98fc973db4c2316d8519fb5de88a27e2911e17920",
+  "noncodesigned": [
+    "eb4f3c265b83b6e86b48540e20e20342b7b94d1bf45dbf3bab62dbdab2d62a70",
+    "e5969a8b1384cd8d3fb744e57f8734286e9f618d701eb96ade2354efdfe09296"
+  ],
+  "primary": "15191D05B5CF956FE37C95962176C4A5D01EA524",
+  "signer": "15191D05B5CF956FE37C95962176C4A5D01EA524",
+  "source_sha256": "064ae78a834e51d36229becc723ce57f2c573ef9fde6916e429a08242961e537",
+  "verified": "2026-12-22"
+}

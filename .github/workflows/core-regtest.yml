@@ -1,0 +1,87 @@
+name: Verified Dash Core regtest
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      mode:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: core-regtest
+    env:
+      TARGET_SHA: ${{ inputs.target }}
+      MODE: ${{ inputs.mode }}
+      TRUST_REVISION: ${{ vars.CORE_TRUST_REVISION }}
+      RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      WORKFLOW_SHA: ${{ github.workflow_sha }}
+    steps:
+      - name: Validate reviewed revisions and caller
+        shell: bash
+        env:
+          CALLER_REF: ${{ github.workflow_ref }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TRUST_REVISION" =~ ^[0-9a-f]{40}$ && "$TARGET_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ && "$MODE" =~ ^(pr|nightly)$ ]] ||
+            { echo "BLOCKED trust configuration EXIT=2"; exit 2; }
+          case "$GITHUB_EVENT_NAME:$MODE" in
+            pull_request:pr)
+              caller=ci
+              [[ "$TARGET_SHA" == "$PR_HEAD" ]] ||
+                { echo "BLOCKED unexpected PR target EXIT=2"; exit 2; } ;;
+            schedule:nightly|workflow_dispatch:nightly) caller=nightly ;;
+            *) echo "BLOCKED unexpected caller EXIT=2"; exit 2 ;;
+          esac
+          [[ -n "${GITHUB_REPOSITORY:-}" &&
+             "${CALLER_REF:-}" == "$GITHUB_REPOSITORY/.github/workflows/$caller.yml@refs/"?* ]] ||
+            { echo "BLOCKED unexpected workflow reference EXIT=2"; exit 2; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TRUST_REVISION }}
+          path: reference
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.WORKFLOW_SHA }}
+          path: workflow
+          persist-credentials: false
+          sparse-checkout: .github/workflows
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          path: candidate
+          persist-credentials: false
+      - name: Check approved workflow, supervisor and candidate independently
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pair in reference:$TRUST_REVISION workflow:$WORKFLOW_SHA candidate:$TARGET_SHA; do
+            root=${pair%:*}
+            test "$(git -C "$root" rev-parse HEAD)" = "${pair#*:}"
+            test -z "$(git -C "$root" status --porcelain --untracked-files=all)"
+          done
+          caller=ci
+          if [[ "$MODE" == nightly ]]; then caller=nightly; fi
+          for file in ".github/workflows/$caller.yml" .github/workflows/core-regtest.yml; do
+            cmp "workflow/$file" "reference/$file"
+          done
+          probe=tests/reliability/differential/mod.rs
+          test "$(realpath "candidate/$probe")" = "$PWD/candidate/$probe"
+          test -f "candidate/$probe"
+          cmp "reference/$probe" "candidate/$probe"
+          chmod -R a-w reference candidate
+      - name: Verify release and Guix, start private chains and compare with wallet
+        shell: bash
+        working-directory: reference
+        run: bash ci/reliability/core-job.sh
