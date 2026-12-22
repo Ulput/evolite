@@ -35,6 +35,9 @@ pub(crate) async fn offline_wallet(name: &str) -> (Chain, Arc<PlatformWallet>, C
     });
     (chain, wallet, paths)
 }
+
+#[cfg(test)]
+mod manual_inputs;
 pub mod shared_reserve;
 pub use held_spends::unconfirmed_txids;
 mod identities;
@@ -234,6 +237,8 @@ pub struct Chain {
     /// One local load with a stale balance mirror, before publication.
     #[cfg(test)]
     pub(crate) mismatch_next_balance: AtomicBool,
+    #[cfg(test)]
+    forbid_payment: bool,
     /// The network's contracts kept on this computer (C5), opened with the store.
     contracts: Mutex<Option<Arc<crate::platform::contracts::ContractCache>>>,
     #[cfg(any(test, feature = "test-support"))]
@@ -346,6 +351,8 @@ impl Default for Chain {
             test_masternode_list: Default::default(),
             #[cfg(test)]
             mismatch_next_balance: AtomicBool::new(false),
+            #[cfg(test)]
+            forbid_payment: false,
             contracts: Mutex::new(None),
             #[cfg(any(test, feature = "test-support"))]
             workshop_fixture: Mutex::new(None),
@@ -1950,6 +1957,19 @@ impl Chain {
         .await
     }
 
+    // Either kind of input may have been reserved since the preview. Require the
+    // complete choice to remain available before handing it to the signer.
+    fn selected_inputs(
+        mut ordinary: Vec<key_wallet::Utxo>,
+        mut unfinished: Vec<key_wallet::Utxo>,
+        choice: &evolite_api::CoinChoice,
+    ) -> Result<(Vec<key_wallet::Utxo>, bool), String> {
+        ordinary.retain(|coin| !coin.is_locked);
+        unfinished.retain(|coin| !coin.is_locked);
+        crate::coins::within_apart(ordinary, unfinished, choice.outpoints())
+            .map_err(|e| crate::coins::refusal(&e))
+    }
+
     async fn fund_with_collateral(
         &self,
         wallet: &PlatformWallet,
@@ -1984,7 +2004,6 @@ impl Chain {
                     .map(|(u, _)| u)
                     .filter(|u| {
                         !collateral.guards(u)
-                            && !u.is_locked
                             && crate::convert::coin_is_final(
                                 u,
                                 |txid: &key_wallet::dashcore::Txid| {
@@ -1994,9 +2013,7 @@ impl Chain {
                     })
                     .collect()
                 };
-                let (coins, mixing) =
-                    crate::coins::within_apart(coins, unfinished, choice.outpoints())
-                        .map_err(|e| crate::coins::refusal(&e))?;
+                let (coins, mixing) = Self::selected_inputs(coins, unfinished, choice)?;
                 if mixing {
                     sources.push(
                         key_wallet::wallet::managed_wallet_info::transaction_building::AccountTypePreference::CoinJoin,
@@ -2020,6 +2037,8 @@ impl Chain {
                 Some(strategy) => builder.set_selection_strategy(strategy),
                 None => builder,
             };
+            #[cfg(test)]
+            assert!(!self.forbid_payment, "unexpected payment signing");
             // A set that does not cover the payment reserves nothing: the next one is tried.
             match wallet
                 .core()
@@ -2113,6 +2132,8 @@ impl Chain {
         signed: platform_wallet::SignedCoreTransaction,
         fee_shown: Option<u64>,
     ) -> Result<Paid, String> {
+        #[cfg(test)]
+        assert!(!self.forbid_payment, "unexpected payment relay");
         // R-7 (AC-T-F4): the coins moved since the last look and the fee grew past
         // what it showed — not sent, the coins it reserved back at once.
         if fee_grew(signed.fee(), fee_shown) {
