@@ -2,6 +2,16 @@ use super::*;
 
 #[test]
 fn identity_failures_read_as_the_interface_expects() {
+    // Registration goes through core_failure, top-up through identity_failure.
+    for classify in [core_failure, identity_failure] {
+        assert_eq!(
+            classify(chain::ASSET_LOCK_PROOF_MISMATCH.into()),
+            CoreError::NotAvailable("Asset lock on Core: could not check".into())
+        );
+        let network = "Platform rejected the asset lock proof";
+        assert_eq!(classify(network.into()), CoreError::Failed(network.into()));
+    }
+    assert!(sent::refused_before(chain::ASSET_LOCK_PROOF_MISMATCH));
     assert_eq!(
         identity_failure("Insufficient funds: need 100000".into()),
         CoreError::NotEnough

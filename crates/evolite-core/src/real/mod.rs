@@ -138,6 +138,15 @@ fn refused_for_keys(event: &Event) -> bool {
 /// What only one kind of write knows (the coins' own refusal, a top-up's chain lock) its caller
 /// says first.
 pub(in crate::real) fn platform_failure(text: String) -> CoreError {
+    // Both identity registration and top-up stop locally. The forms add the full stop
+    // that completes the catalog's "{}: {}." template.
+    if text == chain::ASSET_LOCK_PROOF_MISMATCH {
+        return CoreError::NotAvailable(format!(
+            "{}: {}",
+            tr!("Asset lock on Core"),
+            tr!("could not check")
+        ));
+    }
     let lower = text.to_lowercase();
     if text == chain::NOT_READY {
         CoreError::NotSynced

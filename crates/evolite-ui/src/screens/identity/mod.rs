@@ -1201,6 +1201,17 @@ mod tests {
     }
 
     #[test]
+    fn top_up_distinguishes_local_and_network_proof_failures() {
+        let local = CoreError::NotAvailable("Asset lock on Core: could not check".into());
+        assert_eq!(top_up_error(&local), "Asset lock on Core: could not check.");
+        let network = CoreError::Failed("Platform rejected the asset lock proof".into());
+        assert_eq!(
+            top_up_error(&network),
+            "Not topped up: the network rejected the operation. If the DASH are already locked, evolite shows “Continue the top-up”."
+        );
+    }
+
+    #[test]
     fn top_up_errors_are_words_not_debug() {
         for e in [
             CoreError::NotAvailable(tr!("Make an identity first").into()),
