@@ -993,3 +993,416 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+pub(in crate::real) mod offline {
+    use super::*;
+    use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV0;
+
+    pub(in crate::real) async fn wallet(name: &str) -> (Real, Receiver<Event>) {
+        let mut core = crate::real::tests::core_with_vault(name, name);
+        crate::real::ops::addresses::offline::block_broadcasts(&core.chain);
+        // Open the vault and wallet directly. Real::unlock also starts network discovery
+        // as soon as the masternode status below becomes ready.
+        let (file, secret) = core.open_vault(&Password::new(name.into())).await.unwrap();
+        let seed = seed_of(&secret).unwrap();
+        drop(secret);
+        core.chain.open_store_only(&core.paths.chain).await.unwrap();
+        let (id, _) = core
+            .chain
+            .open_wallet(seed_bytes(&seed), file.meta.birth_height)
+            .await
+            .unwrap();
+        core.unlocked = Some(Unlocked {
+            id,
+            meta: file.meta,
+            keys: Some(keys_from(seed_bytes(&seed)).unwrap()),
+            seed: Some(seed),
+            passphrase: false,
+        });
+        core.chain.mark_running_for_test();
+        core.chain.set_status(|s| {
+            let done = || sync::Stage {
+                height: 1000,
+                target: 1000,
+                done: true,
+            };
+            s.phase = Phase::Synced;
+            s.headers = Some(done());
+            s.masternodes = Some(done());
+            s.wallet_synced = Some(1000);
+            s.wallet_at_tip = Some(1000);
+        });
+        let (out, rx) = std::sync::mpsc::channel();
+        core.out = out;
+        (core, rx)
+    }
+
+    pub(in crate::real) async fn close_wallet(core: Real) {
+        let dir = core.paths.root.clone();
+        core.chain.close_store_for_test().await;
+        drop(core);
+        assert_eq!(dir.parent(), Some(std::env::temp_dir().as_path()));
+        let name = dir.file_name().unwrap().to_str().unwrap();
+        assert!(
+            name.starts_with("evolite-test-")
+                && name.ends_with(&format!("-{}", std::process::id()))
+        );
+        std::fs::remove_dir_all(dir).expect("release the temporary wallet");
+    }
+
+    pub(in crate::real) async fn next(rx: &Receiver<Event>) -> Event {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Ok(event) = rx.try_recv() {
+                    return event;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("core answer")
+    }
+
+    const FUNDS: u64 = 100_000_000_000;
+    fn draft() -> ContractDraft {
+        ContractDraft::NftCollection {
+            description: Some("Pins".into()),
+            keywords: vec![],
+            main_contract: None,
+        }
+    }
+
+    async fn owner(
+        core: &Real,
+        credits: u64,
+        protocol: Option<u32>,
+        lost: bool,
+        matching: bool,
+    ) -> String {
+        let (id, keys) = core.dashpay_ready().unwrap();
+        let wallet = core.chain.wallet(&id).await.unwrap();
+        let owner = Identifier::new([42; 32]);
+        let public_keys: std::collections::BTreeMap<_, _> =
+            evolite_chain::identity::new_identity_keys(&keys, u32::from(!matching))
+                .unwrap()
+                .into_iter()
+                .map(|(key, _)| (key.id(), key))
+                .collect();
+        core.chain
+            .contract_replies_for_test(public_keys[&2].clone(), credits, protocol, lost);
+        let identity = dpp::identity::Identity::V0(dpp::identity::v0::IdentityV0 {
+            id: owner,
+            public_keys,
+            balance: credits,
+            revision: 1,
+        });
+        wallet
+            .state_mut()
+            .await
+            .identity_manager
+            .add_identity(identity, 0, id, wallet.persister())
+            .unwrap();
+        owner.to_string(Encoding::Base58)
+    }
+
+    async fn check(
+        core: &Real,
+        rx: &Receiver<Event>,
+        id: &str,
+        draft: ContractDraft,
+    ) -> Result<ContractCheck, CoreError> {
+        core.check_contract(id.into(), draft.clone()).unwrap();
+        let Event::ContractChecked {
+            identity,
+            draft: echoed,
+            result,
+        } = next(rx).await
+        else {
+            panic!("expected check")
+        };
+        assert_eq!(identity, id);
+        assert_eq!(echoed, draft);
+        result
+    }
+
+    async fn done(rx: &Receiver<Event>) -> Result<(), CoreError> {
+        let Event::Done {
+            what: DoneWhat::Contract,
+            result,
+            ..
+        } = next(rx).await
+        else {
+            panic!("expected registration answer")
+        };
+        result
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn contract_path_checks_main_and_fee_then_signs_once() {
+        let (core, rx) = wallet("contract-path").await;
+        let id = owner(&core, FUNDS, Some(14), false, true).await;
+        let mut bad = draft();
+        let ContractDraft::NftCollection { main_contract, .. } = &mut bad;
+        *main_contract = Some("!".into());
+        let checked = check(&core, &rx, &id, bad.clone()).await.unwrap();
+        assert_eq!(checked.refusal, Some(ContractRefusal::MainContractId));
+        assert!(checked.fee.is_some());
+        core.register_contract(id.clone(), bad, Duffs::MAX).unwrap();
+        assert!(matches!(done(&rx).await, Err(CoreError::NotAvailable(_))));
+        let checked = check(&core, &rx, &id, draft()).await.unwrap();
+        assert_eq!(checked.refusal, None);
+        let fee = checked.fee.unwrap().total();
+        assert!(fee > 0);
+        core.register_contract(id.clone(), draft(), fee - 1)
+            .unwrap();
+        assert!(matches!(done(&rx).await,Err(CoreError::Failed(e)) if e.contains("fee grew")));
+        assert_eq!(core.chain.contract_writes_for_test(), 0);
+        core.register_contract(id.clone(), draft(), fee).unwrap();
+        let Event::ContractRegistered {
+            identity,
+            id: contract,
+            charged,
+        } = next(&rx).await
+        else {
+            panic!("registered")
+        };
+        assert_eq!(identity, id);
+        assert_eq!(charged, Some(2));
+        assert_eq!(done(&rx).await, Ok(()));
+        assert_eq!(core.chain.contract_writes_for_test(), 1);
+        let cached = core
+            .chain
+            .contracts()
+            .unwrap()
+            .get(&identifier(&contract).unwrap())
+            .unwrap();
+        assert_eq!(cached.contract.owner_id(), identifier(&id).unwrap());
+        assert_eq!(
+            cached.contract.description().map(String::as_str),
+            Some("Pins")
+        );
+        let lines = core.journal.entries();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].spent, 2);
+        assert_eq!(lines[0].key, Some(format!("contract:{contract}")));
+        close_wallet(core).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn contract_path_refuses_wrong_signer_invalid_data_and_insufficient_credits() {
+        for (name, credits, protocol, matching) in [
+            ("wrong-slot", FUNDS, Some(14), false),
+            ("too-few", 1, Some(14), true),
+            ("unverified", FUNDS, None, true),
+            ("bad-draft", FUNDS, Some(14), true),
+        ] {
+            let (core, rx) = wallet(name).await;
+            let id = owner(&core, credits, protocol, false, matching).await;
+            let mut request = draft();
+            if name == "bad-draft" {
+                let ContractDraft::NftCollection { keywords, .. } = &mut request;
+                keywords.push("no space".into());
+            }
+            let checked = check(&core, &rx, &id, request.clone()).await;
+            core.register_contract(id, request, Duffs::MAX).unwrap();
+            let error = done(&rx).await.unwrap_err();
+            match name {
+                "wrong-slot" => {
+                    assert_eq!(checked.unwrap().refusal, Some(ContractRefusal::NoKey));
+                    assert_eq!(error, CoreError::Failed("NoKey".into()));
+                }
+                "too-few" => {
+                    let checked = checked.unwrap();
+                    assert!(
+                        matches!(checked.refusal,Some(ContractRefusal::NotEnoughCredits { have:0, need }) if need > 0 && need <= checked.fee.unwrap().total())
+                    );
+                    assert_eq!(error, CoreError::NotEnough);
+                }
+                "unverified" => {
+                    assert_eq!(checked.unwrap_err(), CoreError::NotSynced);
+                    assert_eq!(error, CoreError::NotSynced);
+                }
+                _ => {
+                    assert_eq!(
+                        checked.unwrap().refusal,
+                        Some(ContractRefusal::KeywordCharacter {
+                            keyword: "no space".into()
+                        })
+                    );
+                    assert!(matches!(error,CoreError::Failed(e) if e.contains("Character")));
+                }
+            }
+            assert_eq!(core.chain.contract_writes_for_test(), 0);
+            assert!(core.journal.entries().is_empty());
+            close_wallet(core).await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn contract_path_lost_answer_is_found_by_nonce_without_another_write() {
+        let (core, rx) = wallet("contract-lost").await;
+        let id = owner(&core, FUNDS, Some(14), true, true).await;
+        core.register_contract(id.clone(), draft(), Duffs::MAX)
+            .unwrap();
+        assert_eq!(done(&rx).await, Err(CoreError::Unclear));
+        assert_eq!(core.journal.entries()[0].key, Some(sent_key(&id, 7)));
+        assert_eq!(
+            check(&core, &rx, &id, draft()).await.unwrap().refusal,
+            Some(ContractRefusal::OnItsWay)
+        );
+        let owner = identifier(&id).unwrap();
+        assert!(
+            core.chain
+                .registered_after(&owner, 8)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let found = core
+            .chain
+            .registered_after(&owner, 7)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            found.id(),
+            dpp::data_contract::DataContract::generate_data_contract_id_v0(&owner, 8)
+        );
+        assert!(core.chain.contracts().unwrap().get(&found.id()).is_some());
+        // A retry after the quiet must settle the old line without signing again.
+        let mut pending = core.unclear.contract_of(&id).unwrap();
+        core.unclear.take(pending.ticket());
+        pending.aged(sent::QUIET + Duration::from_secs(1), None);
+        core.unclear.keep(pending);
+        core.register_contract(id.clone(), draft(), Duffs::MAX)
+            .unwrap();
+        let contract = found.id().to_string(Encoding::Base58);
+        assert!(
+            matches!(next(&rx).await,Event::ContractRegistered{identity,id:seen,charged:None} if identity==id && seen==contract)
+        );
+        assert_eq!(done(&rx).await, Ok(()));
+        assert!(core.unclear.contract_of(&id).is_none());
+        let lines = core.journal.entries();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].key, Some(format!("contract:{contract}")));
+        assert_eq!(core.chain.contract_writes_for_test(), 1);
+        close_wallet(core).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn contract_path_main_distinguishes_a_missing_contract_from_a_failed_read() {
+        let (core, _) = wallet("contract-main").await;
+        let c = evolite_chain::contract_v1::build(
+            &templates::nft_collection(Some("Main".into())),
+            Identifier::new([36; 32]),
+            dpp::version::PlatformVersion::latest(),
+        )
+        .unwrap()
+        .contract;
+        let id = c.id();
+        let text = format!(" {} ", id.to_string(Encoding::Base58));
+        assert_eq!(
+            Chain::with_contract_for_test(None, main_contract(&core.chain, &text)).await,
+            Ok(Err(ContractRefusal::MainContractMissing))
+        );
+        assert_eq!(
+            Chain::with_contract_for_test(Some(c), main_contract(&core.chain, &text)).await,
+            Ok(Ok((id, Some("Main".into()))))
+        );
+        core.chain.set_status(|s| s.masternodes = None);
+        assert!(
+            matches!(main_contract(&core.chain,&text).await,Err(CoreError::Failed(e)) if e.contains(chain::NOT_READY))
+        );
+        close_wallet(core).await;
+    }
+
+    #[test]
+    fn contract_path_preserves_schema_keyword_and_transport_details() {
+        for (why, words) in [
+            (
+                Refusal::SystemFieldInIndex {
+                    document_type: "art".into(),
+                    field: "$id".into(),
+                },
+                "art: $id in an index",
+            ),
+            (
+                Refusal::UnknownKey {
+                    document_type: "art".into(),
+                    key: "x".into(),
+                },
+                "art: no key x",
+            ),
+            (
+                Refusal::RepeatedIndexName {
+                    document_type: "art".into(),
+                    name: "ix".into(),
+                },
+                "art: index ix twice",
+            ),
+            (
+                Refusal::IndexOnMissingField {
+                    document_type: "art".into(),
+                    field: "x".into(),
+                },
+                "art: no field x to index",
+            ),
+            (Refusal::Invalid("schema".into()), "schema"),
+        ] {
+            assert_eq!(
+                refusal_of(RegisterError::Refused(why)),
+                Ok(ContractRefusal::Invalid(words.into()))
+            );
+        }
+        for (why, expected) in [
+            (
+                KeywordRefusal::Length {
+                    keyword: "ab".into(),
+                    chars: 2,
+                },
+                ContractRefusal::KeywordLength {
+                    keyword: "ab".into(),
+                    chars: 2,
+                },
+            ),
+            (
+                KeywordRefusal::Repeated {
+                    keyword: "abc".into(),
+                },
+                ContractRefusal::KeywordRepeated {
+                    keyword: "abc".into(),
+                },
+            ),
+        ] {
+            assert_eq!(
+                refusal_of(RegisterError::Refused(Refusal::Keyword(why))),
+                Ok(expected)
+            );
+        }
+        let failed = RegisterError::Failed("nonce".into());
+        assert_eq!(
+            refusal_of(failed.clone()),
+            Err(CoreError::Failed("nonce".into()))
+        );
+        assert_eq!(
+            registration_error(failed),
+            CoreError::Failed("nonce".into())
+        );
+        assert_eq!(
+            refusal_of(RegisterError::NotFound {
+                nonce: 7,
+                sent: "lost".into()
+            }),
+            Err(CoreError::Unclear)
+        );
+        assert_eq!(
+            registration_error(RegisterError::Unclear {
+                nonce: 7,
+                sent: "lost".into(),
+                read: "proof".into()
+            }),
+            CoreError::Unclear
+        );
+    }
+}

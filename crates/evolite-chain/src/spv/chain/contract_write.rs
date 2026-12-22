@@ -52,6 +52,10 @@ impl<'c> Writer<'c> {
 
 impl Network for Writer<'_> {
     async fn credits(&self, owner: &Identifier) -> Result<u64, String> {
+        #[cfg(feature = "test-support")]
+        if let Some(credits) = offline::with(self.chain, |net| net.credits) {
+            return Ok(credits);
+        }
         let credits = self
             .chain
             .identity_credits(self.wallet, owner, true)
@@ -64,6 +68,13 @@ impl Network for Writer<'_> {
     }
 
     fn protocol(&self) -> Seen {
+        #[cfg(feature = "test-support")]
+        if let Some(protocol) = offline::with(self.chain, |net| net.protocol) {
+            return Seen {
+                verified: protocol,
+                newer: false,
+            };
+        }
         let info = self.sdk.protocol_version_info();
         Seen {
             verified: info.verified_version,
@@ -76,6 +87,10 @@ impl Network for Writer<'_> {
     }
 
     async fn nonce(&self, owner: &Identifier) -> Result<u64, String> {
+        #[cfg(feature = "test-support")]
+        if let Some(nonce) = offline::with(self.chain, |net| net.nonce) {
+            return Ok(nonce);
+        }
         self.sdk
             .get_identity_nonce(*owner, false, None)
             .await
@@ -87,6 +102,24 @@ impl Network for Writer<'_> {
         owner: &Identifier,
         built: &crate::platform::contract_v1::Built,
     ) -> Result<DataContract, String> {
+        #[cfg(feature = "test-support")]
+        if let Some((key, nonce)) = offline::with(self.chain, |net| (net.key.clone(), net.nonce)) {
+            use dpp::data_contract::accessors::v0::DataContractV0Setters;
+            offline::verify_create(&self.signer, *owner, &built.contract, key, nonce + 1).await?;
+            let mut contract = built.contract.clone();
+            contract.set_id(DataContract::generate_data_contract_id_v0(owner, nonce + 1));
+            return offline::with(self.chain, |net| {
+                net.writes += 1;
+                net.found = Some(contract.clone());
+                net.credits -= 1234;
+                if net.lost {
+                    Err("response lost".into())
+                } else {
+                    Ok(contract)
+                }
+            })
+            .expect("installed registration fixture");
+        }
         self.wallet
             .identity()
             .create_data_contract_with_signer(
@@ -105,6 +138,10 @@ impl Network for Writer<'_> {
 
     async fn fetch(&self, ids: &[Identifier]) -> Result<Vec<DataContract>, String> {
         use dash_sdk::platform::FetchMany;
+        #[cfg(feature = "test-support")]
+        if let Some(result) = offline::with(self.chain, |net| net.fetch(ids)) {
+            return result;
+        }
         let found: dash_sdk::query_types::DataContracts =
             DataContract::fetch_many(&self.sdk, ids.to_vec())
                 .await
@@ -134,9 +171,25 @@ impl Chain {
         let ids: Vec<Identifier> = (1..=3)
             .map(|ahead| DataContract::generate_data_contract_id_v0(owner, nonce + ahead))
             .collect();
-        let found: dash_sdk::query_types::DataContracts = DataContract::fetch_many(&sdk, ids)
-            .await
-            .map_err(|e| e.to_string())?;
+        #[cfg(feature = "test-support")]
+        let reply = offline::with(self, |net| net.fetch(&ids));
+        let fetch = async {
+            DataContract::fetch_many(&sdk, ids)
+                .await
+                .map_err(|e| e.to_string())
+        };
+        #[cfg(feature = "test-support")]
+        let fetch = async {
+            use dpp::data_contract::accessors::v0::DataContractV0Getters;
+            match reply {
+                Some(result) => Ok(result?
+                    .into_iter()
+                    .map(|c| (c.id(), Some(c)))
+                    .collect::<dash_sdk::query_types::DataContracts>()),
+                None => fetch.await,
+            }
+        };
+        let found: dash_sdk::query_types::DataContracts = fetch.await?;
         let found = found
             .into_values()
             .flatten()
@@ -183,5 +236,122 @@ impl Chain {
     ) -> Result<Registered, RegisterError> {
         let writer = Writer::new(self, wallet, keys, owner).await?;
         register::register(&writer, owner, draft).await
+    }
+}
+
+/// Script only the SDK replies on the core test's current-thread runtime.
+#[cfg(feature = "test-support")]
+mod offline {
+    use super::*;
+    use dpp::data_contract::accessors::v0::DataContractV0Getters;
+
+    /// Follow the SDK's PutContract construction, stopping before broadcast.
+    pub(super) async fn verify_create(
+        signer: &crate::key_signer::KeySigner,
+        owner: Identifier,
+        contract: &DataContract,
+        key: IdentityPublicKey,
+        nonce: u64,
+    ) -> Result<(), String> {
+        use dpp::state_transition::data_contract_create_transition::{
+            DataContractCreateTransition, methods::DataContractCreateTransitionMethodsV0,
+        };
+        let identity = dpp::identity::PartialIdentity {
+            id: owner,
+            loaded_public_keys: BTreeMap::from([(key.id(), key.clone())]),
+            balance: None,
+            revision: None,
+            not_found_public_keys: Default::default(),
+        };
+        let pv = dpp::version::PlatformVersion::get(14).map_err(|e| e.to_string())?;
+        let mut st = DataContractCreateTransition::new_from_data_contract(
+            contract.clone(),
+            nonce,
+            &identity,
+            key.id(),
+            signer,
+            pv,
+            None,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        let bls = dpp::bls::native_bls::NativeBlsModule;
+        st.verify_identity_signed_signature(&key, &bls, pv)
+            .map_err(|e| e.to_string())?;
+        let mut invalid = st
+            .signature()
+            .ok_or("unsigned contract")?
+            .as_slice()
+            .to_vec();
+        invalid[10] ^= 1;
+        assert!(st.set_signature(invalid.into()));
+        assert!(st.verify_identity_signed_signature(&key, &bls, pv).is_err());
+        Ok(())
+    }
+
+    pub(super) struct Replies {
+        chain: std::sync::Weak<Chain>,
+        pub key: IdentityPublicKey,
+        pub credits: u64,
+        pub protocol: Option<u32>,
+        pub nonce: u64,
+        pub lost: bool,
+        pub found: Option<DataContract>,
+        pub writes: usize,
+    }
+
+    impl Replies {
+        pub fn fetch(&mut self, ids: &[Identifier]) -> Result<Vec<DataContract>, String> {
+            if self.lost {
+                self.lost = false;
+                return Err("proof unavailable".into());
+            }
+            Ok(self
+                .found
+                .iter()
+                .filter(|c| ids.contains(&c.id()))
+                .cloned()
+                .collect())
+        }
+    }
+
+    // The core installs replies before spawning the operation on a Tokio worker.
+    static REPLIES: std::sync::Mutex<Vec<Replies>> = std::sync::Mutex::new(Vec::new());
+
+    pub(super) fn with<T>(chain: &Chain, f: impl FnOnce(&mut Replies) -> T) -> Option<T> {
+        REPLIES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter_mut()
+            .find(|r| std::ptr::eq(r.chain.as_ptr(), chain))
+            .map(f)
+    }
+
+    impl Chain {
+        pub fn contract_replies_for_test(
+            self: &Arc<Self>,
+            key: IdentityPublicKey,
+            credits: u64,
+            protocol: Option<u32>,
+            lost: bool,
+        ) {
+            let chain = Arc::downgrade(self);
+            let mut fixtures = REPLIES.lock().unwrap_or_else(|e| e.into_inner());
+            fixtures.retain(|r| r.chain.strong_count() > 0 && !r.chain.ptr_eq(&chain));
+            fixtures.push(Replies {
+                chain,
+                key,
+                credits,
+                protocol,
+                nonce: 7,
+                lost,
+                found: None,
+                writes: 0,
+            });
+        }
+
+        pub fn contract_writes_for_test(&self) -> usize {
+            with(self, |r| r.writes).expect("registration fixture")
+        }
     }
 }

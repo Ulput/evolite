@@ -221,6 +221,10 @@ impl Chain {
     ) -> Result<Vec<(PlatformAddress, u64)>, String> {
         use dash_sdk::platform::FetchMany;
         use dash_sdk::query_types::{AddressInfo, AddressInfos};
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some((address, balance, _)) = offline::proof(self) {
+            return Ok(vec![(address, balance)]);
+        }
         // The addresses the wallet knows funded, each read with proof now (as platform-wallet's
         // own spend path reads them: `AddressInfo::fetch_many`).
         let known: std::collections::BTreeSet<PlatformAddress> = wallet
@@ -273,15 +277,22 @@ impl Chain {
         }
         let asked: std::collections::BTreeSet<PlatformAddress> = inputs.iter().copied().collect();
         let sdk = self.sdk().await?;
-        let (proved, metadata): (AddressInfos, _) =
+        let (proved, height): (AddressInfos, u64) = async {
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(reply) = offline::infos(self, &asked) {
+                return Ok::<_, String>((reply, 123));
+            }
             AddressInfo::fetch_many_with_metadata(sdk.as_ref(), asked, None)
                 .await
-                .map_err(|e| e.to_string())?;
+                .map(|(infos, metadata)| (infos, metadata.height))
+                .map_err(|e| e.to_string())
+        }
+        .await?;
         let now: Vec<(PlatformAddress, u64)> = proved
             .into_iter()
             .map(|(address, info)| (address, info.map_or(0, |i| i.balance)))
             .collect();
-        Ok((metadata.height, inputs_sum(inputs, &now)))
+        Ok((height, inputs_sum(inputs, &now)))
     }
 
     /// Pays from the addresses as `plan` says. `balances`: those the plan was made from
@@ -390,9 +401,16 @@ impl Chain {
         let sdk = self.sdk().await?;
         let pv = sdk.version();
         let asked: std::collections::BTreeSet<PlatformAddress> = inputs.keys().copied().collect();
-        let infos: AddressInfos = AddressInfo::fetch_many(sdk.as_ref(), asked)
-            .await
-            .map_err(|e| e.to_string())?;
+        let infos: AddressInfos = async {
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(reply) = offline::infos(self, &asked) {
+                return Ok::<_, String>(reply);
+            }
+            AddressInfo::fetch_many(sdk.as_ref(), asked)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await?;
         // rs-sdk's `fetch_inputs_with_nonce` + `nonce_inc`: an address the proof does not know
         // has none yet.
         let with_nonce: BTreeMap<PlatformAddress, (dpp::prelude::AddressNonce, u64)> = inputs
@@ -822,6 +840,124 @@ pub(super) mod tests {
         );
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn address_path_proves_only_inputs_and_signs_the_next_nonce() {
+        use dpp::serialization::Signable;
+        use dpp::state_transition::StateTransition;
+        use std::collections::BTreeSet;
+        let paths = store_paths("signed-address-input", true);
+        let (chain, wallet, keys) = open_on(&paths).await;
+        let chain = Arc::new(chain);
+        let input = receive_address(&wallet).await;
+        let other = PlatformAddress::P2pkh([19; 20]);
+        let to = PlatformAddress::P2pkh([20; 20]);
+        let balances = [(other, 100_000), (input, 90_000_000)];
+        let plan = plan::address_plan(
+            plan::AddressMove::Transfer,
+            20_000_000,
+            false,
+            &[100_000, 90_000_000],
+        )
+        .unwrap();
+        assert_eq!(plan_inputs(&plan, &balances), vec![input]);
+        assert!(
+            chain
+                .sign_address_payment(&wallet, &keys, AddressPayee::Platform(to), &plan, &balances)
+                .await
+                .is_err()
+        );
+        chain.set_status(|s| {
+            s.masternodes = Some(crate::sync::Stage {
+                height: 1,
+                target: 1,
+                done: true,
+            })
+        });
+        chain.address_proof_for_test(input, 90_000_000, 8);
+        assert_eq!(
+            chain.inputs_credits_at_height(&[other]).await.unwrap(),
+            (123, 0)
+        );
+        assert_eq!(
+            chain
+                .inputs_credits_at_height(&[input, other])
+                .await
+                .unwrap(),
+            (123, 90_000_000)
+        );
+        let (held, before) = chain
+            .sign_address_payment(&wallet, &keys, AddressPayee::Platform(to), &plan, &balances)
+            .await
+            .unwrap();
+        assert_eq!(
+            offline::take_requests(&chain),
+            [
+                BTreeSet::from([other]),
+                BTreeSet::from([input, other]),
+                BTreeSet::from([input]),
+            ]
+        );
+        assert_eq!(before, 90_000_000);
+        let restored = held.kept().unwrap().held().unwrap();
+        let StateTransition::AddressFundsTransfer(AddressFundsTransferTransition::V0(st)) =
+            restored.transition.as_ref()
+        else {
+            panic!("expected transfer")
+        };
+        assert_eq!(st.inputs, BTreeMap::from([(input, (9, 20_000_000))]));
+        assert_eq!(st.outputs, BTreeMap::from([(to, 20_000_000)]));
+        assert_eq!(st.input_witnesses.len(), 1);
+        let bytes = restored.transition.signable_bytes().unwrap();
+        input
+            .verify_bytes_against_witness(&st.input_witnesses[0], &bytes, PlatformVersion::latest())
+            .unwrap();
+        assert!(
+            other
+                .verify_bytes_against_witness(
+                    &st.input_witnesses[0],
+                    &bytes,
+                    PlatformVersion::latest()
+                )
+                .is_err()
+        );
+        // A missing key refuses the send even when the plan itself is valid.
+        let refusal = chain
+            .sign_address_payment(
+                &wallet,
+                &keys,
+                AddressPayee::Platform(to),
+                &plan,
+                &[(input, 100_000), (other, 90_000_000)],
+            )
+            .await
+            .err()
+            .expect("the wallet cannot sign for the other input");
+        assert_eq!(offline::take_requests(&chain), [BTreeSet::from([other])]);
+        assert!(
+            refusal.contains(&format!("No private key found for address {other:?}")),
+            "{refusal}"
+        );
+        let no_payer = AddressPlan {
+            fee_payer: None,
+            ..plan
+        };
+        let destination = dip17_address(&keys, 0);
+        let err = chain
+            .address_pay(
+                &wallet,
+                &keys,
+                AddressPayee::Core(destination),
+                &no_payer,
+                &balances,
+            )
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(err, "A withdrawal pays its fee from an input");
+        drop(wallet);
+        close_store(&chain, &paths).await;
+    }
+
     /// The architect, 2026-11-10 (R-6 as amended): a partial spend makes no new address — its
     /// one output is the recipient, the inputs give only what the plan takes, and the fee comes
     /// from the largest's rest, by its place in the addresses' order.
@@ -929,6 +1065,17 @@ pub(super) mod tests {
             core_node: dir.join("core-node.txt"),
             held_since: dir.join("held-since.json"),
         }
+    }
+
+    pub(in crate::spv::chain) async fn close_store(chain: &Chain, paths: &ChainPaths) {
+        chain.close_store_for_test().await;
+        let dir = paths.core_node.parent().unwrap();
+        assert_eq!(dir.parent(), Some(std::env::temp_dir().as_path()));
+        let name = dir.file_name().unwrap().to_str().unwrap();
+        assert!(
+            name.starts_with("evolite-") && name.ends_with(&format!("-{}", std::process::id()))
+        );
+        std::fs::remove_dir_all(dir).expect("release the temporary chain store");
     }
 
     /// A chain on the store only (no SPV client, no network, so no sync), with the public test
@@ -1135,5 +1282,83 @@ pub(super) mod tests {
         }
         chain.stop().await;
         again.stop().await;
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+mod offline {
+    use super::*;
+    use dash_sdk::query_types::{AddressInfo, AddressInfos};
+    use std::collections::BTreeSet;
+    type Balance = (PlatformAddress, u64, u32);
+
+    struct Proof {
+        chain: std::sync::Weak<Chain>,
+        balance: Balance,
+        #[cfg(test)]
+        requests: Vec<BTreeSet<PlatformAddress>>,
+    }
+
+    static PROOFS: std::sync::Mutex<Vec<Proof>> = std::sync::Mutex::new(Vec::new());
+
+    impl Chain {
+        /// One funded input for this chain. All other addresses are absent.
+        pub fn address_proof_for_test(
+            self: &Arc<Self>,
+            address: PlatformAddress,
+            balance: u64,
+            nonce: u32,
+        ) {
+            let chain = Arc::downgrade(self);
+            let mut proofs = PROOFS.lock().unwrap();
+            proofs.retain(|p| p.chain.strong_count() > 0 && !p.chain.ptr_eq(&chain));
+            proofs.push(Proof {
+                chain,
+                balance: (address, balance, nonce),
+                #[cfg(test)]
+                requests: Vec::new(),
+            });
+        }
+    }
+
+    fn with_proof<T>(chain: &Chain, f: impl FnOnce(&mut Proof) -> T) -> Option<T> {
+        PROOFS
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|p| std::ptr::eq(p.chain.as_ptr(), chain))
+            .map(f)
+    }
+
+    pub(super) fn proof(chain: &Chain) -> Option<Balance> {
+        with_proof(chain, |p| p.balance)
+    }
+
+    #[cfg(test)]
+    pub(super) fn take_requests(chain: &Chain) -> Vec<BTreeSet<PlatformAddress>> {
+        with_proof(chain, |p| std::mem::take(&mut p.requests)).unwrap()
+    }
+
+    pub(super) fn infos(chain: &Chain, asked: &BTreeSet<PlatformAddress>) -> Option<AddressInfos> {
+        let (known, balance, nonce) = with_proof(chain, |p| {
+            #[cfg(test)]
+            p.requests.push(asked.clone());
+            p.balance
+        })?;
+        Some(
+            asked
+                .iter()
+                .map(|&address| {
+                    (
+                        address,
+                        (address == known).then_some(AddressInfo {
+                            address,
+                            balance,
+                            nonce,
+                        }),
+                    )
+                })
+                .collect(),
+        )
     }
 }

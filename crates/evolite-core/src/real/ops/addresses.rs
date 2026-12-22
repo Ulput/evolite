@@ -290,7 +290,13 @@ impl Real {
                 let flight = held::Flight::start(&held_file, &unclear, &record)?;
                 let send = {
                     let (chain, wallet, signed) = (chain.clone(), wallet.clone(), signed.clone());
-                    async move { chain.broadcast_held(&wallet, &signed).await }
+                    async move {
+                        #[cfg(test)]
+                        if let Some(send) = offline::attempt(&chain) {
+                            return send?.answer(&signed).await;
+                        }
+                        chain.broadcast_held(&wallet, &signed).await
+                    }
                 };
                 let outcome = sent::run(
                     send,
@@ -494,5 +500,334 @@ mod held_tests {
                 && site.contains("chain.inputs_credits_proved(inputs)"),
             "the site judges by all the addresses"
         );
+    }
+}
+
+#[cfg(test)]
+pub(super) mod offline {
+    use super::*;
+    use crate::real::ops::contracts::offline::{close_wallet, next, wallet};
+    use evolite_chain::outcome::{Held, Payer};
+    use tokio::sync::oneshot;
+
+    // The guard follows the chain across tasks and threads. Consuming a reply never
+    // removes the guard, even if a background task outlives the test's own handle.
+    static SENDS: std::sync::Mutex<Vec<Sends>> = std::sync::Mutex::new(Vec::new());
+
+    struct Sends {
+        chain: std::sync::Weak<Chain>,
+        attempts: usize,
+        reply: Option<SendReply>,
+    }
+
+    pub(in crate::real::ops) fn block_broadcasts(chain: &Arc<Chain>) {
+        let mut sends = SENDS.lock().unwrap();
+        sends.retain(|s| s.chain.strong_count() > 0);
+        sends.push(Sends {
+            chain: Arc::downgrade(chain),
+            attempts: 0,
+            reply: None,
+        });
+    }
+
+    fn with_sends<T>(chain: &Chain, f: impl FnOnce(&mut Sends) -> T) -> Option<T> {
+        SENDS
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|s| std::ptr::eq(s.chain.as_ptr(), chain))
+            .map(f)
+    }
+
+    // Only a chain outside the fixture can fall through to the SDK.
+    pub(super) fn attempt(chain: &Chain) -> Option<Result<SendReply, String>> {
+        with_sends(chain, |s| {
+            s.attempts += 1;
+            s.reply
+                .take()
+                .ok_or_else(|| "state transition broadcast error: unexpected offline send".into())
+        })
+    }
+
+    fn attempts(chain: &Chain) -> usize {
+        with_sends(chain, |s| s.attempts).expect("broadcasts blocked")
+    }
+
+    fn prepare(chain: &Chain, reply: SendReply) {
+        let previous = with_sends(chain, |s| s.reply.replace(reply)).expect("broadcasts blocked");
+        assert!(previous.is_none());
+    }
+
+    pub(super) struct SendReply {
+        path: PathBuf,
+        started: oneshot::Sender<held::Record>,
+        reply: oneshot::Receiver<Result<(), String>>,
+    }
+
+    impl SendReply {
+        pub(super) async fn answer(self, signed: &Held) -> Result<(), String> {
+            // Reopen the store at the broadcast boundary. A cached record alone is insufficient.
+            let records = held::File::new(self.path).read(|all| all.clone());
+            assert_eq!(records.len(), 1);
+            let record = records.into_iter().next().unwrap();
+            assert!(record.held == signed.kept().unwrap());
+            assert!(self.started.send(record).is_ok());
+            self.reply.await.unwrap()
+        }
+    }
+
+    fn send(core: &mut Real, id: WalletId, to: &str) -> Result<(), CoreError> {
+        core.send_from_addresses(
+            41,
+            id,
+            to,
+            20_000,
+            Kept {
+                note: None,
+                rate: None,
+            },
+        )
+    }
+
+    #[test]
+    fn address_path_blocks_unplanned_broadcasts_across_threads() {
+        let chain = Arc::new(Chain::default());
+        assert!(attempt(&chain).is_none());
+        block_broadcasts(&chain);
+        assert!(matches!(attempt(&chain), Some(Err(e)) if sent::refused_before(&e)));
+        let (started, _) = oneshot::channel();
+        let (_, reply) = oneshot::channel();
+        prepare(
+            &chain,
+            SendReply {
+                path: PathBuf::new(),
+                started,
+                reply,
+            },
+        );
+        let worker = chain.clone();
+        std::thread::spawn(move || {
+            assert!(matches!(attempt(&worker), Some(Ok(_))));
+            assert!(matches!(attempt(&worker), Some(Err(e)) if sent::refused_before(&e)));
+        })
+        .join()
+        .unwrap();
+        assert_eq!(attempts(&chain), 3);
+    }
+
+    #[test]
+    fn address_path_holds_the_signed_payment_until_one_late_answer() {
+        // SDK workers need a multi-thread runtime for shutdown. Only the payment
+        // and its observers use the separate clock that Tokio can pause.
+        let sdk = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (mut core, rx) = sdk.block_on(wallet("address-late"));
+        let clock = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        clock.block_on(hold_until_late_answer(&mut core, rx, &sdk));
+        sdk.block_on(close_wallet(core));
+    }
+
+    async fn hold_until_late_answer(
+        core: &mut Real,
+        rx: Receiver<Event>,
+        sdk: &tokio::runtime::Runtime,
+    ) {
+        let id = core.unlocked.as_ref().unwrap().id;
+        let wallet = core.chain.wallet(&id).await.unwrap();
+        let own = core.chain.platform_address(&wallet).await.unwrap().0;
+        let input = PlatformAddress::from_bech32m_string(&own).unwrap();
+        core.chain.address_proof_for_test(input, 90_000_000, 7);
+        let to = PlatformAddress::P2pkh([29; 20]).to_bech32m_string(crate::network::dash());
+        let (started, at_send) = oneshot::channel();
+        let (answer, reply) = oneshot::channel();
+        prepare(
+            &core.chain,
+            SendReply {
+                path: core.paths.held.clone(),
+                started,
+                reply,
+            },
+        );
+        send(core, id, &to).unwrap();
+        assert!(matches!(
+            send(core, id, &to),
+            Err(CoreError::NotAvailable(_))
+        ));
+        let record = tokio::time::timeout(Duration::from_secs(10), at_send)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(attempts(&core.chain), 1);
+        assert!(matches!(
+            send(core, id, &to),
+            Err(CoreError::NotAvailable(_))
+        ));
+        assert_eq!(attempts(&core.chain), 1);
+        assert_eq!(record.payer, sent::ADDRESSES);
+        assert!(record.inputs_only);
+        assert_eq!(record.before, Some(90_000_000));
+        assert_eq!(record.moved, 20_000);
+        assert_eq!(record.what, journal::What::AddressSent { to: to.clone() });
+        let signed = record.held.held().unwrap();
+        assert!(matches!(signed.payer,Payer::Addresses(inputs) if inputs==[input]));
+        assert_eq!(signed.amount, 20_000_000);
+        assert!(core.unclear.flies(&record.key));
+        // Disconnect before the timeout. The background judge has no SDK to query.
+        let chain = core.chain.clone();
+        sdk.spawn(async move { chain.stop().await }).await.unwrap();
+        tokio::time::pause();
+        tokio::time::advance(sent::SEND_WAIT + Duration::from_secs(1)).await;
+        tokio::time::resume();
+        assert!(matches!(
+            next(&rx).await,
+            Event::Sent {
+                id: 41,
+                result: Err(CoreError::Unclear)
+            }
+        ));
+        assert!(held::kept(
+            &held::File::new(core.paths.held.clone()),
+            &record.key
+        ));
+        assert!(core.unclear.credits_on_their_way(sent::ADDRESSES));
+        assert!(matches!(core.addresses_turn(),Err(e) if e==sent::payment_on_its_way()));
+        assert_eq!(send(core, id, &to), Err(sent::payment_on_its_way()));
+        assert_eq!(attempts(&core.chain), 1);
+        let pending = core.journal.entries();
+        assert_eq!(pending.len(), 1);
+        assert!(matches!(
+            pending[0].kind,
+            Some(journal::Kind::Unsettled { .. })
+        ));
+        answer.send(Ok(())).unwrap();
+        assert!(matches!(
+            next(&rx).await,
+            Event::Settled {
+                id: 41,
+                outcome: evolite_api::Settled::Done
+            }
+        ));
+        assert!(!held::kept(
+            &held::File::new(core.paths.held.clone()),
+            &record.key
+        ));
+        assert!(!core.unclear.credits_on_their_way(sent::ADDRESSES));
+        assert!(core.addresses_turn().is_ok());
+        // The judge owns a sender until it exits. Disconnect proves that no later
+        // pass can publish another settlement on this channel.
+        core.out = std::sync::mpsc::channel().0;
+        tokio::time::pause();
+        tokio::time::advance(sent::JUDGE_EVERY + Duration::from_secs(1)).await;
+        tokio::time::resume();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            use std::sync::mpsc::TryRecvError;
+            loop {
+                match rx.try_recv() {
+                    Err(TryRecvError::Disconnected) => break,
+                    Err(TryRecvError::Empty) => tokio::task::yield_now().await,
+                    Ok(_) => panic!("duplicate payment event"),
+                }
+            }
+        })
+        .await
+        .expect("payment observers finished");
+        assert_eq!(attempts(&core.chain), 1);
+        let lines = core.journal.entries();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].what, record.what);
+        assert_eq!(
+            (lines[0].moved, lines[0].spent),
+            (20_000, duffs_up(record.least))
+        );
+        assert!(lines[0].kind.is_none());
+        drop(wallet);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn address_path_refusal_releases_the_turn_and_a_paid_transfer_is_recorded() {
+        let (mut core, rx) = wallet("address-paid").await;
+        let id = core.unlocked.as_ref().unwrap().id;
+        let wallet = core.chain.wallet(&id).await.unwrap();
+        let own = core.chain.platform_address(&wallet).await.unwrap().0;
+        let input = PlatformAddress::from_bech32m_string(&own).unwrap();
+        let to = PlatformAddress::P2pkh([27; 20]).to_bech32m_string(crate::network::dash());
+        core.chain.address_proof_for_test(input, 90_000_000, 7);
+        assert_eq!(attempts(&core.chain), 0);
+        send(&mut core, id, &own).unwrap();
+        assert!(matches!(
+            next(&rx).await,
+            Event::Sent {
+                result: Err(CoreError::NotEnough),
+                ..
+            }
+        ));
+        assert_eq!(attempts(&core.chain), 0);
+        for (expected, refused) in [(1, true), (2, false)] {
+            let (started, at_send) = oneshot::channel();
+            let (answer, reply) = oneshot::channel();
+            prepare(
+                &core.chain,
+                SendReply {
+                    path: core.paths.held.clone(),
+                    started,
+                    reply,
+                },
+            );
+            send(&mut core, id, &to).unwrap();
+            let record = tokio::time::timeout(Duration::from_secs(10), at_send)
+                .await
+                .unwrap()
+                .unwrap();
+            answer
+                .send(if refused {
+                    Err("state transition broadcast error".into())
+                } else {
+                    Ok(())
+                })
+                .unwrap();
+            let Event::Sent { id: 41, result } = next(&rx).await else {
+                panic!("payment result")
+            };
+            assert_eq!(attempts(&core.chain), expected);
+            assert!(!held::kept(&core.held_file, &record.key));
+            if refused {
+                assert!(matches!(result, Err(CoreError::Failed(_))));
+                assert!(core.journal.entries().is_empty());
+            } else {
+                let paid = result.unwrap();
+                assert_eq!(paid.amount, 20_000);
+                assert_eq!(paid.fee, duffs_up(record.least) - 20_000);
+                let lines = core.journal.entries();
+                assert_eq!(lines.len(), 1);
+                assert_eq!(lines[0].spent, duffs_up(record.least));
+            }
+        }
+        let name = AddressTo::Name("foreign".into());
+        assert_eq!(
+            address_what(&name),
+            journal::What::AddressTopUp {
+                identity: "@foreign".into()
+            }
+        );
+        let foreign = AddressTo::Core("yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ".into());
+        assert!(matches!(
+            address_what(&foreign),
+            journal::What::AddressWithdrawal { .. }
+        ));
+        for payee in [name, foreign] {
+            assert!(matches!(
+                address_payee(&core.chain, &wallet, &payee).await,
+                Err(CoreError::NotAvailable(_))
+            ));
+        }
+        assert_eq!(attempts(&core.chain), 2);
+        drop(wallet);
+        close_wallet(core).await;
     }
 }
